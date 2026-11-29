@@ -9,6 +9,7 @@ in [MAC_SETUP.md](MAC_SETUP.md).
 | Time | Step | Started by | What happens |
 |---|---|---|---|
 | 00:30 | Night deploys | Server cron (`src/services/scheduler.js`) | Signals the Mac; `deploy_worker` pushes and deploys every batch 007 pressed **Deploy** on. The server hands out deploys only between 00:30 and 03:00. |
+| 00:35 | OpenMausBot opens | launchd `com.hyphening.openmausbot-night` | `scripts/launchd/openmausbot-night.sh tick` opens it in the background; ticks at 01:15, 02:00, 03:00, 04:00 and 05:00 reopen it if it quit |
 | 00:45 | Health check | Q | `scripts/health-check.sh --write` |
 | 00:55 | Mac connector on | Q | `scripts/mac_connector.mjs` dials the portal; on connect it runs every worker once (catch-up), then sweeps every 10 minutes |
 | 01:00 | Night blog drafts | Server cron | `queueBlogRuns` (Blog fleet on Auto), then wakes the blog worker. Leiter reports at 01:05 (`blog-runs.mjs list queued,running`). |
@@ -17,12 +18,14 @@ in [MAC_SETUP.md](MAC_SETUP.md).
 | 05:30 | Mac connector off | Q | `pkill -f scripts/mac_connector.mjs`; a worker already running finishes its pass |
 | 06:30 | Review night drafts | Vesper | |
 | 07:30 | Start-of-day brief | Moneypenny | |
+| 07:45 | OpenMausBot quits | launchd `com.hyphening.openmausbot-night` | Mondays 09:15, after Q's plugin check. Skipped while a worker is running (retries every 30 min until 10:15), and only if the job opened it or found it open at night |
 
-Day: health check 10:55, connector 11:00–18:00 (Q), plugin review Mondays 09:00
-(Q), outreach prospects Sundays 02:00 (Boothroyd). Every routine's exact prompt
+Day: OpenMausBot is closed from 07:45 to save RAM, so Q's 10:55 health check
+and 11:00–18:00 connector run only if you open it by hand before then. Plugin
+review Mondays 09:00 (Q), outreach prospects Sundays 02:00 (Boothroyd). Every routine's exact prompt
 is in `~/agent-setup/openmausbot/routines/`.
 
-**The connector runs only while Q has it on** (00:55–05:30, 11:00–18:00).
+**The connector runs only while Q has it on** (00:55–05:30; 11:00–18:00 only when OpenMausBot was opened by hand).
 The 00:30 deploy signal goes to nobody; the deploy starts at about 00:55 from
 the connector's catch-up pass, still inside the 00:30–03:00 deploy window. The
 connector also refuses to start workers outside those hours itself
@@ -48,9 +51,16 @@ How to tell:
 - `~/Library/Logs/openmausbot/server.log` ends in `exited`, with no
   `[Scheduled routine ...]` lines since.
 
-Fix: open OpenMausBot. At 11:00 Q starts the connector and the queued audits,
-fixes and drafts run then. A deploy can't be pushed during the day; it goes out
-the next night.
+- `~/Library/Logs/openmausbot-night.log` has no "night:" line for that night
+  (the Mac was asleep, or the job isn't installed: `launchctl print
+  gui/$(id -u)/com.hyphening.openmausbot-night`).
+
+Fix: everything waiting runs the next night. To run audits, fixes and drafts
+the same day, open OpenMausBot before 11:00 and Q starts the connector then. A
+deploy can't be pushed during the day; it goes out the next night.
+
+26 Nov 2026: OpenMausBot quit at 17:09 and nothing reopened it, so the connector
+missed the nights of 28 and 29 Nov. That is why the night job was added (29 Nov).
 
 
 ## Plan: the night runs without OpenMausBot

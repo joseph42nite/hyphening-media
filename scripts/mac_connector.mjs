@@ -56,12 +56,13 @@ const WORKERS = {
   growth: { cmd: 'node', args: ['scripts/growth_worker.mjs', '--once'] },
 };
 
-// Workers start only inside these IST windows, the hours Q used to run the
-// whole connector: 11:00-18:00 and 00:55-05:30. launchd now keeps the
-// connector itself connected all day (scripts/launchd/install-mac-connector.sh),
-// so the portal always sees the Mac; a signal outside a window waits, and the
-// window opening starts everything queued. A worker already running when a
-// window closes finishes its pass, as it did when Q stopped the connector.
+// Workers start only inside these IST windows: 00:55-05:30 and 11:00-18:00.
+// Q (OpenMausBot) starts and stops the connector itself. OpenMausBot is open
+// only at night (scripts/launchd/openmausbot-night.sh opens it at 00:35 and
+// quits it at 07:45), so the day window is used only when OpenMausBot is
+// opened by hand before 11:00. A signal outside a window waits, and the window
+// opening starts everything queued. A worker already running when a window
+// closes finishes its pass.
 const WINDOWS_IST = [[0 * 60 + 55, 5 * 60 + 30], [11 * 60, 18 * 60]]; // [start, end) minutes after midnight
 function inWindow(now = new Date()) {
   const ist = new Date(now.getTime() + 330 * 60000);

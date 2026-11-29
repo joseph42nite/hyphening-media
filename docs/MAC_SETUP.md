@@ -26,7 +26,7 @@ Last checked against the running Mac: 23 Nov 2026 (Intel x86_64, macOS 15.8, 8 G
 | App | Why | Notes |
 |---|---|---|
 | **Claude Code** CLI (`~/.local/bin/claude`) and the Claude desktop app | Every worker shells out to `claude` | Sign in with the Max account. Was 2.1.310. |
-| **OpenMausBot** | The bots (Q, Tanner, Boothroyd, Leiter, Vesper, Moneypenny, M, MausBot): Q starts and stops the Mac connector; night reports, reviews, briefs, health checks | Restore from `agent-setup`. **Must stay open**: if it quits, the connector never starts and nothing runs at night (the server still queues it). |
+| **OpenMausBot** | The bots (Q, Tanner, Boothroyd, Leiter, Vesper, Moneypenny, M, MausBot): Q starts and stops the Mac connector; night reports, reviews, briefs, health checks | Restore from `agent-setup`. **Must be open at night**: `bash scripts/launchd/openmausbot-night.sh install` sets up a launchd job that opens it at 00:35 and quits it at 07:45 (Mon 09:15) IST, so it isn't using RAM during the day. If it isn't open at night, the connector never starts and nothing runs (the server still queues it). |
 | **Docker Desktop** | Kokoro TTS container for blog narration; the F16s local stack | Kokoro starts Docker itself when audio renders. |
 | **Google Chrome** | Browser the bots and Claude in Chrome drive | |
 | **Antigravity** | Draws blog covers overnight (`COVERS_VIA_ANTIGRAVITY`) | |
@@ -96,7 +96,8 @@ The server's full list is in `.env.example`.
 
 | Job | Started by | Schedule |
 |---|---|---|
-| Mac connector (`scripts/mac_connector.mjs`) | Q (OpenMausBot) | 11:00–18:00 and 00:55–05:30 IST |
+| OpenMausBot open for the night | launchd `com.hyphening.openmausbot-night` (`bash scripts/launchd/openmausbot-night.sh install`) | opens 00:35, quits 07:45 (Mon 09:15) IST |
+| Mac connector (`scripts/mac_connector.mjs`) | Q (OpenMausBot) | 00:55–05:30 IST; 11:00–18:00 only if OpenMausBot is opened by hand before 11:00 |
 | Night SEO audits, fixes, blog drafts (queued) | the server's scheduler | 01:15, 03:30, 01:00 IST |
 | Night reports, reviews, briefs, health checks | OpenMausBot routines | See NIGHT_PIPELINE.md |
 | agent-setup backup | launchd `com.hyphening.agent-setup-backup` | 04:30 daily |
