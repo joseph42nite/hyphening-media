@@ -6,7 +6,7 @@ import db from '../../database.js';
 import * as p from '../services/plugins.js';
 import pluginRouter from '../routes/plugins.js';
 import { executeEvent } from '../routes/webhooks.js';
-import { lostPieces, lastJson, latestRelease, skillNames, clearSetupLeftovers, setupKB, latestCommit, vendoredInstalled, copyUpstream, pinUpstream, updatePlugin } from '../../scripts/plugin_update_worker.mjs';
+import { lostPieces, lastJson, latestRelease, skillNames, clearSetupLeftovers, setupKB, latestCommit, vendoredInstalled, copyUpstream, pinUpstream, updatePlugin, vitestVerdict } from '../../scripts/plugin_update_worker.mjs';
 import { readFileSync } from 'fs';
 import { run } from '../../scripts/lib/proc.mjs';
 import { existsSync } from 'fs';
@@ -355,6 +355,15 @@ describe('the Mac worker: vendored copy', () => {
     });
     expect(await latestCommit('Jakeschincariol/instagram-agent-skill', { fetchFn: fake })).toEqual({ version: '1.1.0', sha: 'abc', published_at: '2026-12-01T00:00:00Z' });
     expect(await latestCommit('x/y', { fetchFn: async () => ({ ok: false, status: 404 }) })).toMatchObject({ sha: null, error: 'commits HTTP 404' });
+  });
+
+  it('tells a failing Reel Lab test from a crashed test worker', () => {
+    expect(vitestVerdict(0, ' Test Files  1 passed (1)\n      Tests  16 passed (16)\n')).toEqual({ verdict: 'passed', detail: 'Tests 16 passed (16)' });
+    expect(vitestVerdict(1, ' Test Files  1 failed (1)\n      Tests  1 failed | 15 passed (16)\n').verdict).toBe('failed');
+    expect(vitestVerdict(1, 'Error: Worker exited unexpectedly\n Test Files  no tests\n      Tests  no tests\n').verdict).toBe('crashed');
+    // A crash after a real failure is still a failure.
+    expect(vitestVerdict(1, 'Worker exited unexpectedly\n      Tests  2 failed (12)\n').verdict).toBe('failed');
+    expect(vitestVerdict(1, 'SyntaxError: bad\n').verdict).toBe('failed');
   });
 
   it('re-copies skills, templates and LICENSE, leaves out ig-dm, keeps our files, and pins the new commit', async () => {

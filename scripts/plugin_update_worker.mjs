@@ -445,6 +445,34 @@ async function fetchUpstream(repo, sha, dir) {
   if (got !== sha) throw new Error(`fetched ${got}, expected ${sha}`);
 }
 
+/**
+ * One vitest file's verdict from its output. A failing test is a real
+ * failure. A test worker that dies with no failed test ("Worker exited
+ * unexpectedly": Node 24 sometimes crashes natively as a worker using
+ * better-sqlite3 shuts down, on main too) is a crash, worth another try.
+ */
+export function vitestVerdict(code, out) {
+  const text = String(out || '');
+  const line = (re) => (text.match(re)?.[0] || '').replace(/\s+/g, ' ').trim();
+  const tests = line(/Tests\s+[^\n]*/);
+  if (/Tests\s+\d+ failed/.test(text) || /Test Files\s+\d+ failed/.test(text)) return { verdict: 'failed', detail: tests || 'failed' };
+  if (code === 0 && /Tests\s+\d+ passed/.test(text)) return { verdict: 'passed', detail: tests };
+  if (/Worker exited unexpectedly|Assertion failed: \(env\) != nullptr|heap out of memory/i.test(text)) return { verdict: 'crashed', detail: 'test worker crashed' };
+  return { verdict: 'failed', detail: tests || tail(text, 300) || `exit ${code}` };
+}
+
+/** Runs one test file; a crash with no failed test is retried up to `tries` times. */
+async function vitestFile(file, { cwd, env, log, tries = 3 }) {
+  let last;
+  for (let i = 1; i <= tries; i++) {
+    const t = await run('npx', ['vitest', 'run', file], { cwd, env, timeoutMs: 10 * MIN });
+    last = vitestVerdict(t.code, `${t.out}\n${t.err}`);
+    if (last.verdict !== 'crashed') return { ok: last.verdict === 'passed', detail: last.detail };
+    await log(`${file}: the test worker crashed before finishing (try ${i}/${tries})`);
+  }
+  return { ok: false, detail: `the test worker crashed ${tries} times` };
+}
+
 /** The Reel Lab tests our copy must pass. */
 export const VENDORED_TESTS = { 'instagram-agent': ['src/tests/reel_lab_worker.test.js', 'src/tests/reel_lab.test.js'] };
 
@@ -504,14 +532,11 @@ export async function updateVendored(job, { hookFn = hook, repo = REPO } = {}) {
 
     const tests = VENDORED_TESTS[job.plugin] || [];
     await linkNodeModules(repo, wt);
-    await log(`running ${tests.join(', ')}`);
-    const t = await run('npx', ['vitest', 'run', ...tests], {
-      cwd: wt, timeoutMs: 10 * MIN,
-      env: { ...process.env, DB_PATH: path.join(tmp, 'test.db') },
-    });
-    const summary = tail((t.out || '').split('\n').filter((l) => /Test Files|Tests\s/.test(l)).join(' · '), 200);
-    if (t.code !== 0) throw new Error(`Reel Lab tests failed: ${summary || tail(t.err || t.out, 300)}`);
-    await log(`tests passed: ${summary || 'ok'}`);
+    for (const file of tests) {
+      const t = await vitestFile(file, { cwd: wt, env: { ...process.env, DB_PATH: path.join(tmp, 'test.db') }, log });
+      if (!t.ok) throw new Error(`Reel Lab tests failed (${file}): ${t.detail}`);
+      await log(`${file} passed: ${t.detail}`);
+    }
 
     await git(wt, ['add', '--', job.path]);
     await git(wt, ['commit', '--quiet', '-m', `Instagram agent skills: upstream ${job.target_sha.slice(0, 7)}`, '-m',
