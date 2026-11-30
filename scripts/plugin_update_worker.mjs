@@ -24,6 +24,19 @@
  * Never passes -y to `claude plugin update`: a release that declares a
  * command to run asks a person, so the job fails with nothing changed.
  *
+ * instagram-agent (plugins/instagram-agent) is a copy inside this repo, not a
+ * Claude Code install, tracked by commit. Its status is the commit in
+ * UPSTREAM.json vs upstream's newest commit. Its job never touches the live
+ * copy (updateVendored):
+ *   a. A worktree from origin/main on a local ig-skills/<sha>-<id> branch.
+ *   b. Fetch upstream at exactly the commit Q reviewed, into its own folder.
+ *   c. Re-copy skills/, templates/ and LICENSE, leaving out ig-dm and keeping
+ *      our README, healthcare.json and UPSTREAM.json (which gets the new commit).
+ *   d. Check the skills and tools the Reel Lab uses are still there.
+ *   e. Run the Reel Lab tests in the worktree, on a throwaway database.
+ *   f. Commit on the branch, report branch_ready. Nothing is pushed: pushing,
+ *      merging and deploying stay a person's call.
+ *
  *   PLUGIN_WORKER_ID   name in the logs (default hostname)
  *   SEO_PYTHON         Python for the claude-seo runtime (default ~/.local/bin/python3.12;
  *                      this Intel Mac's system python3 is 3.9, below the plugin's floor)
@@ -40,15 +53,17 @@ import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { existsSync, readdirSync, readFileSync } from 'fs';
-import { copyFile, mkdtemp, rm, writeFile } from 'fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import dotenv from 'dotenv';
 import { hook } from './lib/hook.mjs';
-import { run, runClaude, tail } from './lib/proc.mjs';
+import { run, runClaude, tail, git } from './lib/proc.mjs';
+import { linkNodeModules } from './lib/worktree.mjs';
 import { installedPlugin, INSTALLED_FILE, SEO_PYTHON, SEO_DATA } from './lib/plugins.mjs';
 import { recaptureDriftBaseline } from './lib/drift.mjs';
 import { appendNightReport } from './lib/nightReport.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+const REPO = path.resolve(HERE, '..');
 dotenv.config({ path: path.resolve(HERE, '../.env') });
 
 const HOME = os.homedir();
@@ -80,9 +95,58 @@ export async function latestRelease(repo, { fetchFn = fetch } = {}) {
   }
 }
 
+const ghHeaders = () => {
+  const headers = { accept: 'application/vnd.github+json', 'user-agent': 'hyphening-plugin-worker' };
+  if (process.env.GITHUB_TOKEN) headers.authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+  return headers;
+};
+
+/**
+ * Upstream's newest commit on its default branch, for a repo with no releases:
+ * { version (its .claude-plugin/plugin.json at that commit), sha, published_at } or nulls.
+ */
+export async function latestCommit(repo, { fetchFn = fetch } = {}) {
+  const headers = ghHeaders();
+  try {
+    const c = await fetchFn(`https://api.github.com/repos/${repo}/commits?per_page=1`, { headers, signal: AbortSignal.timeout(20000) });
+    if (!c.ok) return { version: null, sha: null, published_at: null, error: `commits HTTP ${c.status}` };
+    const top = (await c.json())?.[0];
+    if (!top?.sha) return { version: null, sha: null, published_at: null, error: 'no commits' };
+    let version = null;
+    const m = await fetchFn(`https://api.github.com/repos/${repo}/contents/.claude-plugin/plugin.json?ref=${top.sha}`, { headers, signal: AbortSignal.timeout(20000) });
+    if (m.ok) {
+      try {
+        const v = JSON.parse(Buffer.from((await m.json()).content || '', 'base64').toString('utf8'))?.version;
+        if (/^\d+\.\d+\.\d+/.test(String(v || ''))) version = String(v);
+      } catch { /* a malformed manifest only loses the version label */ }
+    }
+    return { version, sha: top.sha, published_at: top.commit?.committer?.date || null };
+  } catch (err) {
+    return { version: null, sha: null, published_at: null, error: err.message };
+  }
+}
+
+/** The vendored copy this checkout runs: UPSTREAM.json's { version, sha }, or null. */
+export function vendoredInstalled(p, repo = REPO) {
+  try {
+    const u = JSON.parse(readFileSync(path.join(repo, p.path, 'UPSTREAM.json'), 'utf8'));
+    return { version: u.version || null, sha: u.commit || null };
+  } catch { return null; }
+}
+
 async function reportStatus(plugins) {
   const items = [];
   for (const p of plugins) {
+    if (p.vendored) {
+      const inst = vendoredInstalled(p);
+      const latest = await latestCommit(p.repo);
+      if (latest.error) console.warn(`[plugins] ${p.plugin}: latest unknown (${latest.error})`);
+      items.push({
+        plugin: p.plugin, installed_version: inst?.version || null, installed_sha: inst?.sha || null,
+        latest_version: latest.version, latest_sha: latest.sha, latest_published_at: latest.published_at,
+      });
+      continue;
+    }
     const inst = installedPlugin(p.install_id);
     const latest = await latestRelease(p.repo);
     if (latest.error) console.warn(`[plugins] ${p.plugin}: latest unknown (${latest.error})`);
@@ -332,9 +396,144 @@ export async function smokeCheck(job, root) {
   }
 }
 
+// ------------------------------------------------------------ vendored copy
+
+const VENDORED_COPY = ['skills', 'templates', 'LICENSE'];
+
+/**
+ * Re-copy upstream into our plugin folder: skills/ (without left_out skills),
+ * templates/ and LICENSE are replaced; everything else (our README,
+ * healthcare.json, UPSTREAM.json) is ours and stays. Returns the skill names copied.
+ */
+export async function copyUpstream(srcDir, destDir, { leftOut = [] } = {}) {
+  const skip = new Set(leftOut);
+  for (const name of VENDORED_COPY) {
+    await rm(path.join(destDir, name), { recursive: true, force: true });
+    if (!existsSync(path.join(srcDir, name))) continue;
+    await cp(path.join(srcDir, name), path.join(destDir, name), {
+      recursive: true,
+      filter: (from) => {
+        const rel = path.relative(path.join(srcDir, 'skills'), from);
+        return !(name === 'skills' && rel && !rel.startsWith('..') && skip.has(rel.split(path.sep)[0]));
+      },
+    });
+  }
+  return skillNames(destDir);
+}
+
+/** UPSTREAM.json and the README's "taken at commit" line, for the new commit. */
+export async function pinUpstream(destDir, { sha, version, committedAt }) {
+  const file = path.join(destDir, 'UPSTREAM.json');
+  const u = JSON.parse(await readFile(file, 'utf8'));
+  Object.assign(u, { commit: sha, version: version || u.version, committed_at: committedAt || null });
+  await writeFile(file, `${JSON.stringify(u, null, 2)}\n`, 'utf8');
+  const readme = path.join(destDir, 'README.md');
+  if (existsSync(readme)) {
+    const day = committedAt ? new Date(committedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : null;
+    const text = (await readFile(readme, 'utf8')).replace(/taken at commit `[0-9a-f]{7,40}`(\s*\n?\s*\([^)]*\))?/,
+      `taken at commit \`${sha}\`${day ? `\n(${day})` : ''}`);
+    await writeFile(readme, text, 'utf8');
+  }
+}
+
+/** Upstream at exactly one commit, into a new empty folder. */
+async function fetchUpstream(repo, sha, dir) {
+  await git(dir, ['init', '--quiet']);
+  await git(dir, ['fetch', '--quiet', '--depth', '1', `https://github.com/${repo}.git`, sha]);
+  await git(dir, ['checkout', '--quiet', 'FETCH_HEAD']);
+  const got = await git(dir, ['rev-parse', 'HEAD']);
+  if (got !== sha) throw new Error(`fetched ${got}, expected ${sha}`);
+}
+
+/** The Reel Lab tests our copy must pass. */
+export const VENDORED_TESTS = { 'instagram-agent': ['src/tests/reel_lab_worker.test.js', 'src/tests/reel_lab.test.js'] };
+
+export async function updateVendored(job, { hookFn = hook, repo = REPO } = {}) {
+  const lines = [];
+  const log = async (s) => {
+    const l = `${new Date().toISOString().slice(11, 19)} ${s}`;
+    lines.push(l);
+    console.log(`[plugins] #${job.update_id} ${l}`);
+    try { await hookFn('plugin_update_log', { update_id: job.update_id, log: l }); } catch { /* a lost line must not stop the job */ }
+  };
+  const finish = async (status, extra = {}) => {
+    await hookFn('finish_plugin_update', { update_id: job.update_id, status, log: lines.join('\n'), ...extra });
+    try { await appendNightReport(`PLUGIN ${job.plugin} ${status.toUpperCase()}${extra.branch ? ` · ${extra.branch}` : ''}${extra.error ? ` · ${extra.error}` : ''}`); } catch { /* vault offline */ }
+    return { status, ...extra };
+  };
+
+  if (!/^[0-9a-f]{40}$/.test(job.target_sha || '')) return finish('failed', { error: 'the job has no upstream commit to copy' });
+  const live = vendoredInstalled(job, repo);
+  if (!live?.sha) return finish('failed', { error: `${job.path}/UPSTREAM.json is missing on this Mac` });
+  if (live.sha === job.target_sha) return finish('failed', { error: `this checkout already has ${job.target_sha.slice(0, 7)}; pull it instead` });
+
+  const tmp = await mkdtemp(path.join(os.tmpdir(), `plugin-${job.plugin}-`));
+  const src = path.join(tmp, 'upstream');
+  const wt = path.join(tmp, 'wt');
+  const branch = `ig-skills/${job.target_sha.slice(0, 7)}-${job.update_id}`;
+  let branchMade = false;
+  try {
+    await log(`copied ${live.sha.slice(0, 7)}; preparing upstream ${job.target_sha.slice(0, 7)} on a branch (the live copy is not touched)`);
+    await git(repo, ['fetch', '--quiet', 'origin', 'main']);
+    await git(repo, ['worktree', 'add', '--quiet', '-b', branch, wt, 'origin/main']);
+    branchMade = true;
+
+    await mkdir(src);
+    await fetchUpstream(job.repo, job.target_sha, src);
+    const committedAt = (await git(src, ['log', '-1', '--format=%cI'])).trim();
+    let version = job.target_upstream_version || null;
+    try { version = JSON.parse(readFileSync(path.join(src, '.claude-plugin/plugin.json'), 'utf8')).version || version; } catch { /* keep the reported one */ }
+    await log(`fetched upstream ${job.target_sha.slice(0, 7)} (${version || 'no version'}, ${committedAt})`);
+
+    const dest = path.join(wt, job.path);
+    const oldRoot = path.join(repo, job.path);
+    const skills = await copyUpstream(src, dest, { leftOut: job.left_out || [] });
+    await pinUpstream(dest, { sha: job.target_sha, version, committedAt: new Date(committedAt).toISOString().replace('.000Z', 'Z') });
+    await log(`re-copied ${skills.length} skills (left out: ${(job.left_out || []).join(', ') || 'none'})`);
+
+    const lost = lostPieces({ oldRoot, newRoot: dest, skills: job.required_skills || [], scripts: job.required_scripts || [] });
+    if (lost.added.length) await log(`new skills: ${lost.added.join(', ')}`);
+    if (lost.lostSkills.length || lost.lostScripts.length) {
+      throw new Error(`upstream drops what the Reel Lab uses: ${[...lost.lostSkills, ...lost.lostScripts].join(', ')}`);
+    }
+    await log(`all ${(job.required_skills || []).length} skills and ${(job.required_scripts || []).length} tools the Reel Lab uses are still there`);
+
+    const changed = (await git(wt, ['status', '--porcelain', '--', job.path])).split('\n').filter(Boolean);
+    if (!changed.length) throw new Error('upstream changed nothing in the files we copy');
+    await log(`${changed.length} file(s) changed`);
+
+    const tests = VENDORED_TESTS[job.plugin] || [];
+    await linkNodeModules(repo, wt);
+    await log(`running ${tests.join(', ')}`);
+    const t = await run('npx', ['vitest', 'run', ...tests], {
+      cwd: wt, timeoutMs: 10 * MIN,
+      env: { ...process.env, DB_PATH: path.join(tmp, 'test.db') },
+    });
+    const summary = tail((t.out || '').split('\n').filter((l) => /Test Files|Tests\s/.test(l)).join(' · '), 200);
+    if (t.code !== 0) throw new Error(`Reel Lab tests failed: ${summary || tail(t.err || t.out, 300)}`);
+    await log(`tests passed: ${summary || 'ok'}`);
+
+    await git(wt, ['add', '--', job.path]);
+    await git(wt, ['commit', '--quiet', '-m', `Instagram agent skills: upstream ${job.target_sha.slice(0, 7)}`, '-m',
+      `Re-copied from ${job.repo} at ${job.target_sha} (was ${live.sha}).\nReviewed by Q, Reel Lab tests passed. Update #${job.update_id}, prepared by the plugin update worker; not pushed.`]);
+    const stat = await git(repo, ['diff', '--stat', `origin/main..${branch}`]);
+    await log(`committed on ${branch}:\n${tail(stat, 1500)}`);
+    await git(repo, ['worktree', 'remove', '--force', wt], { allowFail: true });
+    return finish('branch_ready', { branch, to_version: job.target_sha });
+  } catch (err) {
+    await log(`stopped: ${err.message}`);
+    await git(repo, ['worktree', 'remove', '--force', wt], { allowFail: true });
+    if (branchMade) await git(repo, ['branch', '-D', branch], { allowFail: true });
+    return finish('failed', { error: String(err.message).slice(0, 600) });
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+}
+
 // ------------------------------------------------------------ one update
 
 export async function updatePlugin(job, { hookFn = hook } = {}) {
+  if (job.vendored) return updateVendored(job, { hookFn });
   const lines = [];
   const log = async (s) => {
     const l = `${new Date().toISOString().slice(11, 19)} ${s}`;

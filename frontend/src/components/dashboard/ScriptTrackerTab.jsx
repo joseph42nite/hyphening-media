@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Plus } from 'lucide-react';
 import { API_BASE, authFetch } from '../../api.js';
 import ReelLabModal, { Spark } from './ReelLabModal.jsx';
+import PluginVersionsPanel from './PluginVersionsPanel.jsx';
 
 export default function ScriptTrackerTab({
   auth,
@@ -152,6 +153,8 @@ export default function ScriptTrackerTab({
 
   return (
     <div style={{ textAlign: 'left' }}>
+      {/* The Instagram agent skills the Reel Lab runs on: upstream changes, Q's review, Update & test. */}
+      {isAdmin && <PluginVersionsPanel monitor="reels" showToast={showToast} />}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', marginBottom: '8px' }}>
         <h3 style={{ margin: 0 }}>Script Tracker</h3>
         <div style={{ display: 'flex', gap: '8px' }}>

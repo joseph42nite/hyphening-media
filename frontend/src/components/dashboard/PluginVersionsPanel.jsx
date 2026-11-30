@@ -9,6 +9,10 @@ import { api, card, muted, label } from './blogMonitorShared.js';
  * the update, checks our skills are still there, rebuilds, runs one smoke
  * check, and rolls back on any failure. Server side: src/routes/plugins.js.
  *
+ * Script Tracker shows the vendored Instagram agent skills (monitor="reels").
+ * They are tracked by commit, and their button never changes the live copy:
+ * the Mac prepares a tested local branch and the job ends "Branch ready".
+ *
  * Shows nothing when every plugin is up to date and nothing is running, apart
  * from a one-line "up to date" note, so the monitor stays about the clients.
  */
@@ -23,6 +27,7 @@ const JOB = {
   queued: { text: 'Queued', color: '#a5b4fc' },
   running: { text: 'Updating…', color: '#a5b4fc' },
   updated: { text: 'Updated', color: '#4ade80' },
+  branch_ready: { text: 'Branch ready, not pushed', color: '#4ade80' },
   failed: { text: 'Failed, nothing changed', color: '#f87171' },
   rolled_back: { text: 'Rolled back', color: '#f87171' },
   cancelled: { text: 'Cancelled', color: 'var(--text-muted)' },
@@ -59,7 +64,10 @@ export default function PluginVersionsPanel({ monitor, showToast, isAdmin = true
 
   const update = async (p) => {
     const reviewLine = p.review_verdict ? `Q's review: ${VERDICT[p.review_verdict]?.text}.` : '';
-    if (!window.confirm(`Update ${p.plugin} ${p.installed_version} → ${p.latest_version}? ${reviewLine}\n\nThe Mac updates it, checks every skill our workers call is still there, runs one smoke check and rolls back on any failure. It waits for running SEO, ads and blog runs, and never runs during the night runs.`)) return;
+    const how = p.vendored
+      ? 'The Mac re-copies upstream on a local branch, checks the skills and tools the Reel Lab uses are still there and runs the Reel Lab tests. The live copy is not touched and nothing is pushed: you read the branch and push it.'
+      : 'The Mac updates it, checks every skill our workers call is still there, runs one smoke check and rolls back on any failure. It waits for running SEO, ads and blog runs, and never runs during the night runs.';
+    if (!window.confirm(`Update ${p.plugin} ${p.installed_label} → ${p.latest_label}? ${reviewLine}\n\n${how}`)) return;
     setBusy(p.plugin);
     try {
       const r = await api(`/api/plugins/${p.plugin}/update`, { method: 'POST', body: '{}' });
@@ -87,7 +95,7 @@ export default function PluginVersionsPanel({ monitor, showToast, isAdmin = true
     const reported = data.plugins.map(p => p.status_reported_at).filter(Boolean).sort().pop();
     return (
       <p style={{ ...muted, margin: '0 0 12px' }}>
-        Plugins up to date: {data.plugins.filter(p => !p.not_installed).map(p => `${p.plugin} ${p.installed_version || '?'}`).join(' · ')}
+        Plugins up to date: {data.plugins.filter(p => !p.not_installed).map(p => `${p.plugin} ${p.installed_label || '?'}`).join(' · ')}
         {data.plugins.filter(p => p.not_installed).map(p => ` · ${p.plugin} not installed yet${p.latest_version ? ` (latest ${p.latest_version}${p.review_current && p.review_verdict ? `, Q: ${VERDICT[p.review_verdict]?.text}` : ', not reviewed yet'})` : ''}`).join('')}
         {data.plugins.some(p => p.status_stale) && ` (Mac last reported ${reported ? when(reported) : 'never'})`}
       </p>
@@ -111,14 +119,15 @@ export default function PluginVersionsPanel({ monitor, showToast, isAdmin = true
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                 <strong>{p.plugin}</strong>
                 <span style={{ fontSize: '0.85rem' }}>
-                  {p.installed_version || '?'}
-                  {p.behind && <> → <strong style={{ color: '#facc15' }}>{p.latest_version}</strong></>}
+                  {p.installed_label || '?'}
+                  {p.behind && <> → <strong style={{ color: '#facc15' }}>{p.latest_label}</strong></>}
                 </span>
-                {!p.behind && p.installed_version && <span style={pill('#4ade80')}>Up to date</span>}
+                {!p.behind && p.installed_label && <span style={pill('#4ade80')}>Up to date</span>}
                 {p.not_installed && <span style={pill('var(--text-muted)')}>Not installed yet{p.latest_version ? ` · latest ${p.latest_version}` : ''}</span>}
                 {p.behind && p.review_current && v && <span style={pill(v.color)} title={p.reviewed_at ? `Reviewed by ${p.reviewed_by} ${when(p.reviewed_at)}` : ''}>Q: {v.text}</span>}
                 {p.behind && !p.review_current && <span style={pill('var(--text-muted)')}>Not reviewed yet</span>}
                 {j && <span style={pill(j.color)}>{j.text}{job.to_version && job.status === 'updated' ? ` ${job.to_version}` : ''}</span>}
+                {job?.status === 'branch_ready' && job.branch && <code style={{ fontSize: '0.75rem' }}>{job.branch}</code>}
               </div>
               {isAdmin && (
                 <div style={{ display: 'flex', gap: '6px' }}>
@@ -126,7 +135,7 @@ export default function PluginVersionsPanel({ monitor, showToast, isAdmin = true
                   {job?.log && <button type="button" style={btn(false)} onClick={() => setOpenLog(openLog === p.plugin ? null : p.plugin)}>{openLog === p.plugin ? 'Hide log' : 'Log'}</button>}
                   {p.behind && !p.live_job && (
                     <button type="button" style={btn(true, !!p.blocker || busy === p.plugin)} disabled={!!p.blocker || busy === p.plugin}
-                      title={p.blocker || 'Update, check skills, rebuild, smoke check; rolls back on any failure'} onClick={() => update(p)}>
+                      title={p.blocker || (p.vendored ? 'Prepare a tested local branch with the new upstream copy; nothing live changes' : 'Update, check skills, rebuild, smoke check; rolls back on any failure')} onClick={() => update(p)}>
                       Update &amp; test
                     </button>
                   )}
