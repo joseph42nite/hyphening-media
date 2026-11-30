@@ -24,6 +24,7 @@ import { fileURLToPath } from 'url';
 import { spawn } from 'child_process';
 import dotenv from 'dotenv';
 import WebSocket from 'ws';
+import { parseKinds, parseHours, withinHours } from './lib/connectorOptions.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..');
@@ -57,10 +58,10 @@ const WORKERS = {
 };
 
 // Workers start only inside these IST windows: 00:55-05:30 and 11:00-18:00.
-// Q (OpenMausBot) starts and stops the connector itself. OpenMausBot is open
-// only at night (scripts/launchd/openmausbot-night.sh opens it at 00:35 and
-// quits it at 07:45), so the day window is used only when OpenMausBot is
-// opened by hand before 11:00. A signal outside a window waits, and the window
+// At night Q (OpenMausBot) starts and stops a full copy (OpenMausBot is open
+// only at night: scripts/launchd/openmausbot-night.sh). By day launchd runs a
+// limited copy (scripts/launchd/connector-day.sh, options below). A signal
+// outside a window waits, and the window
 // opening starts everything queued. A worker already running when a window
 // closes finishes its pass.
 const WINDOWS_IST = [[0 * 60 + 55, 5 * 60 + 30], [11 * 60, 18 * 60]]; // [start, end) minutes after midnight
@@ -68,6 +69,22 @@ function inWindow(now = new Date()) {
   const ist = new Date(now.getTime() + 330 * 60000);
   const m = ist.getUTCHours() * 60 + ist.getUTCMinutes();
   return WINDOWS_IST.some(([s, e]) => m >= s && m < e);
+}
+
+// The day connector (scripts/launchd/connector-day.sh) runs only the workers
+// that don't need the Mac Valhalla vault, which launchd can't reach, and exits
+// outside its hours so it can never be left running when Q starts the night
+// connector at 00:55 (scripts/lib/connectorOptions.mjs). Unset, this copy runs
+// everything and never exits by itself.
+const ONLY = parseKinds(process.env.MAC_CONNECTOR_KINDS);
+const HOURS = parseHours(process.env.MAC_CONNECTOR_HOURS);
+if (process.env.MAC_CONNECTOR_HOURS && !HOURS) {
+  console.error(`[MAC CONNECTOR] MAC_CONNECTOR_HOURS "${process.env.MAC_CONNECTOR_HOURS}" is not HH:MM-HH:MM; refusing to start.`);
+  process.exit(1);
+}
+if (!withinHours(HOURS)) {
+  console.log(`[MAC CONNECTOR] Outside ${process.env.MAC_CONNECTOR_HOURS} IST; not starting.`);
+  process.exit(0);
 }
 
 function runAll(opts) {
@@ -78,6 +95,10 @@ function runWorker(kind, { sweep = false } = {}) {
   const spec = WORKERS[kind];
   if (!spec) {
     console.error(`[MAC CONNECTOR] Unknown run kind: ${kind}`);
+    return;
+  }
+  if (ONLY && !ONLY.has(kind)) {
+    if (!sweep) console.log(`[MAC CONNECTOR] ${kind}: not run by this connector (day: ${[...ONLY].join(', ')}); it runs tonight.`);
     return;
   }
   if (!inWindow()) {
@@ -132,6 +153,13 @@ setInterval(() => {
     runAll({ sweep: true });
   }
   wasInWindow = now;
+  // Outside its hours (also right after waking from sleep): exit. Workers
+  // already running are separate processes and finish their pass.
+  if (!withinHours(HOURS)) {
+    console.log(`[MAC CONNECTOR] Outside ${process.env.MAC_CONNECTOR_HOURS} IST, exiting.`);
+    stopping = true;
+    process.exit(0);
+  }
 }, 60 * 1000);
 
 // Heartbeat: a socket killed while the laptop slept (or by a server restart)

@@ -73,12 +73,15 @@ export default function SeoNightPanel({ showToast, clientId, clientName, onSelec
       )}
 
       {report.connector && !report.connector.online && (() => {
-        // The connector runs only at night: launchd opens OpenMausBot at 00:35 and
-        // Q runs the connector 00:55-05:30 IST. Off during the day is normal,
-        // unless it has been off since before last night's window opened.
+        // Two connectors: at night launchd opens OpenMausBot at 00:35 and Q runs
+        // the connector 00:55-05:30 IST; by day launchd runs a day connector
+        // 11:00-18:00 (scripts/launchd/connector-day.sh). Off between those is
+        // normal, unless it has been off since before last night's window opened.
         const ist = new Date(Date.now() + 330 * 60000);
         const m = ist.getUTCHours() * 60 + ist.getUTCMinutes();
-        const inWindow = m >= 55 && m < 330;
+        const night = m >= 55 && m < 330;
+        const day = m >= 660 && m < 1080;
+        const inWindow = night || day;
         const lastOpen = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate(), 0, 55) - 330 * 60000
           - (m < 55 ? 86400000 : 0);
         const missed = !inWindow && (new Date(report.connector.since).getTime() < lastOpen
@@ -87,11 +90,13 @@ export default function SeoNightPanel({ showToast, clientId, clientName, onSelec
         return (
           <div style={{ ...card, borderColor: bad ? '#ef4444' : '#facc15', color: bad ? '#fca5a5' : '#fde68a', fontSize: '0.85rem', marginBottom: '10px' }}>
             <strong>Mac connector offline</strong> since {new Date(report.connector.since).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}.
-            {' '}{inWindow
+            {' '}{night
               ? 'It should be running now: deploys, audits, fixes and blog drafts are waiting. Check the Mac is on and awake and OpenMausBot is open.'
-              : missed
-                ? 'It missed last night (00:55–05:30 IST), so nothing has run since. Check the Mac was awake and ~/Library/Logs/openmausbot-night.log.'
-                : 'That is normal during the day: it runs 00:55–05:30 IST. Anything pressed now runs tonight.'}
+              : day
+                ? 'The day connector should be running now (11:00–18:00 IST, for SEO and ads cards, Reel Lab, growth and plugin updates). Check the Mac is on and awake and ~/Library/Logs/mac-connector-day.log.'
+                : missed
+                  ? 'It missed last night (00:55–05:30 IST), so nothing has run since. Check the Mac was awake and ~/Library/Logs/openmausbot-night.log.'
+                  : 'That is normal now: it runs 00:55–05:30 and 11:00–18:00 IST. Anything pressed now runs when it next connects.'}
           </div>
         );
       })()}

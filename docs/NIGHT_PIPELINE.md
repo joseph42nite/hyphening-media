@@ -21,11 +21,15 @@ in [MAC_SETUP.md](MAC_SETUP.md).
 | 07:45 | OpenMausBot quits | launchd `com.hyphening.openmausbot-night` | Mondays 09:15, after Q's plugin check. Skipped while a worker is running (retries every 30 min until 10:15), and only if the job opened it or found it open at night |
 
 Day: OpenMausBot is closed from 07:45 to save RAM, so Q's 10:55 health check
-and 11:00–18:00 connector run only if you open it by hand before then. Plugin
+runs only if you open it by hand. The connector still runs 11:00–18:00: launchd's
+`com.hyphening.mac-connector-day` (`scripts/launchd/connector-day.sh`) starts a
+day copy that runs only the workers that don't need the vault (SEO audits, ads,
+Reel Lab, growth, plugins) and exits by itself outside those hours. Blog drafts,
+SEO fixes, deploys and outreach pressed by day wait for the night. Plugin
 review Mondays 09:00 (Q), outreach prospects Sundays 02:00 (Boothroyd). Every routine's exact prompt
 is in `~/agent-setup/openmausbot/routines/`.
 
-**The connector runs only while Q has it on** (00:55–05:30; 11:00–18:00 only when OpenMausBot was opened by hand).
+**The connector runs 00:55–05:30 (Q, every worker) and 11:00–18:00 (launchd's day copy, vault-free workers only).** Only one runs at a time: the server keeps one connection, and both starters check for a running connector first.
 The 00:30 deploy signal goes to nobody; the deploy starts at about 00:55 from
 the connector's catch-up pass, still inside the 00:30–03:00 deploy window. The
 connector also refuses to start workers outside those hours itself
@@ -55,8 +59,9 @@ How to tell:
   (the Mac was asleep, or the job isn't installed: `launchctl print
   gui/$(id -u)/com.hyphening.openmausbot-night`).
 
-Fix: everything waiting runs the next night. To run audits, fixes and drafts
-the same day, open OpenMausBot before 11:00 and Q starts the connector then. A
+Fix: everything waiting runs the next night. SEO audits, ads, Reel Lab and
+growth also run the same day from 11:00 on the day connector; for fixes and
+drafts the same day, open OpenMausBot before 11:00 and Q starts a full connector. A
 deploy can't be pushed during the day; it goes out the next night.
 
 26 Nov 2026: OpenMausBot quit at 17:09 and nothing reopened it, so the connector
@@ -98,6 +103,12 @@ results to rooms) without being the thing that starts the work.
    `node` Full Disk Access (System Settings > Privacy & Security, redo after
    each Node upgrade; it covers every Node script), rerun the vault test, then
    install and disable Q's routines.
+   **30 Nov 2026: the day half is back without Full Disk Access.** A launchd
+   test reached the repo, `.env`, the IG skills, python, ffmpeg and the
+   `claude` login; only the vault failed. So the day job runs just the workers
+   that never touch the vault (`MAC_CONNECTOR_KINDS=seo,ads,ig,growth,plugins`,
+   `MAC_CONNECTOR_HOURS=11:00-18:00`); plugin updates' night-report line is
+   skipped by day (non-fatal).
 3. **Dropped: launchd health checks.** The check that gates the night is the
    one the blog and fix workers run themselves before each run; Q's 00:45 and
    10:55 routines only post the result to rooms, which needs Q anyway. Same

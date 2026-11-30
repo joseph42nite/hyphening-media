@@ -97,13 +97,14 @@ The server's full list is in `.env.example`.
 | Job | Started by | Schedule |
 |---|---|---|
 | OpenMausBot open for the night | launchd `com.hyphening.openmausbot-night` (`bash scripts/launchd/openmausbot-night.sh install`) | opens 00:35, quits 07:45 (Mon 09:15) IST |
-| Mac connector (`scripts/mac_connector.mjs`) | Q (OpenMausBot) | 00:55–05:30 IST; 11:00–18:00 only if OpenMausBot is opened by hand before 11:00 |
+| Mac connector, night (`scripts/mac_connector.mjs`) | Q (OpenMausBot) | 00:55–05:30 IST, every worker |
+| Mac connector, day | launchd `com.hyphening.mac-connector-day` (`bash scripts/launchd/connector-day.sh install`) | 11:00–18:00 IST, only the workers that don't need the vault: SEO audits, ads, Reel Lab (`ig`), growth, plugins. Blog drafts, SEO fixes, deploys and outreach wait for the night. Log `~/Library/Logs/mac-connector-day.log` |
 | Night SEO audits, fixes, blog drafts (queued) | the server's scheduler | 01:15, 03:30, 01:00 IST |
 | Night reports, reviews, briefs, health checks | OpenMausBot routines | See NIGHT_PIPELINE.md |
 | agent-setup backup | launchd `com.hyphening.agent-setup-backup` | 04:30 daily |
 | Night deploy signal | the server's scheduler | 00:30 IST |
 
-Don't install `scripts/launchd/install-mac-connector.sh`: launchd jobs can't reach the vault drive (NIGHT_PIPELINE.md, step 2). To restore the launchd backup job, follow step 7 of `~/agent-setup/README.md`.
+Don't install `scripts/launchd/install-mac-connector.sh`: launchd jobs can't reach the vault drive (NIGHT_PIPELINE.md, step 2). The day job gets round that by running only the workers that don't touch the vault, and its copy of the connector exits outside 11:00–18:00 so Q's night connector can start at 00:55 (the server keeps one connection, so two would keep replacing each other). To restore the launchd backup job, follow step 7 of `~/agent-setup/README.md`.
 
 ## 7. Check it works
 
@@ -113,7 +114,7 @@ cd ~/Projects/hyphening-media && bash scripts/health-check.sh
 
 Everything should read OK apart from per-client onboarding warnings. Then:
 
-- start the connector by hand once (`node scripts/mac_connector.mjs`, inside 11:00–18:00 IST) and check the SEO Monitor's plugins line shows a fresh "last reported" time;
+- inside 11:00–18:00 IST, check `~/Library/Logs/mac-connector-day.log` says the day connector started and the SEO Monitor's plugins line shows a fresh "last reported" time;
 - run one cheap SEO card (sitemap) for Hyphening Media and confirm it takes more than a minute and has crawl data;
 - check OpenMausBot's Routines page lists every routine in `~/agent-setup/openmausbot/routines/` as enabled.
 

@@ -157,24 +157,32 @@ if os.path.isdir(vault):
     lvl = BLOCKED if free_gb < 2 else WARN if free_gb < 10 else OK
     system.append((lvl, "Disk (Mac Valhalla)", f"{free_gb:.0f} GB free"))
 
-# The connector runs at night only: launchd's com.hyphening.openmausbot-night
-# opens OpenMausBot at 00:35 and quits it at 07:45, and Q runs the connector
-# 00:55-05:30 IST inside it. Without that job nothing opens OpenMausBot, so
-# nothing runs at night; the 00:45 check is the one that catches it.
+# Two connectors. Night: launchd's com.hyphening.openmausbot-night opens
+# OpenMausBot at 00:35 and quits it at 07:45, and Q runs the connector
+# 00:55-05:30 IST inside it; the 00:45 check is the one that catches a missing
+# job. Day: launchd's com.hyphening.mac-connector-day runs a copy 11:00-18:00
+# for the workers that don't need the vault (scripts/launchd/connector-day.sh).
 minutes = ist.hour * 60 + ist.minute
-in_window = 55 <= minutes < 330
-night_job = subprocess.run(["launchctl", "print", f"gui/{os.getuid()}/com.hyphening.openmausbot-night"],
-                           capture_output=True).returncode == 0
-if night_job:
+in_night = 55 <= minutes < 330
+in_day = 660 <= minutes < 1080
+def job_loaded(label):
+    return subprocess.run(["launchctl", "print", f"gui/{os.getuid()}/{label}"], capture_output=True).returncode == 0
+if job_loaded("com.hyphening.openmausbot-night"):
     system.append((OK, "OpenMausBot night job", "opens it at 00:35, quits it at 07:45 (Mon 09:15) IST"))
 else:
     system.append((WARN, "OpenMausBot night job", "not installed: nothing opens OpenMausBot at night. Run bash scripts/launchd/openmausbot-night.sh install"))
+if job_loaded("com.hyphening.mac-connector-day"):
+    system.append((OK, "Day connector job", "runs the connector 11:00-18:00 IST (SEO, ads, Reel Lab, growth, plugins)"))
+else:
+    system.append((WARN, "Day connector job", "not installed: daytime clicks wait for the night. Run bash scripts/launchd/connector-day.sh install"))
 if connector_up == "1":
     system.append((OK, "Mac connector", "running"))
-elif in_window:
+elif in_night:
     system.append((WARN, "Mac connector", "not running inside its night window (00:55-05:30 IST): night fixes, blog drafts and deploys wait"))
+elif in_day:
+    system.append((WARN, "Mac connector", "not running inside the day window (11:00-18:00 IST): see ~/Library/Logs/mac-connector-day.log"))
 else:
-    system.append((OK, "Mac connector", "off during the day (Q starts it at 00:55 IST)"))
+    system.append((OK, "Mac connector", "off between windows (night 00:55, day 11:00 IST)"))
 system.append((OK, "Docker", "running" if docker_up == "1" else "not running (Kokoro starts it when audio renders)"))
 
 # ---- client notes: client_id -> {repo, note} --------------------------------
