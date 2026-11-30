@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Plus } from 'lucide-react';
 import { API_BASE, authFetch } from '../../api.js';
-import ReelLabModal from './ReelLabModal.jsx';
+import ReelLabModal, { Spark } from './ReelLabModal.jsx';
 
 export default function ScriptTrackerTab({
   auth,
@@ -165,13 +165,13 @@ export default function ScriptTrackerTab({
             </button>
           )}
           <button
-            className="btn btn-secondary"
+            className="btn btn-secondary rl-ai-btn"
             onClick={() => selectedScriptClient && setReelLab({ script: null })}
             disabled={!selectedScriptClient}
             title="Paste viral reels; get five scored hooks and a timed script"
             style={{ padding: '8px 16px' }}
           >
-            ✨ From viral reel
+            <Spark />From viral reel
           </button>
           <button
             className="btn btn-primary"
@@ -372,11 +372,11 @@ export default function ScriptTrackerTab({
                   {item.format !== 'long_format' && (
                     <button
                       onClick={() => setReelLab({ script: item })}
-                      className="btn btn-secondary"
+                      className="btn btn-secondary rl-ai-btn"
                       title="Five new scored hooks for this script"
                       style={{ padding: '4px 8px', fontSize: '0.75rem' }}
                     >
-                      ✨ Improve hooks
+                      <Spark />Improve hooks
                     </button>
                   )}
                   <button

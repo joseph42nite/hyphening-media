@@ -17,7 +17,8 @@
  *   HYPHENING_HMAC_SECRET  shared webhook secret                (required)
  *   IG_WORKER_ID           name in the logs                     (default hostname)
  *   IG_CLAUDE_BIN          Claude CLI binary                    (default 'claude')
- *   IG_MODEL               model that writes the reel           (default claude-sonnet-5-5)
+ *   IG_MODEL               model that writes a new reel         (default claude-sonnet-5-5)
+ *   IG_IMPROVE_MODEL       model for "Improve hooks"            (default claude-opus-5-5)
  *   IG_PYTHON              Python 3 for the skills' tools       (default 'python3')
  *   IG_TIMEOUT_MINUTES     one run's Claude call                (default 12)
  *
@@ -42,6 +43,10 @@ const SECRET = process.env.HYPHENING_HMAC_SECRET || process.env.OPENCLAW_HMAC_SE
 const WORKER = process.env.IG_WORKER_ID || os.hostname();
 const CLAUDE_BIN = process.env.IG_CLAUDE_BIN || 'claude';
 const MODEL = process.env.IG_MODEL || 'claude-sonnet-5-5';
+// Improve hooks rewrites an existing script's opening, where the line itself is
+// the whole job, so it gets the strongest model.
+const IMPROVE_MODEL = process.env.IG_IMPROVE_MODEL || 'claude-opus-5-5';
+const modelFor = (job) => (job.mode === 'improve' ? IMPROVE_MODEL : MODEL);
 const PYTHON = process.env.IG_PYTHON || 'python3';
 const CLAUDE_TIMEOUT_MS = (Number(process.env.IG_TIMEOUT_MINUTES) || 12) * 60 * 1000;
 // Files and folders only: the model reads the skills and writes result.json.
@@ -129,9 +134,10 @@ async function runJob(job, healthcare) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'reel-lab-'));
   try {
     await stageSkills(dir, job.compliance_profile, healthcare);
-    await log(job.run_id, `Writing ${job.mode === 'improve' ? 'new hooks' : 'a reel'} for ${name} with ${MODEL}${job.compliance_profile === 'healthcare' ? ' (healthcare rules)' : ''}.`);
+    const model = modelFor(job);
+    await log(job.run_id, `Writing ${job.mode === 'improve' ? 'new hooks' : 'a reel'} for ${name} with ${model}${job.compliance_profile === 'healthcare' ? ' (healthcare rules)' : ''}.`);
 
-    const res = await run(CLAUDE_BIN, ['-p', '--output-format', 'text', '--model', MODEL, '--allowedTools', ALLOWED_TOOLS],
+    const res = await run(CLAUDE_BIN, ['-p', '--output-format', 'text', '--model', model, '--allowedTools', ALLOWED_TOOLS],
       { input: buildPrompt(job, { healthcare }), timeoutMs: CLAUDE_TIMEOUT_MS, cwd: dir, killTree: true });
     if (res.code !== 0) return fail(`claude exited ${res.code}: ${(res.err || res.out).trim().slice(-400)}`);
 
@@ -149,7 +155,7 @@ async function runJob(job, healthcare) {
     const checks = await checkDraft(draft, job);
     const result = assembleResult(draft, { ...checks, dropped });
 
-    await hook('submit_reel_lab_result', { run_id: job.run_id, model: MODEL, result });
+    await hook('submit_reel_lab_result', { run_id: job.run_id, model, result });
     const top = result.hooks[0];
     await log(job.run_id, `Done in ${Math.round((Date.now() - started) / 1000)} s. Best hook ${top.score ?? '?'} ${top.verdict}, human score ${result.human?.score ?? '?'} ${result.human?.verdict || ''}.`);
   } catch (err) {
@@ -163,7 +169,7 @@ async function runJob(job, healthcare) {
 
 async function main() {
   const healthcare = JSON.parse(await readFile(path.join(PLUGIN, 'healthcare.json'), 'utf8'));
-  console.log(`[ig-worker] ${WORKER}, model ${MODEL}`);
+  console.log(`[ig-worker] ${WORKER}, model ${MODEL}, improve ${IMPROVE_MODEL}`);
   let handled = 0;
   for (;;) {
     const res = await hook('claim_reel_lab_runs', { worker_id: WORKER, limit: 1 });
