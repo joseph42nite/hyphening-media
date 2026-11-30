@@ -200,6 +200,16 @@ async function runClaudeFor(promptFile) {
 
 async function runJob(job) {
   const started = Date.now();
+  // A gap run compares against one named competitor. Without one the skill
+  // sent "null" to DataForSEO and stored an empty report (audit #343).
+  if (job.audit_type === 'backlink_gap' && !job.competitor_domain) {
+    await log(job.run_id, 'Failed: backlink gap run has no competitor. Pick an approved competitor on the card.');
+    await hook('create_seo_audit', {
+      run_id: job.run_id, client_id: job.client_id, audit_type: job.audit_type, url: job.url,
+      status: 'error', error: 'No competitor named for this backlink gap run.',
+    });
+    return;
+  }
   await log(job.run_id, `Starting /seo ${commandFor(job)} for ${job.client_name} (${job.url}).`);
 
   const dir = await mkdtemp(path.join(tmpdir(), 'seo-run-'));

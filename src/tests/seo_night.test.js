@@ -15,6 +15,12 @@ beforeAll(() => {
   db.prepare("UPDATE seo_agent_runs SET status = 'failed' WHERE status IN ('queued', 'running')").run();
   db.prepare("UPDATE seo_fix_batches SET status = 'discarded' WHERE status IN ('queued', 'running', 'ready', 'deploy_queued', 'deploying')").run();
   db.prepare('UPDATE crm_clients SET seo_enabled = 0').run();
+  // The DataForSEO cards (backlink_gap among them) unlock on the newest
+  // reported capability; say it works, so the result doesn't depend on
+  // whatever the local database last recorded.
+  db.prepare(`INSERT INTO seo_audits (client_id, audit_type, url, report_json, created_at)
+    VALUES ((SELECT MIN(id) FROM crm_clients), 'sitemap', 'https://example.test/', ?, datetime('now', '+1 minute'))`)
+    .run(JSON.stringify({ capabilities: { dataforseo: { available: true } } }));
 });
 afterAll(() => {
   db.exec('ROLLBACK');
@@ -101,6 +107,57 @@ describe('cadence grace at night', () => {
     const types = night.dueSkills(id).map(d => d.audit_type);
     expect(types).toContain('backlinks');
     expect(types).not.toContain('content');
+  });
+});
+
+describe('backlink gap at night', () => {
+  const competitor = (clientId, domain, status = 'approved') => db.prepare(
+    'INSERT INTO client_competitors (client_id, domain, url, status) VALUES (?, ?, ?, ?)',
+  ).run(clientId, domain, `https://${domain}/`, status);
+  const gapAudit = (clientId, domain, daysAgo) => db.prepare(`
+    INSERT INTO seo_audits (client_id, audit_type, url, competitor_domain, created_at)
+    VALUES (?, 'backlink_gap', 'https://example.test/', ?, datetime('now', ?))
+  `).run(clientId, domain, `-${daysAgo} days`);
+
+  it('no approved competitor: not queued, and the skip says why', () => {
+    setMode('seo', 'auto');
+    const id = makeClient();
+    competitor(id, 'suggested.test', 'discovered');
+    expect(night.dueSkills(id).map(d => d.audit_type)).not.toContain('backlink_gap');
+    const r = night.queueNightAudits({ clientId: id });
+    expect(r.queued.map(q => q.agent_type)).not.toContain('backlink_gap');
+    expect(r.skipped.map(s => s.reason)).toContain('backlink gap: no approved competitor');
+  });
+
+  it('queues the stalest approved competitor by name; a report without one counts for none', () => {
+    setMode('seo', 'auto');
+    const id = makeClient();
+    competitor(id, 'fresh.test');
+    competitor(id, 'old.test');
+    competitor(id, 'never.test');
+    gapAudit(id, 'fresh.test', 5);
+    gapAudit(id, 'old.test', 40);
+    gapAudit(id, null, 1); // the old night run that named no competitor
+    expect(night.dueGap(id).competitor_domain).toBe('never.test');
+
+    const r = night.queueNightAudits({ clientId: id });
+    const gap = r.queued.filter(q => q.agent_type === 'backlink_gap');
+    expect(gap).toHaveLength(1);
+    expect(gap[0].competitor_domain).toBe('never.test');
+    const run = db.prepare('SELECT competitor_domain FROM seo_agent_runs WHERE id = ?').get(gap[0].run_id);
+    expect(run.competitor_domain).toBe('never.test');
+    // In flight: not queued again until it finishes.
+    expect(night.dueSkills(id).map(d => d.audit_type)).not.toContain('backlink_gap');
+  });
+
+  it('every approved competitor checked within 30 days: nothing due', () => {
+    setMode('seo', 'auto');
+    const id = makeClient();
+    competitor(id, 'a.test');
+    competitor(id, 'b.test');
+    gapAudit(id, 'a.test', 3);
+    gapAudit(id, 'b.test', 10);
+    expect(night.dueSkills(id).map(d => d.audit_type)).not.toContain('backlink_gap');
   });
 });
 

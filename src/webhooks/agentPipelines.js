@@ -66,7 +66,7 @@ export function handleQueueSeoNight(payload) {
   return {
     success: true,
     summary: queued.length
-      ? `Queued ${queued.length} skill run(s): ${queued.map(q => `${q.client_name} ${q.agent_type}`).join(', ')}${why ? ` (skipped: ${why})` : ''}`
+      ? `Queued ${queued.length} skill run(s): ${queued.map(q => `${q.client_name} ${q.agent_type}${q.competitor_domain ? ` vs ${q.competitor_domain}` : ''}`).join(', ')}${why ? ` (skipped: ${why})` : ''}`
       : `Nothing queued${why ? ` (${why})` : ''}`,
     data: { queued, skipped },
   };

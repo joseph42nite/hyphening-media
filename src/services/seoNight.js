@@ -118,19 +118,50 @@ export function dueSkills(clientId) {
            (SELECT MAX(created_at) FROM seo_audits a
              WHERE a.client_id = ? AND a.audit_type = c.audit_type AND a.is_competitor = 0) AS last_run
     FROM agent_run_config c
-    WHERE c.stale_after_days < 9999
+    WHERE c.stale_after_days < 9999 AND c.audit_type <> 'backlink_gap'
   `).all(clientId);
-  const now = Date.now();
+  const gap = dueGap(clientId);
   return rows
+    .map((r) => ({ ...r, overdue_days: ageDays(r.last_run) - r.stale_after_days }))
+    .concat(gap ? [gap] : [])
     .filter((r) => !active.has(r.audit_type))
-    .map((r) => {
-      const ageDays = r.last_run ? (now - new Date(`${r.last_run.replace(' ', 'T')}Z`).getTime()) / 86400000 : Infinity;
-      return { ...r, overdue_days: ageDays - r.stale_after_days };
-    })
     .filter((r) => r.overdue_days >= -NIGHT_GRACE_HOURS / 24)
     .filter((r) => !unavailableReason(r.audit_type, clientId))
     .sort((a, b) => b.overdue_days - a.overdue_days);
 }
+
+const ageDays = (sqlTime) => (sqlTime ? (Date.now() - new Date(`${sqlTime.replace(' ', 'T')}Z`).getTime()) / 86400000 : Infinity);
+
+/**
+ * backlink_gap is due per approved competitor, not per client: it compares the
+ * client against one named competitor. Queued without one, the worker sent
+ * "null" to DataForSEO, got an empty report, and that report then counted as
+ * fresh for 30 days (Dr. Divya, audit #343, 16 Nov 2026). Returns the most
+ * overdue approved competitor's gap (never checked first), or null. Only one
+ * gap run per client can be in flight, so the others follow on later nights.
+ */
+export function dueGap(clientId) {
+  const conf = db.prepare("SELECT stale_after_days FROM agent_run_config WHERE audit_type = 'backlink_gap'").get();
+  if (!conf || conf.stale_after_days >= 9999) return null;
+  const competitors = db.prepare(`
+    SELECT k.domain,
+           (SELECT MAX(a.created_at) FROM seo_audits a
+             WHERE a.client_id = k.client_id AND a.audit_type = 'backlink_gap' AND a.is_competitor = 0
+               AND lower(replace(a.competitor_domain, 'www.', '')) = lower(replace(k.domain, 'www.', ''))) AS last_run
+    FROM client_competitors k
+    WHERE k.client_id = ? AND k.status = 'approved'
+    ORDER BY k.id
+  `).all(clientId);
+  const due = competitors
+    .map((c) => ({ audit_type: 'backlink_gap', stale_after_days: conf.stale_after_days, last_run: c.last_run,
+      competitor_domain: c.domain, overdue_days: ageDays(c.last_run) - conf.stale_after_days }))
+    .sort((a, b) => b.overdue_days - a.overdue_days);
+  return due[0] || null;
+}
+
+const hasApprovedCompetitor = (clientId) => !!db.prepare(
+  "SELECT 1 FROM client_competitors WHERE client_id = ? AND status = 'approved'",
+).get(clientId);
 
 /** Tanner, 01:15 IST: queue every SEO-on client's skills that are past their cadence. */
 export function queueNightAudits({ by = 'agent', clientId = null } = {}) {
@@ -145,6 +176,7 @@ export function queueNightAudits({ by = 'agent', clientId = null } = {}) {
   for (const client of clients) {
     if (!client.website_url) { skipped.push({ client_name: client.name, reason: 'no website URL' }); continue; }
     if (overBudget(client.id)) { skipped.push({ client_name: client.name, reason: 'monthly budget cap reached' }); continue; }
+    if (!hasApprovedCompetitor(client.id)) skipped.push({ client_name: client.name, reason: 'backlink gap: no approved competitor' });
     const due = dueSkills(client.id);
     if (due.length === 0) { skipped.push({ client_name: client.name, reason: 'nothing overdue' }); continue; }
     for (const skill of due) {
@@ -152,8 +184,12 @@ export function queueNightAudits({ by = 'agent', clientId = null } = {}) {
       const { run, conflict } = startAgentRun({
         clientId: client.id, agentType: skill.audit_type, model: conf.default_model,
         requestedBy: `night:${by}`, agentId: conf.agent_id || null,
+        competitorDomain: skill.competitor_domain || null,
       });
-      if (run) queued.push({ run_id: run.id, client_id: client.id, client_name: client.name, agent_type: skill.audit_type });
+      if (run) {
+        queued.push({ run_id: run.id, client_id: client.id, client_name: client.name, agent_type: skill.audit_type,
+          ...(skill.competitor_domain && { competitor_domain: skill.competitor_domain }) });
+      }
       else if (conflict) skipped.push({ client_name: client.name, reason: `${skill.audit_type} already ${conflict.status}` });
     }
   }
