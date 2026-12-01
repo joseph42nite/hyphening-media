@@ -34,6 +34,21 @@ worker uses `IG_PYTHON` or `python3`.
 
 ## Updating
 
-Re-copy from upstream at a new commit, read the diff (these files are prompts
-the worker follows, so a change is a behaviour change), update the commit above,
+`UPSTREAM.json` pins the upstream commit this copy was taken at. Upstream tags
+no releases, so it is tracked by commit:
+
+1. The Mac's plugin update worker reports this commit and upstream's newest
+   one every hour. A difference shows in Script Tracker (admins) and in the
+   morning brief.
+2. Q's Monday plugin review reads the diff (these files are prompts the worker
+   follows, so a change is a behaviour change) and reports a verdict for that
+   exact commit.
+3. Update & test in Script Tracker, once Q has reviewed it: the Mac re-copies
+   upstream on a local `ig-skills/<sha>-<id>` branch (skills/, templates/ and
+   LICENSE; ig-dm left out; this README, `healthcare.json` and `UPSTREAM.json`
+   kept), checks the skills and tools the Reel Lab uses are still there, and
+   runs the Reel Lab tests. The live copy is never touched and nothing is
+   pushed: read the branch, then push and merge it yourself.
+
+By hand it is the same: re-copy, update `UPSTREAM.json` and the commit above,
 and run `npx vitest run src/tests/reel_lab*.test.js`.

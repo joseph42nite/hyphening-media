@@ -1,0 +1,8 @@
+{
+  "repo": "Jakeschincariol/instagram-agent-skill",
+  "commit": "d03c56bb598be770c60b201f94237e5d1a4268a6",
+  "version": "1.0.0",
+  "committed_at": "2026-09-13T14:10:29Z",
+  "copied": ["skills", "templates", "LICENSE"],
+  "left_out": ["skills/ig-dm"]
+}

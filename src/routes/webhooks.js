@@ -297,7 +297,7 @@ export function executeEvent(eventType, payload) {
         const plugins = pluginSummaryLines();
         const outbound = outboundSummaryLines();
         const text = [nightSummaryText(), ...(manual.length ? ['Manual tasks (SEO and ads, Manual tasks tab):', ...manual] : []),
-          ...(plugins.length ? ['Plugins behind (Update & test in the SEO or Ads Monitor):', ...plugins] : []),
+          ...(plugins.length ? ['Plugins behind (Update & test in the SEO or Ads Monitor, or Script Tracker for the Reel Lab skills):', ...plugins] : []),
           ...(outbound.length ? ['Cold outbound (Outbound tab):', ...outbound] : [])].join('\n');
         return { success: true, summary: text, data: { text } };
       }

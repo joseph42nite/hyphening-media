@@ -12,10 +12,10 @@ import { listPlugins, requestPluginUpdate, cancelPluginUpdate, inNightHold, NIGH
 const router = Router();
 router.use(authenticate);
 
-/** GET /api/plugins?monitor=seo|ads — installed vs latest, Q's review, the last update. */
+/** GET /api/plugins?monitor=seo|ads|reels — installed vs latest, Q's review, the last update. */
 router.get('/', authorize('admin', 'api_readonly'), (req, res) => {
   try {
-    const monitor = ['seo', 'ads'].includes(req.query.monitor) ? req.query.monitor : undefined;
+    const monitor = ['seo', 'ads', 'reels'].includes(req.query.monitor) ? req.query.monitor : undefined;
     res.json(listPlugins({ monitor }));
   } catch (err) {
     console.error('[PLUGINS] List error:', err);
