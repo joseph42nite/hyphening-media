@@ -14,6 +14,8 @@
  *      with the fixes. The one exception: the server is behind <branch> only
  *      by commits under the manifest's tooling_paths (scripts, tests), which
  *      the site never runs; they ride along and the log names them.
+ *      ssh_upload_files instead checks each file the fixes change: its live
+ *      copy must be the one on origin/<branch>, and only those files go up.
  *   4. Push to <branch>, run the deploy (ssh commands; a local build uploaded
  *      with rsync; or nothing for git_push, where the host deploys on push),
  *      then check every health URL.
@@ -29,11 +31,13 @@ import os from 'os';
 import path from 'path';
 import { existsSync } from 'fs';
 import { mkdtemp, rm, writeFile } from 'fs/promises';
+import { execFile } from 'child_process';
+import { createHash } from 'crypto';
 import { fileURLToPath } from 'url';
 import { appendNightReport } from './lib/nightReport.mjs';
 import { hook } from './lib/hook.mjs';
 import { run, git, sh, tail, healthCheck } from './lib/proc.mjs';
-import { loadManifest, siteFiles, NIGHT_DEPLOY_TYPES, DEPLOYED_COMMIT_FILE } from './lib/deployManifest.mjs';
+import { loadManifest, siteFiles, fixMayTouch, NIGHT_DEPLOY_TYPES, DEPLOYED_COMMIT_FILE } from './lib/deployManifest.mjs';
 import { prepareWorktree } from './lib/worktree.mjs';
 
 const WORKER = os.hostname();
@@ -113,11 +117,88 @@ async function rsyncStaticStep(d, wt, log, net) {
   return res.code === 0 ? { ok: true } : { ok: false, error: `upload failed (rsync exit ${res.code}): ${tail(res.err || res.out, 300)}` };
 }
 
+const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
+
+/** A file's bytes at a commit, or null when it isn't there. */
+function fileAt(repo, commit, file) {
+  return new Promise((resolve) => {
+    execFile('git', ['cat-file', 'blob', `${commit}:${file}`], { cwd: repo, encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 },
+      (err, out) => resolve(err ? null : out));
+  });
+}
+
+/** sha256 of each file in the server's app folder ('' when it isn't there), or { error }. */
+export async function serverHashes(d, files, net) {
+  const loop = `for f in ${files.map(q).join(' ')}; do if [ -f "$f" ]; then sha256sum -- "$f" | cut -d' ' -f1; else echo -; fi; done`;
+  const res = await net.ssh(d.host_alias, serverCommand(d, [loop]));
+  const lines = res.out.trim().split('\n');
+  if (res.code !== 0 || lines.length !== files.length) {
+    return { error: `can't read the live files over SSH (alias "${d.host_alias}", folder ${d.dir}): ${tail(res.err || res.out, 200)}` };
+  }
+  return { hashes: Object.fromEntries(files.map((f, i) => [f, lines[i] === '-' ? '' : lines[i].trim()])) };
+}
+
+/**
+ * ssh_upload_files: whether every file the fixes change is, on the server,
+ * exactly what it is at `base` (origin/<branch>), so uploading the fixed copy
+ * takes only the fixes live. { ok } or { ok: false, error }.
+ */
+export async function liveMatchesBase(repo, d, files, base, net) {
+  const live = await serverHashes(d, files, net);
+  if (live.error) return { ok: false, error: live.error };
+  const differ = [];
+  for (const f of files) {
+    const want = await fileAt(repo, base, f);
+    if ((want ? sha256(want) : '') !== live.hashes[f]) differ.push(f);
+  }
+  if (!differ.length) return { ok: true };
+  return { ok: false, error: `the live ${differ.join(', ')} ${differ.length > 1 ? 'differ' : 'differs'} from ${base.slice(0, 8)} on the branch: the server has a change that isn't on the branch, or the branch has one that isn't live yet. Nothing was pushed or uploaded. Deploy by hand so the two match, then press Deploy again.` };
+}
+
+/** rsync arguments for uploading the listed files (relative to wt) into <alias>:<dir>. */
+export function uploadArgs(d, wt, listFile) {
+  // --inplace keeps each live file's owner and group (www-data); no --delete, ever.
+  return ['-rt', '--checksum', '--inplace', '--itemize-changes', `--files-from=${listFile}`,
+    '-e', `ssh ${SSH_OPTS.join(' ')}`, `${wt}/`, `${d.host_alias}:${d.dir}/`];
+}
+
+/**
+ * Upload the files that exist in the worktree, remove the ones that don't
+ * (a file a fix created, on rollback), run the commands, note it in the
+ * release log.
+ */
+async function uploadFilesStep(d, wt, files, note, log, net) {
+  const up = files.filter((f) => existsSync(path.join(wt, f)));
+  const gone = files.filter((f) => !up.includes(f));
+  if (up.length) {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'seo-upload-'));
+    try {
+      const list = path.join(dir, 'files');
+      await writeFile(list, `${up.join('\n')}\n`);
+      const res = await net.rsync(uploadArgs(d, wt, list));
+      if (res.code !== 0) return { ok: false, error: `upload failed (rsync exit ${res.code}): ${tail(res.err || res.out, 300)}` };
+      log(`uploaded ${up.join(', ')}`);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+  const after = [...(gone.length ? [`rm -f -- ${gone.map(q).join(' ')}`] : []), ...(d.commands || [])];
+  if (d.release_log) after.push(`printf '%s\\n' ${q(`${new Date().toISOString().slice(0, 19)}Z ${note}`)} >> ${q(d.release_log)}`);
+  if (after.length) {
+    const res = await net.ssh(d.host_alias, serverCommand(d, after));
+    if (gone.length) log(`removed ${gone.join(', ')}`);
+    log(`server: ${tail(res.out, 800)}${res.err.trim() ? `\n${tail(res.err, 400)}` : ''}`);
+    if (res.code !== 0) return { ok: false, error: `server commands failed after the upload (exit ${res.code}): ${tail(res.err || res.out, 300)}` };
+  }
+  return { ok: true };
+}
+
 /** Run the deploy step for the manifest's type; { ok, error }. */
-async function deployStep(manifest, wt, log, net) {
+async function deployStep(manifest, wt, log, net, upload = {}) {
   const d = manifest.deploy;
   if (d.type === 'git_push') { log('git_push: the host deploys on push'); return { ok: true }; }
   if (d.type === 'ssh_rsync_static') return rsyncStaticStep(d, wt, log, net);
+  if (d.type === 'ssh_upload_files') return uploadFilesStep(d, wt, upload.files || [], upload.note || '', log, net);
   const res = await net.ssh(d.host_alias, serverCommand(d, d.commands));
   log(`server: ${tail(res.out, 800)}${res.err.trim() ? `\n${tail(res.err, 400)}` : ''}`);
   return res.code === 0 ? { ok: true } : { ok: false, error: `server deploy failed (exit ${res.code}): ${tail(res.err || res.out, 300)}` };
@@ -200,13 +281,28 @@ export async function deployBatch(job, { hookFn = hook, health = healthCheck, ne
     }
     if ((manifest.checks || []).length) log('checks passed');
 
+    // ssh_upload_files: only the files the fixes change go up, and only when
+    // each live copy is the branch's, so nothing else rides along.
+    let upload = {};
+    if (manifest.deploy.type === 'ssh_upload_files') {
+      const files = (await git(wt, ['diff', '--no-renames', '--name-only', remoteHead, 'HEAD'])).split('\n').filter(Boolean);
+      if (!files.length) return finish('deploy_failed', { error: 'the fixes change no files; nothing to upload' });
+      const off = files.filter((f) => !fixMayTouch(manifest, f));
+      if (off.length) return finish('deploy_failed', { error: `the fixes change ${off.join(', ')}, which night fixes may not edit. Nothing was pushed or uploaded.` });
+      const same = await liveMatchesBase(repo, manifest.deploy, files, remoteHead, net);
+      if (!same.ok) return finish('deploy_failed', { error: same.error });
+      log(`live copies of ${files.join(', ')} match ${target}`);
+      const recs = job.commits.map((c) => `#${c.rec_id}`).join(' ');
+      upload = { files, note: `${(await git(wt, ['rev-parse', 'HEAD'])).slice(0, 8)} night SEO fixes ${recs} (deploy worker): ${files.join(', ')}` };
+    }
+
     const push = await git(wt, ['push', '--quiet', 'origin', `HEAD:${target}`], { allowFail: true });
     if (push.code !== 0) return finish('deploy_failed', { error: `push refused: ${tail(push.err, 300)}` });
     pushed = true;
     const live = await git(wt, ['rev-parse', 'HEAD']);
     log(`pushed ${live.slice(0, 8)}`);
 
-    let step = await deployStep(manifest, wt, log, net);
+    let step = await deployStep(manifest, wt, log, net, upload);
     let checked = step.ok ? await health(manifest.health_check) : { ok: false };
     if (step.ok && checked.ok) {
       log('health check passed');
@@ -220,7 +316,8 @@ export async function deployBatch(job, { hookFn = hook, health = healthCheck, ne
     await git(wt, ['revert', '--no-edit', `${remoteHead}..HEAD`]);
     const back = await git(wt, ['push', '--quiet', 'origin', `HEAD:${target}`], { allowFail: true });
     if (back.code !== 0) return finish('deploy_failed', { error: `${why}. ROLLBACK PUSH FAILED (${tail(back.err, 200)}): the site may be broken, check it now.` });
-    step = await deployStep(manifest, wt, log, net);
+    const undo = upload.files ? { files: upload.files, note: `${(await git(wt, ['rev-parse', 'HEAD'])).slice(0, 8)} ROLLED BACK night SEO fixes (deploy worker; ${why.slice(0, 120)}): ${upload.files.join(', ')}` } : {};
+    step = await deployStep(manifest, wt, log, net, undo);
     checked = step.ok ? await health(manifest.health_check) : { ok: false, error: step.error };
     if (!checked.ok) return finish('deploy_failed', { error: `${why}. ROLLBACK DEPLOYED BUT THE SITE IS STILL FAILING (${checked.error}): check it now.` });
     log('rolled back; health check passed');

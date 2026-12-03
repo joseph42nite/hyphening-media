@@ -12,9 +12,13 @@ import path from 'path';
 import { validateRepoBlog } from './repoBlog.mjs';
 
 export const MANIFEST_FILE = 'hyphening.deploy.json';
-export const DEPLOY_TYPES = ['git_push', 'ssh_pull_build', 'ssh_rsync_static', 'cms_api', 'handoff'];
+export const DEPLOY_TYPES = ['git_push', 'ssh_pull_build', 'ssh_rsync_static', 'ssh_upload_files', 'cms_api', 'handoff'];
 // The Deploy button can only run these; the others are publish-only.
-export const NIGHT_DEPLOY_TYPES = ['git_push', 'ssh_pull_build', 'ssh_rsync_static'];
+export const NIGHT_DEPLOY_TYPES = ['git_push', 'ssh_pull_build', 'ssh_rsync_static', 'ssh_upload_files'];
+// ssh_upload_files: the server's app folder is not a git checkout and is kept
+// up to date by uploading files by hand (F16s since 2026-11-24). A Deploy
+// uploads only the files the fixes changed, after checking that each live copy
+// is the one on the branch, so nothing else on the branch goes live with them.
 // ssh_rsync_static: the site is built on this Mac and the output folder is
 // uploaded with rsync (hosting with no Node, e.g. cPanel). This file on the
 // server records which commit is live, written by every upload.
@@ -45,6 +49,11 @@ export function validateManifest(m) {
     if (typeof d.host_alias !== 'string' || !/^[A-Za-z0-9._-]+$/.test(d.host_alias)) errors.push('deploy.host_alias must be an SSH config alias (letters, digits, . _ -)');
     if (typeof d.dir !== 'string' || !d.dir.startsWith('/')) errors.push('deploy.dir must be the absolute app folder on the server');
     if (!isStrList(d.commands) || d.commands.length === 0) errors.push('deploy.commands must list the server commands');
+  } else if (d.type === 'ssh_upload_files') {
+    if (typeof d.host_alias !== 'string' || !/^[A-Za-z0-9._-]+$/.test(d.host_alias)) errors.push('deploy.host_alias must be an SSH config alias (letters, digits, . _ -)');
+    if (typeof d.dir !== 'string' || !d.dir.startsWith('/') || d.dir.split('/').includes('..')) errors.push('deploy.dir must be the absolute app folder on the server');
+    if (d.commands !== undefined && !isStrList(d.commands)) errors.push('deploy.commands must list the server commands to run after the upload (e.g. "php artisan view:cache")');
+    if (d.release_log !== undefined && !relPath(d.release_log)) errors.push('deploy.release_log must be a file in the app folder (e.g. "RELEASE")');
   } else if (d.type === 'ssh_rsync_static') {
     if (typeof d.host_alias !== 'string' || !/^[A-Za-z0-9._-]+$/.test(d.host_alias)) errors.push('deploy.host_alias must be an SSH config alias (letters, digits, . _ -)');
     if (!isStrList(d.build) || d.build.length === 0) errors.push('deploy.build must list the commands that build the site');
