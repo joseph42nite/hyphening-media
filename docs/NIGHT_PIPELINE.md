@@ -9,16 +9,17 @@ in [MAC_SETUP.md](MAC_SETUP.md).
 | Time | Step | Started by | What happens |
 |---|---|---|---|
 | 00:30 | Night deploys | Server cron (`src/services/scheduler.js`) | Signals the Mac; `deploy_worker` pushes and deploys every batch 007 pressed **Deploy** on. The server hands out deploys only between 00:30 and 03:00. |
-| 00:35 | OpenMausBot opens | launchd `com.hyphening.openmausbot-night` | `scripts/launchd/openmausbot-night.sh tick` opens it in the background; ticks at 01:15, 02:00, 03:00, 04:00 and 05:00 reopen it if it quit |
+| 00:35 | OpenMausBot and Antigravity open | launchd `com.hyphening.openmausbot-night` | `scripts/launchd/openmausbot-night.sh tick` opens both in the background; ticks at 01:15, 02:00, 03:00, 04:00 and 05:00 reopen one that quit |
 | 00:45 | Health check | Q | `scripts/health-check.sh --write` |
 | 00:55 | Mac connector on | Q | `scripts/mac_connector.mjs` dials the portal; on connect it runs every worker once (catch-up), then sweeps every 10 minutes |
 | 01:00 | Night blog drafts | Server cron | `queueBlogRuns` (Blog fleet on Auto), then wakes the blog worker. Leiter reports at 01:05 (`blog-runs.mjs list queued,running`). |
 | 01:15 | Night SEO audits | Server cron | `queueNightAudits`: every SEO-on client's cards past their cadence (`dueSkills` in `src/services/seoNight.js`), then wakes the SEO worker. Tanner reports at 01:20 (`seo-runs.mjs status`). |
+| 03:00 | Blog covers drawn | Antigravity's "Hyphening Blog Covers" job | Draws each pending request in `~/.hyphening/covers/requests` (left by the blog worker); the worker attaches them to the drafts on its next pass. Runs again at 06:00. Only runs while Antigravity is open; a draft approved before its cover is drawn keeps its Unsplash photo |
 | 03:30 | Night SEO fixes | Server cron | `queueSeoFixes`: one fix batch per client with a site repo, then wakes the fix worker. Boothroyd reports at 03:35 (`seo-runs.mjs status`). |
 | 05:30 | Mac connector off | Q | `pkill -f scripts/mac_connector.mjs`; a worker already running finishes its pass |
 | 06:30 | Review night drafts | Vesper | |
 | 07:30 | Start-of-day brief | Moneypenny | |
-| 07:45 | OpenMausBot quits | launchd `com.hyphening.openmausbot-night` | Mondays 09:15, after Q's plugin check. Skipped while a worker is running (retries every 30 min until 10:15), and only if the job opened it or found it open at night |
+| 07:45 | OpenMausBot and Antigravity quit | launchd `com.hyphening.openmausbot-night` | Mondays 09:15, after Q's plugin check. OpenMausBot is skipped while a worker is running (retries every 30 min until 10:15). Each app quits only if the job opened it or found it open at night |
 
 Day: OpenMausBot is closed from 07:45 to save RAM, so Q's 10:55 health check
 runs only if you open it by hand. The connector still runs 11:00–18:00: launchd's

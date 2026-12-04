@@ -29,7 +29,7 @@ Last checked against the running Mac: 23 Nov 2026 (Intel x86_64, macOS 15.8, 8 G
 | **OpenMausBot** | The bots (Q, Tanner, Boothroyd, Leiter, Vesper, Moneypenny, M, MausBot): Q starts and stops the Mac connector; night reports, reviews, briefs, health checks | Restore from `agent-setup`. **Must be open at night**: `bash scripts/launchd/openmausbot-night.sh install` sets up a launchd job that opens it at 00:35 and quits it at 07:45 (Mon 09:15) IST, so it isn't using RAM during the day. If it isn't open at night, the connector never starts and nothing runs (the server still queues it). |
 | **Docker Desktop** | Kokoro TTS container for blog narration; the F16s local stack | Kokoro starts Docker itself when audio renders. |
 | **Google Chrome** | Browser the bots and Claude in Chrome drive | |
-| **Antigravity** | Draws blog covers overnight (`COVERS_VIA_ANTIGRAVITY`) | |
+| **Antigravity** | Draws blog covers overnight (`COVERS_VIA_ANTIGRAVITY`): its "Hyphening Blog Covers" scheduled job (`~/.gemini/config/sidecars/hyphening-blog-covers/sidecar.json`) runs at 03:00 and 06:00 IST | **Must be open at night**, or no cover is ever drawn and every post keeps its Unsplash photo. The `openmausbot-night` launchd job opens it with OpenMausBot at 00:35 and quits it at 07:45. |
 | **Obsidian** | Opens the vault | |
 
 ## 2. Command-line tools
@@ -96,7 +96,7 @@ The server's full list is in `.env.example`.
 
 | Job | Started by | Schedule |
 |---|---|---|
-| OpenMausBot open for the night | launchd `com.hyphening.openmausbot-night` (`bash scripts/launchd/openmausbot-night.sh install`) | opens 00:35, quits 07:45 (Mon 09:15) IST |
+| OpenMausBot and Antigravity open for the night | launchd `com.hyphening.openmausbot-night` (`bash scripts/launchd/openmausbot-night.sh install`) | opens 00:35, quits 07:45 (Mon 09:15) IST |
 | Mac connector, night (`scripts/mac_connector.mjs`) | Q (OpenMausBot) | 00:55–05:30 IST, every worker |
 | Mac connector, day | launchd `com.hyphening.mac-connector-day` (`bash scripts/launchd/connector-day.sh install`) | 11:00–18:00 IST, only the workers that don't need the vault: SEO audits, ads, Reel Lab (`ig`), growth, plugins. Blog drafts, SEO fixes, deploys and outreach wait for the night. Log `~/Library/Logs/mac-connector-day.log` |
 | Night SEO audits, fixes, blog drafts (queued) | the server's scheduler | 01:15, 03:30, 01:00 IST |
