@@ -554,6 +554,8 @@ if (IS_PROD || fs.existsSync(frontendPath)) {
         <p>A content marketing agency in Bengaluru for D2C, B2B, F&amp;B and healthcare brands.</p>
         <p class="lead">Hyphening Media is a Bengaluru-based creative operations agency for ambitious D2C, B2B, F&B, and healthcare brands that want content to produce customers, not just views. We script, shoot, produce and measure the work ourselves, so a campaign and its numbers sit under one roof. For healthcare brands, every piece is built inside advertising rules, not around them.</p>
         <p>A follower count and a bank balance have one thing in common: neither tells you why it changed. We report CTR, conversions and organic reach, and we leave out the numbers that only look good.</p>
+        <img src="/media/japenese-image.webp" alt="Hyphening Media Manga — Philosophy &amp; Discipline" width="1402" height="1122" loading="lazy" decoding="async" />
+        <img src="/media/sakura-lady.webp" alt="Sakura Lady" width="2172" height="724" loading="lazy" decoding="async" />
 
         ${servicesHtml}
 
