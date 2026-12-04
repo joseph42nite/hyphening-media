@@ -6,7 +6,7 @@ import BlogRunDrawer from './BlogRunDrawer.jsx';
 import BlogComingUp from './BlogComingUp.jsx';
 import BlogTopicsPanel from './BlogTopicsPanel.jsx';
 import KeywordsPanel from './KeywordsPanel.jsx';
-import { api, card, muted } from './blogMonitorShared.js';
+import { api, card, muted, rejectNoteOf } from './blogMonitorShared.js';
 
 /**
  * Blog Monitor: the night blog pipeline for every client, next to the SEO
@@ -107,7 +107,7 @@ export default function BlogMonitorTab({ showToast }) {
     if (await act(`a${run.id}`, () => api(`/api/blog-runs/${run.id}/approve`, { method: 'POST' }), `"${run.title}" approved`)) advanceDrawer(run.id);
   };
   const reject = async (run) => {
-    const reason = window.prompt(`What should change in "${run.title}"? The topic goes back in the queue and the next draft gets this note.`);
+    const reason = window.prompt(`What should change in "${run.title}"? The topic goes back in the queue and the next draft gets this note.`, rejectNoteOf(run));
     if (!reason) return;
     if (await act(`r${run.id}`, () => api(`/api/blog-runs/${run.id}/reject`, { method: 'POST', body: JSON.stringify({ reason }) }), 'Sent back for a redraft')) advanceDrawer(run.id);
   };
