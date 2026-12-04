@@ -37,3 +37,15 @@ export function problemsOf(run) {
   if (run.audio_expected && run.content && !run.audio_url) list.push('no audio, though this client has audio on');
   return list;
 }
+
+/**
+ * Starting text for the Reject note: the bot's review and the problems list,
+ * so the redraft hears them without 007 retyping. 007 edits it before sending.
+ */
+export function rejectNoteOf(run) {
+  const parts = [];
+  if (run.agent_review) parts.push(`${run.agent_reviewed_by || 'Bot'}: ${run.agent_review}`);
+  const problems = problemsOf(run);
+  if (problems.length) parts.push(`Problems: ${problems.join('; ')}`);
+  return parts.join(' | ');
+}
