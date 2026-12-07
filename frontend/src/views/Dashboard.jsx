@@ -88,6 +88,8 @@ export default function Dashboard({ auth, setAuth, showToast }) {
   const isAdmin = ['admin', 'super_admin'].includes(userRole);
   const isSMM = userRole === 'ops_social_media_manager';
   const isVideoEditor = userRole === 'ops_video_editor';
+  // Manual tasks and Outreach: everyone but the video editor login (OUTREACH_ROLES on the server).
+  const canManual = isAdmin || isSMM || userRole === 'cinematographer';
   
   // Tab states
   const [activeTab, setActiveTab] = useState('calendar');
@@ -542,8 +544,7 @@ export default function Dashboard({ auth, setAuth, showToast }) {
             if (!selectedClientForReports || !marketingClients.some(c => c.id === selectedClientForReports.id)) {
               setSelectedClientForReports(marketingClients[0]);
             }
-            // Scripts stay closed to video editors, so there is no client to preselect.
-            if (!isVideoEditor && (!selectedScriptClient || !marketingClients.some(c => c.id === selectedScriptClient.id))) {
+            if (!selectedScriptClient || !marketingClients.some(c => c.id === selectedScriptClient.id)) {
               setSelectedScriptClient(marketingClients[0]);
             }
           } else {
@@ -662,13 +663,11 @@ export default function Dashboard({ auth, setAuth, showToast }) {
         const rData = await rRes.json();
         setMonthlyReports(rData.reports || []);
       }
-      // Scripts stay closed to video editors.
-      if (!isVideoEditor) {
-        const sRes = await authFetch(`/api/clients/${clientId}/marketing/scripts`);
-        if (sRes.ok) {
-          const sData = await sRes.json();
-          setMarketingScripts(sData.scripts || []);
-        }
+      // Video editors get these read-only, for their assigned clients.
+      const sRes = await authFetch(`/api/clients/${clientId}/marketing/scripts`);
+      if (sRes.ok) {
+        const sData = await sRes.json();
+        setMarketingScripts(sData.scripts || []);
       }
     } catch (err) {
       console.error(err);
@@ -1016,7 +1015,7 @@ export default function Dashboard({ auth, setAuth, showToast }) {
         )}
 
         {/* Manual tasks — SEO and ads findings a person has to do */}
-        {(isAdmin || isSMM) && (
+        {canManual && (
           <button onClick={() => handleTabClick('manual')} className={`btn ${activeTab === 'manual' ? 'btn-primary' : 'btn-secondary'}`} style={{ position: 'relative', overflow: 'visible' }} title={tabCounts.manual ? `${tabCounts.manual} manual task(s) open` : undefined}>
             <ClipboardList size={16} /> Manual tasks
             <TabBadge count={getTabBadgeCount('manual', tabCounts.manual)} />
@@ -1031,8 +1030,8 @@ export default function Dashboard({ auth, setAuth, showToast }) {
           </button>
         )}
 
-        {/* 4. Scripts */}
-        {(isAdmin || isSMM) && (
+        {/* 4. Scripts (read-only for the video editor) */}
+        {(isAdmin || isSMM || isVideoEditor) && (
           <button onClick={() => handleTabClick('scripts')} className={`btn ${activeTab === 'scripts' ? 'btn-primary' : 'btn-secondary'}`} style={{ position: 'relative', overflow: 'visible' }} title={tabCounts.scripts ? `${tabCounts.scripts} script change(s) pending review` : undefined}>
             <FileText size={16} /> Scripts
             <TabBadge count={getTabBadgeCount('scripts', tabCounts.scripts)} />
@@ -1259,7 +1258,7 @@ export default function Dashboard({ auth, setAuth, showToast }) {
         )}
 
         {/* MANUAL TASKS TAB */}
-        {activeTab === 'manual' && (isAdmin || isSMM) && (
+        {activeTab === 'manual' && canManual && (
           <ManualTasksTab clients={clients} showToast={showToast} isAdmin={isAdmin} />
         )}
 

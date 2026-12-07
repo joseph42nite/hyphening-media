@@ -68,6 +68,19 @@ deploy can't be pushed during the day; it goes out the next night.
 26 Nov 2026: OpenMausBot quit at 17:09 and nothing reopened it, so the connector
 missed the nights of 28 and 29 Nov. That is why the night job was added (29 Nov).
 
+6-7 Dec 2026: OpenMausBot was open all night but its Claude sign-in had expired
+(`Failed to authenticate: OAuth session expired`), so every bot turn failed in
+seconds (`failed: unknown` in `server.log`) and Q never started the connector.
+Since then the night job (`scripts/launchd/openmausbot-night.sh`) checks from
+01:15 IST: if no connector is running it works out why (OpenMausBot closed, its
+Claude sign-in expired, or bots failing otherwise, using one tiny test prompt
+through `~/.openmausbot/tools/npm/bin/claude`) and posts it with the sign-in's
+expiry date to `POST /api/mac-connector/night-check` (`MAC_CONNECTOR_SECRET` as
+`x-connector-secret`; table `mac_night_checks`, migration 129). The red banner
+names the cause, and a yellow one warns 3 days before the sign-in expires. To
+sign in again: `~/.openmausbot/tools/npm/bin/claude /login`. No banner cause
+means the Mac never ran the check, usually because it was asleep.
+
 
 ## Plan: the night runs without OpenMausBot
 
@@ -107,7 +120,7 @@ results to rooms) without being the thing that starts the work.
    **30 Nov 2026: the day half is back without Full Disk Access.** A launchd
    test reached the repo, `.env`, the IG skills, python, ffmpeg and the
    `claude` login; only the vault failed. So the day job runs just the workers
-   that never touch the vault (`MAC_CONNECTOR_KINDS=seo,ads,ig,growth,plugins`,
+   that never touch the vault (`MAC_CONNECTOR_KINDS=seo,ads,ig,growth,plugins,quotes`,
    `MAC_CONNECTOR_HOURS=11:00-18:00`); plugin updates' night-report line is
    skipped by day (non-fatal).
 3. **Dropped: launchd health checks.** The check that gates the night is the

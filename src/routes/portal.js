@@ -16,6 +16,7 @@ import { attributionFor } from '../services/attribution.js';
 import { ONBOARDING_FIELDS, ONBOARDING_JSON_FIELDS, parseJsonArrayInput } from '../services/onboardingFields.js';
 import { PREFERENCE_FIELDS, validatePreferenceInput } from '../services/blogPipeline.js';
 import { serializeRun, clientApproveBlogRun, rejectBlogRun } from '../services/blogRuns.js';
+import { clientReviews, clientApproveProspect, clientRequestChanges } from '../services/outreach.js';
 import { markdownToHtml } from '../services/markdown.js';
 import { getGoogleAccess, checkGoogleAccess, markGbpInviteSent } from '../services/googleAccess.js';
 import { BRAIN_SECTIONS, getBrain, saveBrain } from '../services/clientBrain.js';
@@ -1495,6 +1496,33 @@ router.post('/:token/blog-reviews/:id/changes', portalAuth, (req, res) => {
   if (!run || run.client_id !== req.portalClient.id) return res.status(404).json({ error: 'Post not found' });
   if (run.status !== 'client_review') return res.status(409).json({ error: 'This post is not waiting for your review' });
   const r = rejectBlogRun(parseInt(req.params.id, 10), req.body?.note, null, { by: 'client' });
+  res.status(r.status).json(r.status === 200 ? { success: true } : { error: r.error });
+});
+
+/**
+ * GET /api/portal/:token/outreach-reviews
+ * Expert quotes and pitches written in the client's name, approved by
+ * Hyphening and waiting for the client's OK before anyone sends them.
+ */
+router.get('/:token/outreach-reviews', portalAuth, (req, res) => {
+  try {
+    res.json({ items: clientReviews(req.portalClient.id) });
+  } catch (err) {
+    console.error('[PORTAL] Get outreach reviews error:', err.message);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+/** POST /api/portal/:token/outreach-reviews/:id/approve — { email_body?, note? }: the client may reword it. */
+router.post('/:token/outreach-reviews/:id/approve', portalAuth, (req, res) => {
+  const r = clientApproveProspect(parseInt(req.params.id, 10), req.portalClient.id, req.body || {});
+  if (r.status === 200) logAction({ actorId: null, actorEmail: req.portalClient.contact_email, action: 'client_approve_outreach', entityType: 'outreach_prospect', entityId: parseInt(req.params.id, 10), diff: { client: req.portalClient.name } });
+  res.status(r.status).json(r.status === 200 ? { success: true } : { error: r.error });
+});
+
+/** POST /api/portal/:token/outreach-reviews/:id/changes — { note }: back to Hyphening with the note. */
+router.post('/:token/outreach-reviews/:id/changes', portalAuth, (req, res) => {
+  const r = clientRequestChanges(parseInt(req.params.id, 10), req.portalClient.id, req.body?.note);
   res.status(r.status).json(r.status === 200 ? { success: true } : { error: r.error });
 });
 

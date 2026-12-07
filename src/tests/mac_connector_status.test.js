@@ -1,7 +1,8 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import http from 'http';
 import WebSocket from 'ws';
-import { attachMacConnector, connectorStatus, lastNightConnection } from '../services/macConnector.js';
+import { attachMacConnector, connectorStatus, lastNightConnection, recordNightCheck, connectorSecretOk } from '../services/macConnector.js';
+import macConnectorRouter from '../routes/macConnector.js';
 import db from '../../database.js';
 
 process.env.MAC_CONNECTOR_SECRET = 'test-secret';
@@ -62,5 +63,41 @@ describe('lastNightConnection', () => {
     } finally {
       db.exec('ROLLBACK');
     }
+  });
+});
+
+describe('night check (why the connector never started)', () => {
+  it('names last night\'s cause, keeps the latest sign-in expiry, and rejects unknown causes', () => {
+    db.exec('BEGIN');
+    try {
+      db.prepare('DELETE FROM mac_night_checks').run();
+      // 7 Dec 01:15 IST: OpenMausBot open, Claude sign-in expired.
+      expect(recordNightCheck({ cause: 'claude_signin', detail: 'Failed to authenticate: OAuth session expired', login_expires_at: '2026-12-06T10:00:00Z' },
+        new Date('2026-12-06T19:45:00Z'))).toBeNull();
+      // 08:40 IST that morning: last night is 7 Dec 00:30-03:00 IST.
+      const now = new Date('2026-12-07T03:10:00Z');
+      expect(lastNightConnection(now)).toMatchObject({
+        cause: 'claude_signin', detail: 'Failed to authenticate: OAuth session expired', login_expires_at: '2026-12-06T10:00:00.000Z',
+      });
+      // A later tick the same night replaces the cause; a missing expiry keeps the known one.
+      recordNightCheck({ cause: 'app_closed' }, new Date('2026-12-06T20:30:00Z'));
+      expect(lastNightConnection(now)).toMatchObject({ cause: 'app_closed', detail: null, login_expires_at: '2026-12-06T10:00:00.000Z' });
+      // The night before had no report.
+      expect(lastNightConnection(new Date('2026-12-06T03:10:00Z')).cause).toBeNull();
+      expect(recordNightCheck({ cause: 'asleep' })).toMatch(/cause must be/);
+      expect(recordNightCheck({ cause: 'ok', login_expires_at: 'not a date' }, new Date('2026-12-07T20:00:00Z'))).toBeNull();
+      expect(db.prepare("SELECT login_expires_at FROM mac_night_checks WHERE night = '2026-12-08'").get().login_expires_at).toBeNull();
+    } finally {
+      db.exec('ROLLBACK');
+    }
+  });
+
+  it('accepts only the connector secret, and has the route', () => {
+    expect(connectorSecretOk('test-secret')).toBe(true);
+    expect(connectorSecretOk('test-secreT')).toBe(false);
+    expect(connectorSecretOk('')).toBe(false);
+    expect(connectorSecretOk(undefined)).toBe(false);
+    const routes = macConnectorRouter.stack.filter(l => l.route).map(l => `${Object.keys(l.route.methods)[0].toUpperCase()} ${l.route.path}`);
+    expect(routes).toContain('POST /night-check');
   });
 });

@@ -61,6 +61,7 @@ import outreachRoutes from './src/routes/outreach.js';
 import reelLabRoutes from './src/routes/reelLab.js';
 import growthRoutes from './src/routes/growth.js';
 import outboundEventRoutes from './src/routes/outboundEvents.js';
+import macConnectorRoutes from './src/routes/macConnector.js';
 import { DUPLICATE_POST_REDIRECTS } from './src/data/blogDuplicateRedirects.js';
 
 // Import services
@@ -342,6 +343,7 @@ app.use('/api/outreach', outreachRoutes);
 app.use('/api/reel-lab', reelLabRoutes);
 app.use('/api/clients', growthRoutes);      // Client Brain, cold outbound, monitor cards
 app.use('/api/outbound', outboundEventRoutes); // sending and booking tools post events (x-outbound-key)
+app.use('/api/mac-connector', macConnectorRoutes); // the Mac's night job reports why the connector didn't start
 app.use('/api/approval', approvalRoutes);
 app.use('/api/usage', usageRoutes);
 app.use('/api/notifications', notificationRoutes);

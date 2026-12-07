@@ -16,13 +16,15 @@ import { Router } from 'express';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { logAction } from '../services/auditLogger.js';
 import { listManualTasks, assignManualTask, closeManualTask } from '../services/manualTasks.js';
+import { OUTREACH_ROLES } from '../services/outreach.js';
 import { gapStatusByCompetitor } from '../services/backlinkGap.js';
 import db from '../../database.js';
 
 const router = Router();
 router.use(authenticate);
 
-const STAFF = ['admin', 'ops_social_media_manager'];
+// Everyone but the video editor login (same as Outreach).
+const STAFF = OUTREACH_ROLES;
 
 router.get('/', authorize(...STAFF, 'api_readonly'), (req, res) => {
   const clientId = Number(req.query.client_id);

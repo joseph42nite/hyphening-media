@@ -1290,8 +1290,16 @@ router.get('/marketing/scripts-library', authorize('admin', 'cinematographer'), 
  * GET /api/clients/:id/marketing/scripts
  * List scripts for a client, optionally filtered by month.
  */
-router.get('/:id/marketing/scripts', authorize('admin', 'ops_social_media_manager'), (req, res) => {
+// Video editors read scripts (never write them), only for clients they hold a video task for.
+router.get('/:id/marketing/scripts', authorize('admin', 'ops_social_media_manager', 'ops_video_editor'), (req, res) => {
   try {
+    if (req.user.role === 'ops_video_editor') {
+      const hasTask = db.prepare("SELECT 1 FROM kanban_tasks WHERE client_id = ? AND assigned_to = ? AND task_type = 'video' LIMIT 1").get(req.params.id, req.user.id);
+      if (!hasTask) {
+        return res.status(403).json({ error: 'Access denied: you have no video assignments for this client' });
+      }
+    }
+
     const { month } = req.query;
     let query = `
       SELECT s.id, s.client_id, s.month, s.title, s.script_text, s.format, s.reference_video_link, s.reaction_video_link, s.has_unseen_changes, s.last_changed_by, s.created_at, s.updated_at,

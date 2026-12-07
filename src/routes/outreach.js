@@ -11,12 +11,14 @@ import { logAction } from '../services/auditLogger.js';
 import { pushRunSignal } from '../services/macConnector.js';
 import {
   outreachReport, approveProspect, rejectProspect, markSent, markOutcome, queueOutreachRuns, setSetting, outreachCc,
+  addQuoteRequest, OUTREACH_ROLES,
 } from '../services/outreach.js';
 
 const router = Router();
 router.use(authenticate);
 
-const STAFF = ['admin', 'super_admin', 'ops_social_media_manager', 'ops_video_editor', 'cinematographer'];
+// Everyone but the video editor login.
+const STAFF = OUTREACH_ROLES;
 const reply = (res, r, body = {}) => (r.status === 200 ? res.json({ success: true, ...body, ...(r.prospect ? { prospect: r.prospect } : {}) }) : res.status(r.status).json({ error: r.error }));
 
 /** GET /api/outreach — admins see everything; staff see what is assigned to them. */
@@ -35,6 +37,18 @@ router.post('/run', authorize('admin'), (req, res) => {
   if (!queued.length) return res.status(409).json({ error: skipped.map((s) => `${s.client_name}: ${s.reason}`).join('; ') || 'No client has SEO on' });
   const online = pushRunSignal('outreach');
   res.json({ queued, connector_online: online });
+});
+
+/**
+ * POST /api/outreach/quote-requests — { client_id, request_text, source, url?, outlet?,
+ * contact_name?, contact_email?, deadline? }: a journalist's request; the Mac drafts the answer.
+ */
+router.post('/quote-requests', authorize(...STAFF), (req, res) => {
+  const r = addQuoteRequest(req.body || {}, req.user);
+  if (r.status !== 200) return reply(res, r);
+  logAction({ actorId: req.user.id, actorEmail: req.user.email, action: 'outreach_quote_request', entityType: 'outreach_prospect', entityId: r.prospect.id });
+  const online = pushRunSignal('quotes');
+  reply(res, r, { connector_online: online });
 });
 
 /** PUT /api/outreach/cc — { emails: "a@x.com, b@x.com" } internal staff CC'd on every outreach email. */

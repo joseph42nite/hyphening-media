@@ -1,15 +1,25 @@
 /** Labels, the Gmail compose link and backlink gap lines for the Outreach section (Manual tasks tab) and the SEO Monitor. */
 
-export const KIND_LABEL = { broken_link: 'Broken link', competitor_gap: 'Competitor gap', mention: 'Mention' };
+export const KIND_LABEL = {
+  broken_link: 'Broken link', competitor_gap: 'Competitor gap', mention: 'Mention',
+  quote_request: 'Quote request', article_pitch: 'Article pitch',
+};
+
+/** Where a pasted journalist request came from (QUOTE_SOURCES in src/services/outreach.js). */
+export const SOURCE_LABEL = {
+  qwoted: 'Qwoted', featured: 'Featured.com', sourcebottle: 'SourceBottle', hab2bw: 'Help a B2B Writer',
+  journorequest: '#journorequest', email: 'Email', other: 'Other',
+};
 
 export const STATUS_LABEL = {
   to_approve: 'To approve', follow_up_to_approve: 'Follow-up to approve', to_send: 'To send', follow_up_to_send: 'Follow-up to send',
-  sent: 'Sent, waiting', replied: 'Replied', won: 'Won', lost: 'Lost', rejected: 'Rejected',
+  drafting: 'Drafting…', client_review: 'With the client', sent: 'Sent, waiting', replied: 'Replied', won: 'Won', lost: 'Lost', rejected: 'Rejected',
 };
 
-/** The four views, by status. */
+/** The views, by status. */
 export const VIEWS = [
-  { id: 'approve', label: 'To approve', statuses: ['to_approve', 'follow_up_to_approve'] },
+  { id: 'approve', label: 'To approve', statuses: ['drafting', 'to_approve', 'follow_up_to_approve'] },
+  { id: 'client', label: 'With client', statuses: ['client_review'] },
   { id: 'send', label: 'To send', statuses: ['to_send', 'follow_up_to_send'] },
   { id: 'waiting', label: 'Waiting', statuses: ['sent', 'replied'] },
   { id: 'done', label: 'Done', statuses: ['won', 'lost'] },
@@ -25,6 +35,17 @@ export function gmailComposeUrl(p) {
   if (p.email_cc) q.set('cc', p.email_cc);
   return `https://mail.google.com/mail/?${q.toString()}`;
 }
+
+/** "due 5 Dec" (red when today or past) for a quote request's deadline, or null. */
+export function deadlineBadge(deadline) {
+  if (!deadline) return null;
+  const d = new Date(`${deadline}T23:59:59+05:30`);
+  if (Number.isNaN(d.getTime())) return null;
+  return { text: `due ${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`, urgent: d.getTime() - Date.now() < 36 * 3600000 };
+}
+
+/** Links only for real pages: a request pasted without a link has a "quote:" id. */
+export const isWebUrl = (u) => /^https?:\/\//i.test(u || '');
 
 /** "10 Nov" from a server timestamp (UTC, "YYYY-MM-DD HH:MM:SS"). */
 export function gapDay(ts) {

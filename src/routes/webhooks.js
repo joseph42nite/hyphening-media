@@ -36,7 +36,7 @@ import {
   finishSeoDeploy,
   nightSummaryText,
 } from '../services/seoNight.js';
-import { claimOutreachRuns, submitOutreachResults, failOutreachRun, outreachSummaryText } from '../services/outreach.js';
+import { claimOutreachRuns, submitOutreachResults, failOutreachRun, outreachSummaryText, claimQuoteDrafts, submitQuoteDrafts } from '../services/outreach.js';
 import { claimReelLabRuns, submitReelLabResult, failReelLabRun, appendReelLabLog } from '../services/reelLab.js';
 import { claimPluginUpdates, reportPluginStatus, reportPluginReview, pluginUpdateLog, finishPluginUpdate, pluginSummaryLines } from '../services/plugins.js';
 import { claimGrowthRuns, growthRunLog, submitGrowthResult, failGrowthRun, outboundSummaryLines } from '../services/growth.js';
@@ -71,6 +71,7 @@ export const KNOWN_EVENTS = [
   'queue_seo_night', 'queue_seo_fixes', 'seo_night_summary',
   'claim_seo_fix_batches', 'submit_seo_triage', 'submit_seo_fix_batch', 'claim_seo_deploys', 'finish_seo_deploy',
   'queue_outreach_runs', 'claim_outreach_runs', 'submit_outreach_results', 'fail_outreach_run', 'outreach_summary',
+  'claim_quote_drafts', 'submit_quote_drafts',
   'claim_plugin_updates', 'report_plugin_status', 'report_plugin_review', 'plugin_update_log', 'finish_plugin_update',
   'claim_reel_lab_runs', 'submit_reel_lab_result', 'fail_reel_lab_run', 'reel_lab_log',
   'claim_growth_runs', 'growth_run_log', 'submit_growth_result', 'fail_growth_run'
@@ -310,6 +311,8 @@ export function executeEvent(eventType, payload) {
       case 'claim_outreach_runs': { const runs = claimOutreachRuns(payload?.worker); return { success: true, summary: `Claimed ${runs.length} outreach run(s)`, data: { runs } }; }
       case 'submit_outreach_results': return submitOutreachResults(payload);
       case 'fail_outreach_run': return failOutreachRun(payload);
+      case 'claim_quote_drafts': { const requests = claimQuoteDrafts(payload?.worker); return { success: true, summary: `Claimed ${requests.length} quote request(s)`, data: { requests } }; }
+      case 'submit_quote_drafts': return submitQuoteDrafts(payload);
       case 'outreach_summary': return { success: true, summary: outreachSummaryText(), data: { text: outreachSummaryText() } };
       case 'claim_plugin_updates': {
         const r = claimPluginUpdates(payload?.worker);

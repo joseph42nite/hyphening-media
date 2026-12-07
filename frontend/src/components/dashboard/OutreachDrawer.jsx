@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle, XCircle, X, Copy, Mail, Send, Trophy, MessageSquare, Ban, ExternalLink } from 'lucide-react';
 import { muted, label } from './blogMonitorShared.js';
-import { KIND_LABEL, STATUS_LABEL, gmailComposeUrl } from './outreachShared.js';
+import { KIND_LABEL, STATUS_LABEL, SOURCE_LABEL, gmailComposeUrl, deadlineBadge, isWebUrl } from './outreachShared.js';
 
 const field = { marginBottom: '12px' };
 const linkStyle = { fontSize: '0.82rem', overflowWrap: 'anywhere' };
@@ -33,6 +33,8 @@ export default function OutreachDrawer({ prospect: p, admin, staff, defaultCc, b
     try { await navigator.clipboard.writeText(text); showToast(`${what} copied`, 'success'); } catch { showToast('Could not copy', 'error'); }
   };
   const editable = admin && waitingApproval;
+  const due = deadlineBadge(p.deadline);
+  const isQuote = p.kind === 'quote_request';
 
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 1000, display: 'flex', justifyContent: 'flex-end' }}>
@@ -43,6 +45,7 @@ export default function OutreachDrawer({ prospect: p, admin, staff, defaultCc, b
               <span style={{ ...label, color: '#a5b4fc' }}>{KIND_LABEL[p.kind]}</span>
               <span style={{ ...label }}>{STATUS_LABEL[p.status]}</span>
               <span style={{ ...muted, fontWeight: 700 }}>{p.client_name}</span>
+              {due && <span style={{ ...label, color: due.urgent ? '#f87171' : '#facc15' }}>{due.text}</span>}
             </div>
             <button className="btn btn-secondary" onClick={onClose} title="Close (Esc)"><X size={14} /></button>
           </div>
@@ -50,18 +53,36 @@ export default function OutreachDrawer({ prospect: p, admin, staff, defaultCc, b
         </header>
 
         <div style={{ overflowY: 'auto', padding: '16px 18px', flex: 1 }}>
-          <div style={field}>
-            <div style={label}>Their page</div>
-            <a href={p.page_url} target="_blank" rel="noopener noreferrer" style={linkStyle}>{p.page_title || p.page_url} <ExternalLink size={11} /></a>
-          </div>
+          {p.status === 'drafting' && (
+            <div style={{ ...field, fontSize: '0.85rem', color: '#facc15' }}>
+              The Mac is drafting the answer; it moves to To approve when ready.{p.draft_error && <> Last try failed: {p.draft_error}</>}
+            </div>
+          )}
+          {p.status === 'client_review' && (
+            <div style={{ ...field, fontSize: '0.85rem', color: '#a5b4fc' }}>Waiting for {p.client_name} to approve it in their portal. It moves to {p.assignee_name || 'the sender'}'s To send list once they do.</div>
+          )}
+          {p.client_note && <div style={field}><div style={label}>{p.client_name}'s note</div><div style={{ fontSize: '0.85rem', color: '#facc15' }}>{p.client_note}</div></div>}
+          {isQuote ? (
+            <div style={field}>
+              <div style={label}>The request · {SOURCE_LABEL[p.request_source] || p.request_source}{p.requested_by ? ` · pasted by ${p.requested_by}` : ''}</div>
+              {isWebUrl(p.page_url) && <a href={p.page_url} target="_blank" rel="noopener noreferrer" style={linkStyle}>{p.page_url} <ExternalLink size={11} /></a>}
+              <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: '0.85rem', margin: '6px 0 0' }}>{p.request_text}</pre>
+            </div>
+          ) : (
+            <div style={field}>
+              <div style={label}>{p.kind === 'article_pitch' ? `Their article${p.published_at ? ` (${p.published_at})` : ''}` : 'Their page'}</div>
+              <a href={p.page_url} target="_blank" rel="noopener noreferrer" style={linkStyle}>{p.page_title || p.page_url} <ExternalLink size={11} /></a>
+            </div>
+          )}
           {p.dead_url && <div style={field}><div style={label}>Dead link on it (to {p.competitor_domain})</div><span style={linkStyle}>{p.dead_url}</span></div>}
           {p.kind === 'competitor_gap' && p.competitor_domain && <div style={field}><div style={label}>Links to</div><span style={linkStyle}>{p.competitor_domain}</span></div>}
           <div style={field}>
-            <div style={label}>We offer</div>
+            <div style={label}>{isQuote ? 'Credit link' : p.kind === 'article_pitch' ? 'We point to' : 'We offer'}</div>
             {p.our_url ? <a href={p.our_url} target="_blank" rel="noopener noreferrer" style={linkStyle}>{p.our_url}</a>
+              : isQuote || p.kind === 'article_pitch' ? <span style={muted}>None picked: add one in the email if needed</span>
               : <span style={{ fontSize: '0.82rem', color: '#facc15' }}>No matching page yet: a blog topic was added to {p.client_name}'s queue. Send once it's published.</span>}
           </div>
-          {p.reason && <div style={field}><div style={label}>Why it's worth asking</div><div style={{ fontSize: '0.85rem' }}>{p.reason}</div></div>}
+          {p.reason && <div style={field}><div style={label}>{isQuote ? 'Fit' : 'Why it\'s worth asking'}</div><div style={{ fontSize: '0.85rem' }}>{p.reason}</div></div>}
           <div style={field}>
             <div style={label}>Contact</div>
             <div style={{ fontSize: '0.85rem' }}>
@@ -74,7 +95,7 @@ export default function OutreachDrawer({ prospect: p, admin, staff, defaultCc, b
           </div>
 
           <div style={{ ...field, borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
-            <div style={label}>Email{p.follow_up_count > 0 || p.status.startsWith('follow_up') ? ' (follow-up)' : ''}</div>
+            <div style={label}>{isQuote ? 'Answer' : 'Email'}{p.follow_up_count > 0 || p.status.startsWith('follow_up') ? ' (follow-up)' : ''}</div>
             {editable ? (
               <>
                 <input className="form-control" style={{ margin: '6px 0' }} value={draft.email_subject || ''} onChange={e => setDraft({ ...draft, email_subject: e.target.value })} />
@@ -106,6 +127,9 @@ export default function OutreachDrawer({ prospect: p, admin, staff, defaultCc, b
               <button className="btn btn-primary" disabled={busy === `a${p.id}`} onClick={() => onApprove(p, draft)}><CheckCircle size={14} /> Approve</button>
               <button className="btn btn-secondary" disabled={busy === `r${p.id}`} onClick={() => onReject(p)}><XCircle size={14} /> {p.status === 'follow_up_to_approve' ? 'No follow-up (lost)' : 'Reject'}</button>
             </>
+          )}
+          {admin && p.status === 'drafting' && (
+            <button className="btn btn-secondary" disabled={busy === `r${p.id}`} onClick={() => onReject(p)}><XCircle size={14} /> Drop request</button>
           )}
           {toSend && (
             <>
