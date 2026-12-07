@@ -324,7 +324,15 @@ app.use('/api/public/leads', publicLeadRoutes);
 
 // Signed webhook for automation clients and agent workers
 app.use('/api/webhooks', webhookRoutes);
-app.use('/api/openclaw', webhookRoutes); // Old path; remove once no worker calls it
+// Old path; remove once no worker calls it. OpenMausBot agent M's blog skills
+// (~/agent-setup/openmausbot/bots/M/skills/hyphening-blog-*) still post here.
+// Each hit is logged so pm2 logs show whether anything else does:
+//   grep -h "OLD WEBHOOK PATH" ~/.pm2/logs/hyphening-ops-*.log   (console.warn lands in the -error log)
+app.use('/api/openclaw', (req, res, next) => {
+  const eventType = typeof req.body?.event_type === 'string' ? req.body.event_type : '-';
+  console.warn(`[OLD WEBHOOK PATH] ${new Date().toISOString()} ${req.method} ${req.originalUrl} event_type=${eventType} ip=${req.ip} ua=${JSON.stringify(req.get('user-agent') || '')}`);
+  next();
+}, webhookRoutes);
 
 // SEO & Audit integration routes
 app.use('/api/clients', seoRoutes);

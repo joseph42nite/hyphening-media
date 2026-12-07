@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Plus } from 'lucide-react';
-import { API_BASE, authFetch } from '../../api.js';
+import { authFetch } from '../../api.js';
 import ReelLabModal, { Spark } from './ReelLabModal.jsx';
 import PluginVersionsPanel from './PluginVersionsPanel.jsx';
 
