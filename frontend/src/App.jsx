@@ -1,11 +1,14 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { BrowserRouter, HashRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { isNative, API_BASE } from './api.js';
-import Login from './views/Login.jsx';
-import Dashboard from './views/Dashboard.jsx';
-import CinematographerScripts from './views/CinematographerScripts.jsx';
-import ClientPortal from './views/ClientPortal.jsx';
 import ToastStack from './components/Toast.jsx';
+
+// Ops Center views load on demand, so public visitors (blog, capabilities,
+// case studies) don't download the whole dashboard and client portal.
+const Login = React.lazy(() => import('./views/Login.jsx'));
+const Dashboard = React.lazy(() => import('./views/Dashboard.jsx'));
+const CinematographerScripts = React.lazy(() => import('./views/CinematographerScripts.jsx'));
+const ClientPortal = React.lazy(() => import('./views/ClientPortal.jsx'));
 
 // Lazy-load Landing page — never fetched on mobile (saves ~60KB + game canvas)
 const Landing = React.lazy(() => import('./views/Landing.jsx'));
@@ -95,6 +98,7 @@ function App() {
   return (
     <Router>
       <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+        <React.Suspense fallback={null}>
         <Routes>
           {/* On mobile: skip landing, go straight to login or dashboard */}
           {/* On web: show the public landing page */}
@@ -168,6 +172,7 @@ function App() {
             element={<Navigate to={auth ? "/dashboard" : (isNative ? "/login" : "/")} replace />} 
           />
         </Routes>
+        </React.Suspense>
 
         {/* Global toasts, top right */}
         <ToastStack toasts={toasts} onDismiss={dismissToast} />

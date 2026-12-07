@@ -469,6 +469,15 @@ if (IS_PROD || fs.existsSync(frontendPath)) {
     if (!LANDING_SLUGS.includes(req.params.slug)) return next();
     res.set('Cache-Control', 'no-cache').sendFile(path.join(frontendPath, 'landing-pages', `${req.params.slug}.html`));
   });
+  // kage.html is the homepage's 3D scene, loaded in an iframe on "/". On its
+  // own URL it was an indexable copy of the homepage (same title, no canonical).
+  // indexifembedded keeps its content counting for "/" while the standalone
+  // URL stays out of the index.
+  app.get('/landing-pages/kage.html', (req, res, next) => {
+    // The ops host already sent "noindex, nofollow"; leave that as is.
+    if (!res.getHeader('X-Robots-Tag')) res.setHeader('X-Robots-Tag', 'noindex, indexifembedded');
+    next();
+  });
   app.use(express.static(frontendPath, {
     // "/" must not be answered with dist/index.html straight off disk: that
     // short-circuits the SPA fallback below, and with it the canonical tag it
