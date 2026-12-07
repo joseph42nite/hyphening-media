@@ -1,9 +1,12 @@
 /**
  * Marketing Ops Center — Sitemap & SEO Routes
  * Dynamically generates sitemap.xml with static routes and published blog posts,
- * and serves robots.txt with search crawler directives.
+ * and serves robots.txt from frontend/public/robots.txt.
  */
 
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { Router } from 'express';
 import db from '../../database.js';
 import { DUPLICATE_POST_REDIRECTS } from '../data/blogDuplicateRedirects.js';
@@ -147,21 +150,36 @@ router.get('/sitemap.xml', (req, res) => {
 /**
  * GET /robots.txt
  * Robots Exclusion Protocol
+ *
+ * This route is mounted before express.static, so it is what crawlers get.
+ * It used to build its own short robots.txt, which meant every edit to
+ * frontend/public/robots.txt (the file the night SEO fixes change) never
+ * went live. It now serves that file, read on each request so a git pull
+ * takes effect without a rebuild. The built-in list is only a fallback for
+ * a checkout without the file.
  */
+const ROBOTS_FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../frontend/public/robots.txt');
+
 router.get('/robots.txt', (req, res) => {
   try {
-    const baseUrl = getBaseUrl(req);
-    const robots = [
-      'User-agent: *',
-      'Allow: /',
-      'Disallow: /portal/',
-      'Disallow: /api/',
-      '',
-      `Sitemap: ${baseUrl}/sitemap.xml`,
-      '',
-    ].join('\n');
+    let robots;
+    try {
+      robots = fs.readFileSync(ROBOTS_FILE, 'utf8');
+    } catch (err) {
+      console.warn('[ROBOTS] frontend/public/robots.txt unreadable, using fallback:', err.message);
+      robots = [
+        'User-agent: *',
+        'Allow: /',
+        'Disallow: /portal/',
+        'Disallow: /api/',
+        '',
+        `Sitemap: ${getBaseUrl(req)}/sitemap.xml`,
+        '',
+      ].join('\n');
+    }
 
     res.header('Content-Type', 'text/plain');
+    res.header('Cache-Control', 'no-cache');
     res.send(robots);
   } catch (err) {
     console.error('[ROBOTS] Generation error:', err);

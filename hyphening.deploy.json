@@ -37,7 +37,6 @@
       "frontend/public/landing-pages/",
       "frontend/public/robots.txt",
       "frontend/public/llms.txt",
-      "frontend/public/sitemap.xml",
       "server.js",
       "src/routes/sitemap.js"
     ],
