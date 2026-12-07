@@ -32,19 +32,16 @@ import { globalLimiter } from './src/middleware/rateLimit.js';
 // Import routes
 import authRoutes from './src/routes/auth.js';
 import clientRoutes from './src/routes/clients.js';
-import freelancerRoutes from './src/routes/freelancers.js';
 import taskRoutes from './src/routes/tasks.js';
 import leadRoutes from './src/routes/leads.js';
 import publicLeadRoutes from './src/routes/publicLeads.js';
 import csvExportRoutes from './src/routes/csvExport.js';
 import marketingRoutes from './src/routes/marketing.js';
 import portalRoutes from './src/routes/portal.js';
-import artistRoutes from './src/routes/artists.js';
 import webhookRoutes from './src/routes/webhooks.js';
 import blogRoutes from './src/routes/blog.js';
 import caseStudiesRoutes from './src/routes/caseStudies.js';
 import integrationsRoutes from './src/routes/integrations.js';
-import { publicGigConfirmRoute } from './src/routes/artists.js';
 import seoRoutes, { queueRouter as seoQueueRoutes } from './src/routes/seo.js';
 import adsRoutes, { queueRouter as adsQueueRoutes } from './src/routes/ads.js';
 import approvalRoutes from './src/routes/approval.js';
@@ -306,18 +303,11 @@ app.use('/api/clients', clientRoutes);
 app.use('/api/status', statusRoutes);
 app.use('/api/clients', csvExportRoutes);
 app.use('/api/clients', marketingRoutes);
-app.use('/api/freelancers', freelancerRoutes);
 app.use('/api/tasks', taskRoutes);
 app.use('/api/leads', leadRoutes);
 
 // Portal (no auth middleware — uses token-based auth)
 app.use('/api/portal', portalRoutes);
-
-// Artist curation
-app.use('/api/artists', artistRoutes);
-
-// Public gig confirmation endpoint (no auth)
-app.get('/api/public/gigs/confirm/:token', publicGigConfirmRoute);
 
 // Public website enquiry forms (no auth; bot-checked + rate limited)
 app.use('/api/public/leads', publicLeadRoutes);

@@ -6,12 +6,6 @@ import GoogleAccessCard from '../GoogleAccessCard.jsx';
 import BrainEditor from '../BrainEditor.jsx';
 import OutboundSetupForm from '../OutboundSetupForm.jsx';
 
-const EMPTY_VENUE_FIELDS = {
-  venue_name: '', venue_address: '', venue_city: '', venue_map_link: '',
-  venue_poc_name: '', venue_poc_phone: '', venue_poc_email: '', venue_social_links: '',
-  venue_gig_confirmed_message: ''
-};
-
 const EMPTY_ONBOARDING_FIELDS = {
   brand_audience_primary: '', brand_audience_secondary: '', brand_audience_expertise: '',
   brand_positioning: '', brand_editorial_do: '', brand_editorial_dont: '', brand_taboo_phrases: '',
@@ -23,14 +17,6 @@ const EMPTY_ONBOARDING_FIELDS = {
   brand_niche_keywords: '', brand_publishing_cadence: '',
   ig_on_camera_style: '', ig_signature_phrases: ''
 };
-
-// The venue name follows the client name while the two match (or the venue
-// name is empty), so a venue named after its client is typed once.
-const withClientName = (form, name) => ({
-  ...form,
-  name,
-  ...(!form.venue_name || form.venue_name === form.name ? { venue_name: name } : {})
-});
 
 // Line-delimited textarea <-> stored JSON-array-as-string convention shared
 // with the backend. Nothing here is rendered to a file — a blog skill run
@@ -59,21 +45,17 @@ const linesToCompetitors = (text) => linesToArray(text).map(line => {
     : { name: line.slice(0, idx).trim(), differentiator: line.slice(idx + 1).trim() };
 });
 
-export default function ClientsTab({ auth, clients, fetchClients, venues = [], fetchCurationData, showToast }) {
+export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
   const isAdmin = ['admin', 'super_admin'].includes(auth?.role);
 
   const [clientSearch, setClientSearch] = useState('');
   const [showClientModal, setShowClientModal] = useState(false);
   const [editingClient, setEditingClient] = useState(null);
-  const [editingVenueId, setEditingVenueId] = useState(null);
   const [clientFormData, setClientFormData] = useState({
     name: '', client_type: 'marketing', contact_person: '', contact_email: '', contact_phone: '',
     parent_id: '', website_url: '', is_ecommerce: false, client_group: '', instagram_url: '', youtube_url: '', gsc_property: '', ga4_property_id: '',
-    google_ads_customer_id: '', google_ads_login_customer_id: '', meta_ads_account_id: '',
-    ...EMPTY_VENUE_FIELDS
+    google_ads_customer_id: '', google_ads_login_customer_id: '', meta_ads_account_id: ''
   });
-
-  const isCurationType = clientFormData.client_type === 'artist_curation' || clientFormData.client_type === 'both';
 
   // Parents start closed; opening one is an explicit click, tracked here.
   const [expandedParents, setExpandedParents] = useState(new Set());
@@ -107,8 +89,6 @@ export default function ClientsTab({ auth, clients, fetchClients, venues = [], f
   const openClientModal = (client = null) => {
     if (client) {
       setEditingClient(client);
-      const existingVenue = venues.find(v => v.client_id === client.id);
-      setEditingVenueId(existingVenue ? existingVenue.id : null);
       setClientFormData({
         name: client.name,
         client_type: client.client_type,
@@ -125,25 +105,14 @@ export default function ClientsTab({ auth, clients, fetchClients, venues = [], f
         ga4_property_id: client.ga4_property_id || '',
         google_ads_customer_id: client.google_ads_customer_id || '',
         google_ads_login_customer_id: client.google_ads_login_customer_id || '',
-        meta_ads_account_id: client.meta_ads_account_id || '',
-        venue_name: existingVenue?.name || '',
-        venue_address: existingVenue?.address || '',
-        venue_city: existingVenue?.city || '',
-        venue_map_link: existingVenue?.map_link || '',
-        venue_poc_name: existingVenue?.poc_name || '',
-        venue_poc_phone: existingVenue?.poc_phone || '',
-        venue_poc_email: existingVenue?.poc_email || '',
-        venue_social_links: existingVenue?.social_links || '',
-        venue_gig_confirmed_message: existingVenue?.gig_confirmed_message || ''
+        meta_ads_account_id: client.meta_ads_account_id || ''
       });
     } else {
       setEditingClient(null);
-      setEditingVenueId(null);
       setClientFormData({
         name: '', client_type: 'marketing', contact_person: '', contact_email: '', contact_phone: '',
         parent_id: '', website_url: '', is_ecommerce: false, client_group: '', instagram_url: '', youtube_url: '', gsc_property: '', ga4_property_id: '',
-        google_ads_customer_id: '', google_ads_login_customer_id: '', meta_ads_account_id: '',
-        ...EMPTY_VENUE_FIELDS
+        google_ads_customer_id: '', google_ads_login_customer_id: '', meta_ads_account_id: ''
       });
     }
     setShowClientModal(true);
@@ -153,9 +122,7 @@ export default function ClientsTab({ auth, clients, fetchClients, venues = [], f
     e.preventDefault();
     const url = editingClient ? `/api/clients/${editingClient.id}` : '/api/clients';
     const method = editingClient ? 'PATCH' : 'POST';
-    const isCuration = clientFormData.client_type === 'artist_curation' || clientFormData.client_type === 'both';
-    const { venue_name, venue_address, venue_city, venue_map_link, venue_poc_name, venue_poc_phone,
-      venue_poc_email, venue_social_links, venue_gig_confirmed_message, ...clientPayload } = clientFormData;
+    const clientPayload = clientFormData;
     try {
       const res = await fetch(`${API_BASE}${url}`, {
         method,
@@ -165,38 +132,6 @@ export default function ClientsTab({ auth, clients, fetchClients, venues = [], f
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
-
-      if (isCuration) {
-        const venuePayload = {
-          name: venue_name.trim() || clientPayload.name.trim(),
-          address: venue_address || null,
-          city: venue_city || null,
-          map_link: venue_map_link || null,
-          poc_name: venue_poc_name || null,
-          poc_phone: venue_poc_phone || null,
-          poc_email: venue_poc_email || null,
-          social_links: venue_social_links || null,
-          gig_confirmed_message: venue_gig_confirmed_message || null,
-          client_id: data.id
-        };
-        const venueUrl = editingVenueId ? `/api/artists/venues/${editingVenueId}` : '/api/artists/venues';
-        const venueMethod = editingVenueId ? 'PATCH' : 'POST';
-        try {
-          const venueRes = await fetch(`${API_BASE}${venueUrl}`, {
-            method: venueMethod,
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(venuePayload),
-            credentials: 'include'
-          });
-          if (!venueRes.ok) {
-            const venueErr = await venueRes.json();
-            throw new Error(venueErr.error || 'Failed to save venue');
-          }
-          if (fetchCurationData) fetchCurationData();
-        } catch (venueErr) {
-          showToast(`Client saved, but venue setup failed: ${venueErr.message}`, 'warning');
-        }
-      }
 
       showToast(`Client ${editingClient ? 'updated' : 'created'} successfully`, 'success');
       setShowClientModal(false);
@@ -589,7 +524,7 @@ export default function ClientsTab({ auth, clients, fetchClients, venues = [], f
               <div className="form-grid-2">
                 <div className="form-group">
                   <label className="form-label">Client Name</label>
-                  <input type="text" className="form-control" value={clientFormData.name} onChange={e => setClientFormData(withClientName(clientFormData, e.target.value))} required />
+                  <input type="text" className="form-control" value={clientFormData.name} onChange={e => setClientFormData({...clientFormData, name: e.target.value})} required />
                 </div>
                 <div className="form-group">
                   <label className="form-label">Client Type</label>
@@ -625,77 +560,6 @@ export default function ClientsTab({ auth, clients, fetchClients, venues = [], f
                   <input type="text" className="form-control" value={clientFormData.contact_phone} onChange={e => setClientFormData({...clientFormData, contact_phone: e.target.value})} />
                 </div>
               </div>
-
-              {isCurationType && (
-                <>
-                  <h4 style={{ margin: '16px 0 8px', borderBottom: '1px solid var(--border-color)', paddingBottom: '4px' }}>Booking Venue Details</h4>
-                  <p style={{ margin: '0 0 10px', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                    Saving this client creates (or updates) a matching venue automatically, so it shows up in the
-                    Location dropdown when adding a Gig Status — no need to add it separately in Venue List.
-                  </p>
-                  <div className="form-grid-2" style={{ marginBottom: '16px' }}>
-                    <div className="form-group">
-                      <label className="form-label">Venue / Location Name</label>
-                      <input
-                        type="text"
-                        className="form-control"
-                        placeholder="Same as client name"
-                        value={clientFormData.venue_name}
-                        onChange={e => setClientFormData({...clientFormData, venue_name: e.target.value})}
-                      />
-                      <small style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Same as client name — change only if the venue is called something else.</small>
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">City</label>
-                      <input type="text" className="form-control" value={clientFormData.venue_city} onChange={e => setClientFormData({...clientFormData, venue_city: e.target.value})} />
-                    </div>
-                  </div>
-                  <div className="form-grid-2" style={{ marginBottom: '16px' }}>
-                    <div className="form-group">
-                      <label className="form-label">Address</label>
-                      <input type="text" className="form-control" value={clientFormData.venue_address} onChange={e => setClientFormData({...clientFormData, venue_address: e.target.value})} />
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">Google Maps Link</label>
-                      <input type="url" className="form-control" value={clientFormData.venue_map_link} onChange={e => setClientFormData({...clientFormData, venue_map_link: e.target.value})} />
-                    </div>
-                  </div>
-                  <div className="form-grid-3" style={{ marginBottom: '16px' }}>
-                    <div className="form-group">
-                      <label className="form-label">POC Name</label>
-                      <input type="text" className="form-control" value={clientFormData.venue_poc_name} onChange={e => setClientFormData({...clientFormData, venue_poc_name: e.target.value})} />
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">POC Phone</label>
-                      <input type="text" className="form-control" value={clientFormData.venue_poc_phone} onChange={e => setClientFormData({...clientFormData, venue_poc_phone: e.target.value})} />
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">POC Email</label>
-                      <input type="email" className="form-control" value={clientFormData.venue_poc_email} onChange={e => setClientFormData({...clientFormData, venue_poc_email: e.target.value})} />
-                    </div>
-                  </div>
-                  <div className="form-group" style={{ marginBottom: '16px' }}>
-                    <label className="form-label">Social Links (Instagram/Website/Other)</label>
-                    <input
-                      type="text"
-                      className="form-control"
-                      placeholder="e.g. instagram.com/venue"
-                      value={clientFormData.venue_social_links}
-                      onChange={e => setClientFormData({...clientFormData, venue_social_links: e.target.value})}
-                    />
-                  </div>
-                  <div className="form-group" style={{ marginBottom: '16px' }}>
-                    <label className="form-label">Gig Confirmed Message (Telegram DM Template)</label>
-                    <textarea
-                      className="form-control"
-                      rows="3"
-                      placeholder="Hey {{artist_name}}! Confirmed: {{gig_date}} at {{venue_name}}..."
-                      value={clientFormData.venue_gig_confirmed_message}
-                      onChange={e => setClientFormData({...clientFormData, venue_gig_confirmed_message: e.target.value})}
-                    />
-                  </div>
-                </>
-              )}
 
               <h4 style={{ margin: '16px 0 8px', borderBottom: '1px solid var(--border-color)', paddingBottom: '4px' }}>Public Profile Links</h4>
               <div className="form-grid-3">

@@ -16,7 +16,7 @@ const insertLog = db.prepare(`
  * @param {number} params.actorId - User ID performing the action
  * @param {string} params.actorEmail - User email
  * @param {string} params.action - e.g. 'create', 'update', 'delete', 'login'
- * @param {string} params.entityType - e.g. 'client', 'task', 'freelancer'
+ * @param {string} params.entityType - e.g. 'client', 'task', 'user'
  * @param {number} params.entityId - ID of the affected entity
  * @param {Object} [params.diff] - JSON-serializable diff of changes
  * @param {string} [params.ip] - Client IP address

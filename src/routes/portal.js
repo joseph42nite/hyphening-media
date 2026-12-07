@@ -305,66 +305,6 @@ router.get('/:token/overview', portalAuth, (req, res) => {
 });
 
 /**
- * GET /api/portal/:token/bookings
- * Booked gigs for the client and their sister companies (with pricing hidden).
- */
-router.get('/:token/bookings', portalAuth, (req, res) => {
-  try {
-    const clientId = req.portalClient.id;
-
-    // Find the parent ID
-    const parentId = req.portalClient.parent_id || clientId;
-
-    // Find all clients in the family (parent + children)
-    const familyClients = db.prepare(`
-      SELECT id 
-      FROM crm_clients 
-      WHERE id = ? OR parent_id = ?
-    `).all(parentId, parentId);
-
-    const clientIds = familyClients.map(c => c.id);
-
-    if (clientIds.length === 0) {
-      return res.json({ bookings: [] });
-    }
-
-    // Build placeholders for IN clause
-    const placeholders = clientIds.map(() => '?').join(',');
-
-    // Retrieve gigs for all family clients. Strictly omit fee_inr and advance_paid.
-    const bookings = db.prepare(`
-      SELECT g.id, g.gig_date, g.status, g.swiggy_link, g.zomato_link,
-        a.name as artist_name, a.artist_id as artist_code,
-        v.name as venue_name,
-        COALESCE(c.name, vc.name) as client_name
-      FROM gig_status g
-      LEFT JOIN artists a ON g.artist_id = a.id
-      LEFT JOIN venues v ON g.venue_id = v.id
-      LEFT JOIN crm_clients c ON g.client_id = c.id
-      LEFT JOIN crm_clients vc ON v.client_id = vc.id
-      WHERE g.client_id IN (${placeholders}) OR v.client_id IN (${placeholders})
-      ORDER BY g.gig_date DESC
-    `).all(...clientIds, ...clientIds);
-
-    // Dynamic date-based link expiration
-    const today = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD in local time
-    const bookingsWithExpiredLinks = bookings.map(b => {
-      const isPast = b.gig_date < today;
-      return {
-        ...b,
-        swiggy_link: isPast ? null : b.swiggy_link,
-        zomato_link: isPast ? null : b.zomato_link
-      };
-    });
-
-    res.json({ bookings: bookingsWithExpiredLinks });
-  } catch (err) {
-    console.error('[PORTAL] Bookings error:', err);
-    res.status(500).json({ error: 'Internal server error' });
-  }
-});
-
-/**
  * GET /api/portal/:token/content
  * Past performance content (tracked only).
  */

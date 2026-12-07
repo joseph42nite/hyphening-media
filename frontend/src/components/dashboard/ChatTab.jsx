@@ -634,7 +634,7 @@ export default function ChatTab({
                                     credentials: 'include'
                                   });
                                   if (res.ok) {
-                                    showToast('Freelancer assigned successfully', 'success');
+                                    showToast('Task assigned successfully', 'success');
                                     fetchTasks();
                                   } else {
                                     const data = await res.json();

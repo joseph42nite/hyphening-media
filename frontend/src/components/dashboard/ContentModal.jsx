@@ -12,7 +12,6 @@ export default function ContentModal({
   clients,
   staffUsers,
   marketingScripts,
-  freelancers = []
 }) {
   if (!showContentModal) return null;
 
@@ -208,21 +207,6 @@ export default function ContentModal({
                 {(staffUsers || []).map(u => (
                   <option key={u.id} value={u.id}>
                     {u.name} ({u.role.replace('ops_', '').replace('_', ' ')})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="form-group">
-              <label className="form-label">Freelancer</label>
-              <select
-                className="form-control"
-                value={contentFormData.freelancer_id || ''}
-                onChange={e => setContentFormData({ ...contentFormData, freelancer_id: e.target.value })}
-              >
-                <option value="">Select Freelancer</option>
-                {(freelancers || []).map(f => (
-                  <option key={f.id} value={f.id}>
-                    {f.name} {f.specialization ? `(${f.specialization})` : ''}
                   </option>
                 ))}
               </select>

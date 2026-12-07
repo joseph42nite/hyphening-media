@@ -20,7 +20,7 @@ try {
   const query = `
     SELECT t.*, 
       c.name as client_name,
-      f.name as freelancer_name,
+      f.name as assignee_name,
       u.name as created_by_name
     FROM kanban_tasks t
     LEFT JOIN crm_clients c ON t.client_id = c.id

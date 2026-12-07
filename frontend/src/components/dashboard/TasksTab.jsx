@@ -12,7 +12,6 @@ export default function TasksTab({
   showToast,
   openContentModal,
   calendarMarketingContent,
-  gigs,
   calendarClientFilter,
   setCalendarClientFilter,
   formatDateStr,
@@ -153,21 +152,6 @@ export default function TasksTab({
         }
       });
 
-      // Add curation gigs
-      gigs.forEach(g => {
-        if (g.gig_date === dateStr) {
-          if (!calendarClientFilter || String(g.client_id) === calendarClientFilter) {
-            dateEvents.push({
-              type: 'gig',
-              title: `${g.artist_name || 'Artist'} at ${g.venue_name || 'Venue'}`,
-              clientName: g.client_name,
-              status: g.status,
-              originalItem: g
-            });
-          }
-        }
-      });
-
       // Add marketing content
       calendarMarketingContent.forEach(item => {
         if (item.date === dateStr) {
@@ -224,20 +208,6 @@ export default function TasksTab({
               originalItem: t
             });
           }
-        }
-      }
-    });
-
-    gigs.forEach(g => {
-      if (g.gig_date === selectedDateStr) {
-        if (!calendarClientFilter || String(g.client_id) === calendarClientFilter) {
-          selectedEvents.push({
-            type: 'gig',
-            title: `${g.artist_name || 'Artist'} at ${g.venue_name || 'Venue'}`,
-            clientName: g.client_name,
-            status: g.status,
-            originalItem: g
-          });
         }
       }
     });
@@ -391,7 +361,7 @@ export default function TasksTab({
               <div style={{ flexGrow: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 {getSelectedDateEvents().length === 0 ? (
                   <div style={{ color: 'var(--text-muted)', textAlign: 'center', marginTop: '60px', fontSize: '0.9rem' }}>
-                    No tasks, gigs, or content scheduled for this day.
+                    No tasks or content scheduled for this day.
                   </div>
                 ) : (
                   getSelectedDateEvents().map((ev, eIdx) => (
