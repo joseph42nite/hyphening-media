@@ -128,3 +128,92 @@ describe('when DataForSEO fails, it says so', () => {
     expect(o.outreachSummaryText()).toMatch(/DataForSEO PROBLEM: .*top up/);
   });
 });
+
+describe('PR: quote requests and article pitches', () => {
+  let prClient;
+  let quoteId;
+  const smm = { id: 900002, role: 'ops_social_media_manager', email: 'omkar@test' };
+  beforeAll(() => {
+    prClient = db.prepare(`INSERT INTO crm_clients (name, client_type, is_active, seo_enabled, website_url, blog_review_required, blog_compliance_profile, brand_audience_expertise, brand_niche_keywords)
+      VALUES (?, 'marketing', 1, 1, 'https://derm.example/', 'clinician', 'healthcare', 'Dermatologist, hair loss and acne', '["hair fall", "acne scars"]')`)
+      .run(`Derm client ${Math.random()}`).lastInsertRowid;
+  });
+
+  it('the video editor login is the only staff role left out', () => {
+    expect(o.OUTREACH_ROLES).toEqual(expect.arrayContaining(['admin', 'super_admin', 'ops_social_media_manager', 'cinematographer']));
+    expect(o.OUTREACH_ROLES).not.toContain('ops_video_editor');
+  });
+
+  it('a pasted request waits for the Mac, which gets the expert and the request', () => {
+    expect(o.addQuoteRequest({ client_id: prClient, request_text: 'too short' }, smm).status).toBe(400);
+    const r = o.addQuoteRequest({
+      client_id: prClient, source: 'qwoted', url: 'https://qwoted.example/requests/1', outlet: 'Healthshots',
+      contact_name: 'Priya', deadline: '2026-12-05',
+      request_text: 'Looking for a dermatologist on why hair fall rises in winter and three things readers can do about it.',
+    }, smm);
+    expect(r.status).toBe(200);
+    expect(r.prospect).toMatchObject({ kind: 'quote_request', status: 'drafting', site_domain: 'Healthshots', requested_by: 'omkar@test' });
+    quoteId = r.prospect.id;
+    // No link: it still gets a unique id.
+    expect(o.addQuoteRequest({ client_id: prClient, source: 'email', request_text: 'A second request without any link, about acne scars in teenagers.' }, smm).prospect.page_url).toMatch(/^quote:/);
+
+    const claimed = o.claimQuoteDrafts('test');
+    const job = claimed.find(j => j.id === quoteId);
+    expect(job.expert).toMatchObject({ compliance_profile: 'healthcare', expertise: 'Dermatologist, hair loss and acne' });
+    expect(job.deadline).toBe('2026-12-05');
+    expect(o.claimQuoteDrafts('test').map(j => j.id)).not.toContain(quoteId); // claimed: not handed out twice
+  });
+
+  it('a draft goes to To approve; a failure retries once, then goes there with the error', () => {
+    o.submitQuoteDrafts({ drafts: [{ id: quoteId, relevant: true, reason: 'In her field', email_subject: 'Re: winter hair fall', email_body: 'Answer\nThanks,', our_url: 'https://derm.example/about' }] });
+    expect(db.prepare('SELECT status, email_subject, our_url FROM outreach_prospects WHERE id = ?').get(quoteId))
+      .toEqual({ status: 'to_approve', email_subject: 'Re: winter hair fall', our_url: 'https://derm.example/about' });
+
+    const other = db.prepare("SELECT id FROM outreach_prospects WHERE client_id = ? AND page_url LIKE 'quote:%'").get(prClient).id;
+    o.submitQuoteDrafts({ failed: [{ id: other, error: 'timeout' }] });
+    expect(db.prepare('SELECT status FROM outreach_prospects WHERE id = ?').get(other).status).toBe('drafting');
+    o.submitQuoteDrafts({ failed: [{ id: other, error: 'timeout again' }] });
+    expect(db.prepare('SELECT status, draft_error FROM outreach_prospects WHERE id = ?').get(other)).toEqual({ status: 'to_approve', draft_error: 'timeout again' });
+  });
+
+  it('for a client who reviews, 007\'s approval sends it to the portal; changes come back to 007', () => {
+    const sender = user('Omkar');
+    const r = o.approveProspect(quoteId, { assigned_to: sender }, admin);
+    expect(r.prospect.status).toBe('client_review');
+    expect(o.clientReviews(prClient).map(x => x.id)).toContain(quoteId);
+    expect(o.clientReviews(clientId).map(x => x.id)).not.toContain(quoteId); // another client's portal never sees it
+
+    expect(o.clientRequestChanges(quoteId, prClient, '').status).toBe(400);
+    expect(o.clientRequestChanges(quoteId, prClient, 'Say "may help", not "will fix"').status).toBe(200);
+    expect(db.prepare('SELECT status, client_note FROM outreach_prospects WHERE id = ?').get(quoteId))
+      .toEqual({ status: 'to_approve', client_note: 'Say "may help", not "will fix"' });
+
+    o.approveProspect(quoteId, {}, admin);
+    expect(o.clientApproveProspect(quoteId, clientId, {}).status).toBe(404);
+    expect(o.clientApproveProspect(quoteId, prClient, { email_body: 'Her own words\nThanks,' }).status).toBe(200);
+    expect(db.prepare('SELECT status, email_body FROM outreach_prospects WHERE id = ?').get(quoteId)).toEqual({ status: 'to_send', email_body: 'Her own words\nThanks,' });
+  });
+
+  it('a run takes article pitches and hands the worker the topics; link asks skip the client', () => {
+    const run = o.queueOutreachRuns({ clientId: prClient }).queued[0].run_id;
+    const job = o.claimOutreachRuns('test').find(j => j.run_id === run);
+    expect(job.pitch_keywords).toEqual(['hair fall', 'acne scars']);
+    expect(job.expert.compliance_profile).toBe('healthcare');
+    o.submitOutreachResults({ run_id: run, prospects: [
+      prospect(7, { kind: 'article_pitch', page_url: 'https://mag.example/winter-hair', site_domain: 'mag.example', published_at: '2026-11-20', contact_name: 'Ria' }),
+      prospect(8, { kind: 'quote_request', page_url: 'https://sneaky.example/' }), // never from a run
+      prospect(9, { page_url: 'https://links.example/list' }),
+    ] });
+    const rows = db.prepare('SELECT kind, published_at, page_url FROM outreach_prospects WHERE client_id = ? AND run_id = ?').all(prClient, run);
+    expect(rows.map(x => x.kind).sort()).toEqual(['article_pitch', 'broken_link']);
+    expect(rows.find(x => x.kind === 'article_pitch').published_at).toBe('2026-11-20');
+    expect(o.needsClientReview(prClient, 'broken_link')).toBe(false);
+    expect(o.needsClientReview(prClient, 'article_pitch')).toBe(true);
+    expect(o.needsClientReview(clientId, 'article_pitch')).toBe(false); // no review set for that client
+  });
+
+  it('the brief counts each kind from sent to won', () => {
+    o.markSent(quoteId, admin);
+    expect(o.outreachSummaryText()).toMatch(/quote_request 1 → 0 → 0/);
+  });
+});

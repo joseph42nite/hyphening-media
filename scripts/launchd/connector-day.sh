@@ -1,7 +1,7 @@
 #!/bin/bash
 # Keeps a day copy of the Mac connector running 11:00-18:00 IST without
 # OpenMausBot, so daytime clicks (Reel Lab, SEO cards like backlink gap, ads,
-# growth, plugin updates) run straight away instead of waiting for the night.
+# growth, plugin updates, pasted quote requests) run straight away instead of waiting for the night.
 #
 # Anything launchd starts gets EPERM on the Mac Valhalla vault, so this copy
 # runs only the workers that don't need it (MAC_CONNECTOR_KINDS below). Blog
@@ -25,7 +25,7 @@ DOMAIN="gui/$(id -u)"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 LOG="$HOME/Library/Logs/mac-connector-day.log"
 SELF="$REPO/scripts/launchd/$(basename "$0")"
-KINDS=seo,ads,ig,growth,plugins
+KINDS=seo,ads,ig,growth,plugins,quotes
 HOURS=11:00-18:00
 
 log() { echo "[$(TZ=Asia/Kolkata date '+%Y-%m-%d %H:%M IST')] $*"; }

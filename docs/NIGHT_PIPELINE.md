@@ -107,7 +107,7 @@ results to rooms) without being the thing that starts the work.
    **30 Nov 2026: the day half is back without Full Disk Access.** A launchd
    test reached the repo, `.env`, the IG skills, python, ffmpeg and the
    `claude` login; only the vault failed. So the day job runs just the workers
-   that never touch the vault (`MAC_CONNECTOR_KINDS=seo,ads,ig,growth,plugins`,
+   that never touch the vault (`MAC_CONNECTOR_KINDS=seo,ads,ig,growth,plugins,quotes`,
    `MAC_CONNECTOR_HOURS=11:00-18:00`); plugin updates' night-report line is
    skipped by day (non-fatal).
 3. **Dropped: launchd health checks.** The check that gates the night is the

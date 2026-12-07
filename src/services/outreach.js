@@ -11,11 +11,25 @@
  *
  * Every run records whether DataForSEO worked, so a missing login or an empty
  * balance shows up in the SEO Monitor and the morning brief, not as silence.
+ *
+ * PR (128): staff paste journalists' quote requests (addQuoteRequest); the
+ * Mac drafts the expert answer (claimQuoteDrafts / submitQuoteDrafts). The
+ * weekly run also pitches authors of recent articles (kind article_pitch).
+ * Both speak for the client, so for clients whose blog needs their review
+ * (blog_review_required) 007's approval sends them to the client portal
+ * first (client_review), and the client approves or asks for changes.
  */
 
+import crypto from 'crypto';
 import db from '../../database.js';
 import { addBlogTopics } from './blogRuns.js';
 import { outreachGapCandidates } from './backlinkGap.js';
+
+export const KINDS = ['broken_link', 'competitor_gap', 'mention', 'quote_request', 'article_pitch'];
+/** Kinds that put words in the client's mouth: the client may need to approve them. */
+export const PR_KINDS = ['quote_request', 'article_pitch'];
+export const QUOTE_SOURCES = ['qwoted', 'featured', 'sourcebottle', 'hab2bw', 'journorequest', 'email', 'other'];
+const DRAFT_RETRY_MINUTES = 30;
 
 export const PROSPECTS_PER_RUN = 15;
 export const FOLLOW_UP_AFTER_DAYS = 5;
@@ -82,6 +96,9 @@ export function claimOutreachRuns(worker = 'mac') {
     return {
       run_id: r.id,
       client,
+      // Article pitches: what the client's expert can speak to, and the topics to search.
+      expert: expertProfile(r.client_id),
+      pitch_keywords: pitchKeywords(r.client_id),
       competitors: db.prepare("SELECT domain, label FROM client_competitors WHERE client_id = ? AND status = 'approved' ORDER BY domain").all(r.client_id),
       known_pages: knownPages,
       // Blog, resource and community domains from the latest backlink gap
@@ -103,6 +120,168 @@ export function claimOutreachRuns(worker = 'mac') {
 }
 
 const str = (v, n) => (v == null || v === '' ? null : String(v).slice(0, n));
+const jsonList = (s) => { try { const a = JSON.parse(s || '[]'); return Array.isArray(a) ? a.map(String).filter(Boolean) : []; } catch { return []; } };
+
+/** What the client's expert can speak to, and the voice rules, for quote answers and pitches. */
+export function expertProfile(clientId) {
+  const c = db.prepare(`
+    SELECT name, website_url, blog_compliance_profile, brand_audience_primary, brand_audience_expertise, brand_positioning,
+           brand_editorial_do, brand_editorial_dont, brand_taboo_phrases
+    FROM crm_clients WHERE id = ?
+  `).get(clientId) || {};
+  return {
+    name: c.name || null,
+    website_url: c.website_url || null,
+    compliance_profile: c.blog_compliance_profile || 'general',
+    audience: c.brand_audience_primary || null,
+    expertise: c.brand_audience_expertise || null,
+    positioning: c.brand_positioning || null,
+    do: jsonList(c.brand_editorial_do),
+    dont: jsonList(c.brand_editorial_dont),
+    taboo: jsonList(c.brand_taboo_phrases),
+  };
+}
+
+/** Topics to look for recent articles on: the client's niche keywords, then its best approved SEO keywords. */
+export function pitchKeywords(clientId) {
+  const niche = jsonList(db.prepare('SELECT brand_niche_keywords FROM crm_clients WHERE id = ?').get(clientId)?.brand_niche_keywords);
+  const seo = db.prepare("SELECT keyword FROM seo_keywords WHERE client_id = ? AND status = 'approved' ORDER BY score DESC LIMIT 5").all(clientId).map((k) => k.keyword);
+  return [...new Set([...niche, ...seo].map((k) => k.trim()).filter(Boolean))].slice(0, 4);
+}
+
+/** Whether this prospect waits for the client in their portal after 007 approves it. */
+export function needsClientReview(clientId, kind) {
+  if (!PR_KINDS.includes(kind)) return false;
+  const r = db.prepare('SELECT blog_review_required FROM crm_clients WHERE id = ?').get(clientId)?.blog_review_required;
+  return Boolean(r && r !== 'none');
+}
+
+// ------------------------------------------------------- quote requests
+
+const isUrl = (u) => /^https?:\/\/[^\s]+$/i.test(u || '');
+const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return null; } };
+
+/**
+ * Staff paste a journalist's request: { client_id, request_text, source, url?,
+ * outlet?, contact_name?, contact_email?, deadline? }. It waits as 'drafting'
+ * until the Mac drafts the answer.
+ */
+export function addQuoteRequest(body, user) {
+  const clientId = parseInt(body?.client_id, 10);
+  if (!clientId || !db.prepare('SELECT 1 FROM crm_clients WHERE id = ?').get(clientId)) return { status: 400, error: 'Pick a client' };
+  const text = str(String(body?.request_text || '').trim(), 6000);
+  if (!text || text.length < 30) return { status: 400, error: 'Paste the whole request (what they need and the questions)' };
+  const source = QUOTE_SOURCES.includes(body?.source) ? body.source : 'other';
+  const url = isUrl(body?.url) ? String(body.url).trim() : null;
+  const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body?.contact_email || '') ? String(body.contact_email).trim() : null;
+  const deadline = /^\d{4}-\d{2}-\d{2}$/.test(body?.deadline || '') ? body.deadline : null;
+  const outlet = str(String(body?.outlet || '').trim(), 200) || (url && hostOf(url)) || source;
+  // page_url keeps prospects unique; a request with no link gets its own id.
+  const pageUrl = url || `quote:${crypto.randomUUID()}`;
+  try {
+    const r = db.prepare(`
+      INSERT INTO outreach_prospects (client_id, kind, status, site_domain, page_url, request_text, request_source, deadline,
+        contact_name, contact_email, requested_by, email_cc)
+      VALUES (?, 'quote_request', 'drafting', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(clientId, outlet, pageUrl, text, source, deadline, str(body?.contact_name, 200), email, user?.email || null, outreachCc().join(', ') || null);
+    return { status: 200, prospect: getProspect(r.lastInsertRowid) };
+  } catch (err) {
+    if (/UNIQUE/.test(err.message)) return { status: 409, error: 'This request is already in Outreach' };
+    throw err;
+  }
+}
+
+/** The Mac takes pasted requests to draft, soonest deadline first. */
+export function claimQuoteDrafts(worker = 'mac') {
+  const claim = db.transaction(() => {
+    const rows = db.prepare(`
+      SELECT * FROM outreach_prospects
+      WHERE status = 'drafting' AND (draft_claimed_at IS NULL OR draft_claimed_at <= datetime('now', ?))
+      ORDER BY COALESCE(deadline, '9999-12-31'), id LIMIT 10
+    `).all(`-${DRAFT_RETRY_MINUTES} minutes`);
+    for (const r of rows) db.prepare("UPDATE outreach_prospects SET draft_claimed_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(r.id);
+    return rows;
+  });
+  return claim().map((r) => ({
+    id: r.id,
+    worker,
+    expert: expertProfile(r.client_id),
+    request_text: r.request_text,
+    source: r.request_source,
+    outlet: r.site_domain,
+    url: isUrl(r.page_url) ? r.page_url : null,
+    contact_name: r.contact_name,
+    deadline: r.deadline,
+  }));
+}
+
+/**
+ * Drafts back from the Mac: { drafts: [{ id, relevant, reason, email_subject,
+ * email_body, our_url }], failed: [{ id, error }] }. Every request lands in
+ * To approve, drafted or not: someone pasted it, so 007 decides.
+ */
+export function submitQuoteDrafts(payload) {
+  let drafted = 0;
+  let failed = 0;
+  const apply = db.transaction(() => {
+    for (const d of Array.isArray(payload?.drafts) ? payload.drafts : []) {
+      const ok = d?.relevant !== false && d?.email_subject && d?.email_body;
+      const res = db.prepare(`
+        UPDATE outreach_prospects SET status = 'to_approve', email_subject = ?, email_body = ?, our_url = ?, reason = ?,
+          draft_error = NULL, draft_claimed_at = NULL, updated_at = datetime('now')
+        WHERE id = ? AND kind = 'quote_request' AND status = 'drafting'
+      `).run(ok ? str(d.email_subject, 300) : null, ok ? str(d.email_body, 6000) : null, isUrl(d?.our_url) ? str(d.our_url, 1000) : null,
+        str(ok ? d.reason : `Not a fit: ${d?.reason || 'no reason given'}`, 500), d?.id);
+      drafted += res.changes;
+    }
+    for (const f of Array.isArray(payload?.failed) ? payload.failed : []) {
+      // A second failure stops retrying: it goes to To approve with the error, to write by hand.
+      const p = db.prepare("SELECT draft_error FROM outreach_prospects WHERE id = ? AND status = 'drafting'").get(f?.id);
+      if (!p) continue;
+      db.prepare(`
+        UPDATE outreach_prospects SET status = ?, draft_error = ?, draft_claimed_at = NULL, updated_at = datetime('now') WHERE id = ?
+      `).run(p.draft_error ? 'to_approve' : 'drafting', str(f.error, 500) || 'unknown error', f.id);
+      failed++;
+    }
+  });
+  apply();
+  return { success: true, summary: `Quote requests: ${drafted} drafted, ${failed} failed` };
+}
+
+// -------------------------------------------------- the client's review
+
+/** What waits for this client in their portal. */
+export function clientReviews(clientId) {
+  return db.prepare(`
+    SELECT id, kind, site_domain, page_url, page_title, request_text, deadline, contact_name, email_subject, email_body, updated_at
+    FROM outreach_prospects WHERE client_id = ? AND status = 'client_review' ORDER BY COALESCE(deadline, '9999-12-31'), id
+  `).all(clientId).map((r) => ({ ...r, page_url: isUrl(r.page_url) ? r.page_url : null }));
+}
+
+/** The client approves, optionally with their own wording: it goes to the sender's To send list. */
+export function clientApproveProspect(id, clientId, { email_body, note } = {}) {
+  const p = db.prepare('SELECT * FROM outreach_prospects WHERE id = ? AND client_id = ?').get(id, clientId);
+  if (!p) return { status: 404, error: 'Not found' };
+  if (p.status !== 'client_review') return { status: 409, error: 'This is not waiting for your review' };
+  const body = str(String(email_body ?? '').trim(), 6000) || p.email_body;
+  db.prepare(`
+    UPDATE outreach_prospects SET status = 'to_send', email_body = ?, client_note = ?, client_reviewed_at = datetime('now'), updated_at = datetime('now')
+    WHERE id = ?
+  `).run(body, str(note, 1000), p.id);
+  return { status: 200 };
+}
+
+/** The client wants changes: back to 007's To approve with their note. */
+export function clientRequestChanges(id, clientId, note) {
+  const p = db.prepare('SELECT * FROM outreach_prospects WHERE id = ? AND client_id = ?').get(id, clientId);
+  if (!p) return { status: 404, error: 'Not found' };
+  if (p.status !== 'client_review') return { status: 409, error: 'This is not waiting for your review' };
+  if (!String(note || '').trim()) return { status: 400, error: 'Tell us what to change' };
+  db.prepare(`
+    UPDATE outreach_prospects SET status = 'to_approve', client_note = ?, client_reviewed_at = datetime('now'), updated_at = datetime('now') WHERE id = ?
+  `).run(str(note, 1000), p.id);
+  return { status: 200 };
+}
 
 /**
  * The worker's results for one run:
@@ -118,7 +297,8 @@ export function submitOutreachResults(payload) {
 
   const apply = db.transaction(() => {
     for (const p of Array.isArray(payload.prospects) ? payload.prospects : []) {
-      if (!['broken_link', 'competitor_gap', 'mention'].includes(p?.kind) || !/^https?:\/\//.test(p?.page_url || '')) continue;
+      // Quote requests come from staff, never from a run.
+      if (!KINDS.includes(p?.kind) || p.kind === 'quote_request' || !/^https?:\/\//.test(p?.page_url || '')) continue;
       if (!p.email_subject || !p.email_body) continue;
       let topicId = null;
       if (!p.our_url && p.proposed_topic) {
@@ -127,12 +307,12 @@ export function submitOutreachResults(payload) {
       }
       const res = db.prepare(`
         INSERT OR IGNORE INTO outreach_prospects (client_id, kind, site_domain, page_url, page_title, dead_url, competitor_domain,
-          domain_rank, our_url, blog_topic_id, reason, contact_name, contact_email, contact_url, email_subject, email_body, email_cc, run_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          domain_rank, our_url, blog_topic_id, reason, contact_name, contact_email, contact_url, email_subject, email_body, email_cc, run_id, published_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(run.client_id, p.kind, str(p.site_domain, 200) || new URL(p.page_url).hostname, str(p.page_url, 1000), str(p.page_title, 300),
         str(p.dead_url, 1000), str(p.competitor_domain, 200), Number.isFinite(p.domain_rank) ? Math.round(p.domain_rank) : null,
         str(p.our_url, 1000), topicId, str(p.reason, 500), str(p.contact_name, 200), str(p.contact_email, 200), str(p.contact_url, 1000),
-        str(p.email_subject, 300), str(p.email_body, 6000), cc, run.id);
+        str(p.email_subject, 300), str(p.email_body, 6000), cc, run.id, /^\d{4}-\d{2}-\d{2}/.test(p.published_at || '') ? p.published_at.slice(0, 10) : null);
       added += res.changes;
     }
     for (const f of Array.isArray(payload.follow_ups) ? payload.follow_ups : []) {
@@ -208,10 +388,12 @@ export function dataForSeoStatus() {
 const PROSPECT_FIELDS = `p.*, c.name AS client_name, u.name AS assignee_name, u.email AS assignee_email`;
 
 /**
- * Admins and the social media manager (Omkar, who runs backlink outreach) see
- * every prospect; anyone else only what is assigned to them. Approving stays 007's.
+ * Everyone on the team but the video editor login works outreach: they see
+ * every prospect, paste quote requests, send and record outcomes. Approving
+ * stays 007's. (The routes keep the video editor out entirely.)
  */
-const SEES_ALL = ['admin', 'super_admin', 'ops_social_media_manager'];
+export const OUTREACH_ROLES = ['admin', 'super_admin', 'ops_social_media_manager', 'cinematographer'];
+const SEES_ALL = OUTREACH_ROLES;
 
 export function outreachReport(user) {
   const admin = ['admin', 'super_admin'].includes(user.role);
@@ -220,8 +402,8 @@ export function outreachReport(user) {
     SELECT ${PROSPECT_FIELDS} FROM outreach_prospects p
     JOIN crm_clients c ON c.id = p.client_id LEFT JOIN users u ON u.id = p.assigned_to
     WHERE p.status <> 'rejected' ${seesAll ? '' : 'AND p.assigned_to = ?'}
-    ORDER BY CASE p.status WHEN 'to_approve' THEN 0 WHEN 'follow_up_to_approve' THEN 1 WHEN 'to_send' THEN 2 WHEN 'follow_up_to_send' THEN 3 ELSE 4 END,
-             p.domain_rank DESC, p.id DESC
+    ORDER BY CASE p.status WHEN 'drafting' THEN 0 WHEN 'to_approve' THEN 0 WHEN 'follow_up_to_approve' THEN 1 WHEN 'to_send' THEN 2 WHEN 'follow_up_to_send' THEN 3 ELSE 4 END,
+             COALESCE(p.deadline, '9999-12-31'), p.domain_rank DESC, p.id DESC
     LIMIT 500
   `).all(...(seesAll ? [] : [user.id]));
   const runs = db.prepare(`
@@ -234,6 +416,9 @@ export function outreachReport(user) {
     cc: outreachCc(),
     runs,
     prospects: rows,
+    // Clients whose approval PR emails wait for in the portal.
+    client_review: db.prepare("SELECT id FROM crm_clients WHERE blog_review_required IS NOT NULL AND blog_review_required <> 'none'").all().map((c) => c.id),
+    sources: QUOTE_SOURCES,
     staff: admin ? db.prepare("SELECT id, name, email FROM users WHERE is_active = 1 AND role <> 'api_readonly' ORDER BY name").all() : [],
   };
 }
@@ -256,7 +441,7 @@ export function approveProspect(id, edits, user) {
   db.prepare(`
     UPDATE outreach_prospects SET status = ?, assigned_to = ?, email_subject = ?, email_body = ?, email_cc = ?, our_url = ?,
       contact_email = ?, approved_by = ?, approved_at = datetime('now'), updated_at = datetime('now') WHERE id = ?
-  `).run(p.status === 'to_approve' ? 'to_send' : 'follow_up_to_send', assignee, subject, body,
+  `).run(p.status === 'follow_up_to_approve' ? 'follow_up_to_send' : needsClientReview(p.client_id, p.kind) ? 'client_review' : 'to_send', assignee, subject, body,
     str(edits?.email_cc ?? p.email_cc, 1000), str(edits?.our_url ?? p.our_url, 1000), str(edits?.contact_email ?? p.contact_email, 200),
     user.email, p.id);
   return { status: 200, prospect: getProspect(p.id) };
@@ -265,7 +450,7 @@ export function approveProspect(id, edits, user) {
 export function rejectProspect(id) {
   const res = db.prepare(`
     UPDATE outreach_prospects SET status = CASE status WHEN 'follow_up_to_approve' THEN 'lost' ELSE 'rejected' END, updated_at = datetime('now')
-    WHERE id = ? AND status IN ('to_approve', 'follow_up_to_approve')
+    WHERE id = ? AND status IN ('drafting', 'to_approve', 'follow_up_to_approve')
   `).run(id);
   return res.changes ? { status: 200 } : { status: 409, error: 'Only prospects waiting for approval can be rejected' };
 }
@@ -304,8 +489,14 @@ export function markOutcome(id, { outcome, live_url, note } = {}, user) {
 export function outreachSummaryText() {
   const dfs = dataForSeoStatus();
   const count = (status) => db.prepare('SELECT COUNT(*) AS n FROM outreach_prospects WHERE status = ?').get(status).n;
+  // What each kind of ask has done since it was sent: the number that says which to keep.
+  const byKind = db.prepare(`
+    SELECT kind, COUNT(*) AS sent, SUM(status IN ('replied', 'won')) AS replied, SUM(status = 'won') AS won
+    FROM outreach_prospects WHERE sent_at IS NOT NULL GROUP BY kind ORDER BY kind
+  `).all();
   const lines = [
-    `Outreach: ${count('to_approve') + count('follow_up_to_approve')} to approve · ${count('to_send') + count('follow_up_to_send')} to send · ${count('sent')} waiting for a reply · ${count('won')} won`,
+    `Outreach: ${count('drafting')} drafting · ${count('to_approve') + count('follow_up_to_approve')} to approve · ${count('client_review')} with the client · ${count('to_send') + count('follow_up_to_send')} to send · ${count('sent')} waiting for a reply · ${count('won')} won`,
+    ...(byKind.length ? [`By kind (sent → replied → won): ${byKind.map((k) => `${k.kind} ${k.sent} → ${k.replied} → ${k.won}`).join(' · ')}`] : []),
     dfs.state === 'ok' || dfs.state === 'never'
       ? `DataForSEO: ${dfs.message}`
       : `DataForSEO PROBLEM: ${dfs.message}`,

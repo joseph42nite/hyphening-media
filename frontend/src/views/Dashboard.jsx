@@ -88,6 +88,8 @@ export default function Dashboard({ auth, setAuth, showToast }) {
   const isAdmin = ['admin', 'super_admin'].includes(userRole);
   const isSMM = userRole === 'ops_social_media_manager';
   const isVideoEditor = userRole === 'ops_video_editor';
+  // Manual tasks and Outreach: everyone but the video editor login (OUTREACH_ROLES on the server).
+  const canManual = isAdmin || isSMM || userRole === 'cinematographer';
   
   // Tab states
   const [activeTab, setActiveTab] = useState('calendar');
@@ -1013,7 +1015,7 @@ export default function Dashboard({ auth, setAuth, showToast }) {
         )}
 
         {/* Manual tasks — SEO and ads findings a person has to do */}
-        {(isAdmin || isSMM) && (
+        {canManual && (
           <button onClick={() => handleTabClick('manual')} className={`btn ${activeTab === 'manual' ? 'btn-primary' : 'btn-secondary'}`} style={{ position: 'relative', overflow: 'visible' }} title={tabCounts.manual ? `${tabCounts.manual} manual task(s) open` : undefined}>
             <ClipboardList size={16} /> Manual tasks
             <TabBadge count={getTabBadgeCount('manual', tabCounts.manual)} />
@@ -1256,7 +1258,7 @@ export default function Dashboard({ auth, setAuth, showToast }) {
         )}
 
         {/* MANUAL TASKS TAB */}
-        {activeTab === 'manual' && (isAdmin || isSMM) && (
+        {activeTab === 'manual' && canManual && (
           <ManualTasksTab clients={clients} showToast={showToast} isAdmin={isAdmin} />
         )}
 
