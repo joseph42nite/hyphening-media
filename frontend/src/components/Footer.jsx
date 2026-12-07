@@ -382,6 +382,10 @@ export default function Footer({ showCta = true }) {
             <a href="/#faq" onClick={(e) => { e.preventDefault(); handleNavClick('faq'); }}>FAQ</a>
             <a href="/#contact" onClick={(e) => { e.preventDefault(); handleNavClick('contact'); }}>Contact Us</a>
             <Link to="/blog">Blog</Link>
+            {/* Static pages served by server.js, not SPA routes: plain <a> so
+                the browser loads them from the server. */}
+            <a href="/landing-pages/digital-marketing-agency-bengaluru">Digital Marketing Agency in Bengaluru</a>
+            <a href="/landing-pages/d2c-marketing-agency-bengaluru">D2C Marketing Agency in Bengaluru</a>
           </div>
           
           {/* Social & Contact Column */}
