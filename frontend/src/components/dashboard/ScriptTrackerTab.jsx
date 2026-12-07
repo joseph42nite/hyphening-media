@@ -18,6 +18,9 @@ export default function ScriptTrackerTab({
 }) {
   const isAdmin = ['admin', 'super_admin'].includes(auth?.role);
   const isSMM = auth?.role === 'ops_social_media_manager';
+  // The video editor reads scripts for their assigned clients; only admin and SMM write them.
+  const isVideoEditor = auth?.role === 'ops_video_editor';
+  const canEdit = isAdmin || isSMM;
 
   // Modal local states
   const [showScriptModal, setShowScriptModal] = useState(false);
@@ -120,12 +123,12 @@ export default function ScriptTrackerTab({
   };
 
   React.useEffect(() => {
-    if (selectedScriptClient && (marketingScripts || []).some(s => s.has_unseen_changes === 1)) {
+    if (canEdit && selectedScriptClient && (marketingScripts || []).some(s => s.has_unseen_changes === 1)) {
       handleMarkScriptSeen(null);
     }
   }, [selectedScriptClient?.id, marketingScripts]);
 
-  if (!isAdmin && !isSMM) return null;
+  if (!canEdit && !isVideoEditor) return null;
 
   const formatMonthLabel = (m) => {
     if (!m) return '-';
@@ -157,7 +160,7 @@ export default function ScriptTrackerTab({
       {isAdmin && <PluginVersionsPanel monitor="reels" showToast={showToast} />}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', marginBottom: '8px' }}>
         <h3 style={{ margin: 0 }}>Script Tracker</h3>
-        <div style={{ display: 'flex', gap: '8px' }}>
+        {canEdit && <div style={{ display: 'flex', gap: '8px' }}>
           {unseenCount > 0 && (
             <button
               className="btn btn-secondary"
@@ -196,10 +199,12 @@ export default function ScriptTrackerTab({
           >
             <Plus size={16} /> Add Script
           </button>
-        </div>
+        </div>}
       </div>
       <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: '20px' }}>
-        Review and update marketing scripts and statuses for the selected client and month.
+        {canEdit
+          ? 'Review and update marketing scripts and statuses for the selected client and month.'
+          : 'Read the scripts for your assigned clients. Only admins and social media managers can change them.'}
       </p>
 
       <div className="dashboard-toolbar" style={{ marginBottom: '24px' }}>
@@ -290,7 +295,7 @@ export default function ScriptTrackerTab({
 
       {monthlyScripts.length === 0 ? (
         <div className="glass" style={{ padding: '40px', textAlign: 'center', color: 'var(--text-secondary)' }}>
-          No scripts found for this client and month. Click "Add Script" to create one.
+          No scripts found for this client and month.{canEdit && ' Click "Add Script" to create one.'}
         </div>
       ) : (
         <div
@@ -302,7 +307,7 @@ export default function ScriptTrackerTab({
           }}
         >
           {monthlyScripts.map(item => {
-            const isUnseen = item.has_unseen_changes === 1;
+            const isUnseen = canEdit && item.has_unseen_changes === 1;
             return (
               <div 
                 key={item.id} 
@@ -371,7 +376,7 @@ export default function ScriptTrackerTab({
                   </span>
                 </h4>
 
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                {canEdit && <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   {item.format !== 'long_format' && (
                     <button
                       onClick={() => setReelLab({ script: item })}
@@ -409,7 +414,7 @@ export default function ScriptTrackerTab({
                   >
                     Delete
                   </button>
-                </div>
+                </div>}
               </div>
 
               <div style={{

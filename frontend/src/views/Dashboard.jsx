@@ -542,8 +542,7 @@ export default function Dashboard({ auth, setAuth, showToast }) {
             if (!selectedClientForReports || !marketingClients.some(c => c.id === selectedClientForReports.id)) {
               setSelectedClientForReports(marketingClients[0]);
             }
-            // Scripts stay closed to video editors, so there is no client to preselect.
-            if (!isVideoEditor && (!selectedScriptClient || !marketingClients.some(c => c.id === selectedScriptClient.id))) {
+            if (!selectedScriptClient || !marketingClients.some(c => c.id === selectedScriptClient.id)) {
               setSelectedScriptClient(marketingClients[0]);
             }
           } else {
@@ -662,13 +661,11 @@ export default function Dashboard({ auth, setAuth, showToast }) {
         const rData = await rRes.json();
         setMonthlyReports(rData.reports || []);
       }
-      // Scripts stay closed to video editors.
-      if (!isVideoEditor) {
-        const sRes = await authFetch(`/api/clients/${clientId}/marketing/scripts`);
-        if (sRes.ok) {
-          const sData = await sRes.json();
-          setMarketingScripts(sData.scripts || []);
-        }
+      // Video editors get these read-only, for their assigned clients.
+      const sRes = await authFetch(`/api/clients/${clientId}/marketing/scripts`);
+      if (sRes.ok) {
+        const sData = await sRes.json();
+        setMarketingScripts(sData.scripts || []);
       }
     } catch (err) {
       console.error(err);
@@ -1031,8 +1028,8 @@ export default function Dashboard({ auth, setAuth, showToast }) {
           </button>
         )}
 
-        {/* 4. Scripts */}
-        {(isAdmin || isSMM) && (
+        {/* 4. Scripts (read-only for the video editor) */}
+        {(isAdmin || isSMM || isVideoEditor) && (
           <button onClick={() => handleTabClick('scripts')} className={`btn ${activeTab === 'scripts' ? 'btn-primary' : 'btn-secondary'}`} style={{ position: 'relative', overflow: 'visible' }} title={tabCounts.scripts ? `${tabCounts.scripts} script change(s) pending review` : undefined}>
             <FileText size={16} /> Scripts
             <TabBadge count={getTabBadgeCount('scripts', tabCounts.scripts)} />
