@@ -3068,8 +3068,17 @@ export default function ClientPortal({ showToast }) {
         {activeTab === 'bookings' && (clientType === 'artist_curation' || clientType === 'both') && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <h2 style={{ fontSize: '1.05rem', margin: '4px 0', textTransform: 'uppercase', fontWeight: 600, letterSpacing: '0.08em', color: '#dfe7e0' }}>Booked Artists & Performances</h2>
+            {/* Artist curation moved to Muse-ing; this list is an archive and no longer updates. */}
+            <div className="portal-bento-card" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
+              <span style={{ color: '#dfe7e0', fontSize: '0.9rem' }}>
+                Your artist bookings, invoices and payments are now on the Muse-ing venue portal. The list below is an archive and no longer updates.
+              </span>
+              <a href="https://venue.muse-ing.in" target="_blank" rel="noopener noreferrer" style={{ color: '#dfe7e0', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                Open venue.muse-ing.in →
+              </a>
+            </div>
             <p style={{ color: '#8b9b90', fontSize: '0.85rem', marginBottom: '8px', fontWeight: 400 }}>
-              List of artists scheduled for your venues and their payment status.
+              Artists booked for your venues through Hyphening, and their payment status.
             </p>
 
             {bookings.length === 0 ? (

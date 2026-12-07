@@ -2,6 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { Plus, Search, Copy, Edit3, Check, MessageSquare, Calendar, Clock, CheckCircle2 } from 'lucide-react';
 import { API_BASE } from '../../api.js';
 
+// Artist curation is run on Muse-ing now. This tab stays as a read-only archive of the Hyphening
+// records (the API refuses changes too: src/routes/artists.js).
+const ARCHIVED = true;
+const CURATION_HOME = 'https://admin.muse-ing.in';
+
 // Reusable Metric Stat Card
 function StatCard({ title, value, subtitle, icon: Icon, color, bg }) {
   return (
@@ -125,14 +130,14 @@ function MessageTemplateCard({
           >
             <Copy size={12} /> Copy
           </button>
-          <button
+          {onEdit && <button
             disabled={disabled}
             onClick={onEdit}
             className="btn btn-secondary"
             style={{ padding: '4px 9px', fontSize: '0.74rem', display: 'inline-flex', alignItems: 'center', gap: '5px', borderRadius: '6px', background: 'rgba(255, 255, 255, 0.06)', border: '1px solid rgba(223, 231, 224, 0.15)', color: 'var(--text-primary)' }}
           >
             <Edit3 size={12} /> Edit
-          </button>
+          </button>}
         </div>
       </div>
       <div style={{ fontSize: '0.8rem', color: 'rgba(223, 231, 224, 0.9)', whiteSpace: 'pre-wrap', maxHeight: '72px', overflowY: 'auto', background: 'rgba(5, 7, 10, 0.75)', padding: '8px 12px', borderRadius: '6px', border: '1px solid rgba(223, 231, 224, 0.08)', fontFamily: 'inherit', lineHeight: '1.45' }}>
@@ -669,6 +674,17 @@ export default function ArtistCurationTab({
 
   return (
     <div style={{ textAlign: 'left' }}>
+      <div
+        role="note"
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', marginBottom: '20px', padding: '14px 18px', borderRadius: '12px', border: '1px solid rgba(251, 191, 36, 0.35)', background: 'rgba(251, 191, 36, 0.08)' }}
+      >
+        <span style={{ fontSize: '0.9rem', color: 'var(--text-primary)' }}>
+          <strong>Artist curation has moved to Muse-ing.</strong> This is a read-only archive. Add and edit artists, gigs, venues and messages there.
+        </span>
+        <a href={CURATION_HOME} target="_blank" rel="noopener noreferrer" className="btn btn-primary" style={{ textDecoration: 'none' }}>
+          Open Muse-ing admin
+        </a>
+      </div>
       
       {/* Gig Summary Metric Cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px', marginBottom: '24px' }}>
@@ -701,9 +717,9 @@ export default function ArtistCurationTab({
       {/* Gig Status Tracker */}
       <div className="dashboard-toolbar curation-section-header">
         <h3>Gig Status Tracker</h3>
-        <button onClick={() => openGigModal()} className="btn btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+        {!ARCHIVED && <button onClick={() => openGigModal()} className="btn btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <Plus size={16} /> Add Gig
-        </button>
+        </button>}
       </div>
       <div className="table-container table-scrollable-y" style={{ marginBottom: '20px' }}>
         <table>
@@ -759,14 +775,14 @@ export default function ArtistCurationTab({
                     </div>
                   </td>
                   <td>
-                    <div style={{ display: 'flex', gap: '8px' }}>
+                    {ARCHIVED ? '-' : <div style={{ display: 'flex', gap: '8px' }}>
                       <button onClick={() => openGigModal(g)} className="btn btn-secondary" style={{ padding: '6px 10px', fontSize: '0.8rem' }}>
                         Edit
                       </button>
                       <button onClick={() => handleGigDelete(g.id)} className="btn btn-danger" style={{ padding: '6px 10px', fontSize: '0.8rem' }}>
                         Delete
                       </button>
-                    </div>
+                    </div>}
                   </td>
                 </tr>
               ))
@@ -816,7 +832,7 @@ export default function ArtistCurationTab({
             text={onboardingMsg}
             emptyText="No template set yet. Click 'Edit' to enter your template."
             onCopy={() => handleCopyTemplate(onboardingMsg, 'Onboarding Message')}
-            onEdit={() => { setEditingMsgType('onboarding'); setTempMsgText(onboardingMsg); }}
+            onEdit={ARCHIVED ? undefined : () => { setEditingMsgType('onboarding'); setTempMsgText(onboardingMsg); }}
           />
 
           <MessageTemplateCard
@@ -867,7 +883,7 @@ export default function ArtistCurationTab({
             text={venueConfirmLoading ? null : confirmationText}
             emptyText={venueConfirmLoading ? 'Loading venue template...' : "No template set yet. Click 'Edit' to enter your template."}
             onCopy={() => handleCopyTemplate(confirmationText, confirmationLabel)}
-            onEdit={() => {
+            onEdit={ARCHIVED ? undefined : () => {
               setEditingMsgType(confirmVenue ? 'venue_confirmation' : 'confirmation');
               setTempMsgText(confirmationText || '');
             }}
@@ -914,7 +930,7 @@ export default function ArtistCurationTab({
                 : `No custom message for ${currentVenue?.name}. Click 'Edit' to enter your template.`
             }
             onCopy={() => handleCopyTemplate(currentVenue?.gig_confirmed_message, `${currentVenue?.name || 'Venue'} Confirmation Message`)}
-            onEdit={() => { setEditingMsgType('venue'); setTempMsgText(currentVenue?.gig_confirmed_message || ''); }}
+            onEdit={ARCHIVED ? undefined : () => { setEditingMsgType('venue'); setTempMsgText(currentVenue?.gig_confirmed_message || ''); }}
           />
         </div>
       </div>
@@ -937,9 +953,9 @@ export default function ArtistCurationTab({
               style={{ paddingLeft: '34px', paddingRight: '12px', height: '36px', fontSize: '0.85rem' }}
             />
           </div>
-          <button onClick={() => openArtistModal()} className="btn btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          {!ARCHIVED && <button onClick={() => openArtistModal()} className="btn btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <Plus size={16} /> Add Artist
-          </button>
+          </button>}
         </div>
       </div>
       <div className="table-container table-scrollable-y" style={{ marginBottom: '20px' }}>
@@ -1024,9 +1040,9 @@ export default function ArtistCurationTab({
                   <td>₹{art.total_amount_paid_inr ? art.total_amount_paid_inr.toLocaleString('en-IN') : '0'}</td>
                   <td>₹{art.total_amount_pending_inr ? art.total_amount_pending_inr.toLocaleString('en-IN') : '0'}</td>
                   <td>
-                    <button onClick={() => openArtistModal(art)} className="btn btn-secondary" style={{ padding: '6px 10px', fontSize: '0.8rem' }}>
+                    {ARCHIVED ? '-' : <button onClick={() => openArtistModal(art)} className="btn btn-secondary" style={{ padding: '6px 10px', fontSize: '0.8rem' }}>
                       Edit
-                    </button>
+                    </button>}
                   </td>
                 </tr>
               ))

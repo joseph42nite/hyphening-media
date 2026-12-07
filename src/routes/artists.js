@@ -14,6 +14,17 @@ const router = Router();
 
 router.use(authenticate);
 
+// Artist curation is run on Muse-ing now (admin.muse-ing.in). What's here is a read-only archive:
+// any change is refused so the two systems can't drift apart.
+export const CURATION_HOME = 'https://admin.muse-ing.in';
+router.use((req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD') return next();
+  res.status(410).json({
+    error: `Artist curation has moved to Muse-ing. Make this change at ${CURATION_HOME}`,
+    moved_to: CURATION_HOME,
+  });
+});
+
 /**
  * Generate artist_id from name and phone: UPPER(LEFT(name,3)) + RIGHT(phone,4)
  */
