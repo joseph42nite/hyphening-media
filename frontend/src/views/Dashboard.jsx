@@ -9,8 +9,6 @@ import {
 
 import LeadsTab from '../components/dashboard/LeadsTab.jsx';
 import TasksTab from '../components/dashboard/TasksTab.jsx';
-import FreelancersTab from '../components/dashboard/FreelancersTab.jsx';
-import ArtistCurationTab from '../components/dashboard/ArtistCurationTab.jsx';
 import ScriptTrackerTab from '../components/dashboard/ScriptTrackerTab.jsx';
 import MarketingDataTab from '../components/dashboard/MarketingDataTab.jsx';
 import AuditLogsTab from '../components/dashboard/AuditLogsTab.jsx';
@@ -99,14 +97,10 @@ export default function Dashboard({ auth, setAuth, showToast }) {
   // Data states
   const [tasks, setTasks] = useState([]);
   const [clients, setClients] = useState([]);
-  const [freelancers, setFreelancers] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [auditPage, setAuditPage] = useState(1);
   const [auditLimit, setAuditLimit] = useState(25);
   const [totalAuditLogs, setTotalAuditLogs] = useState(0);
-  const [artists, setArtists] = useState([]);
-  const [venues, setVenues] = useState([]);
-  const [gigs, setGigs] = useState([]);
 
   // Selected client for marketing reports
   const [selectedClientForReports, setSelectedClientForReports] = useState(null);
@@ -384,10 +378,6 @@ export default function Dashboard({ auth, setAuth, showToast }) {
     fetchTasks();
     fetchStaffUsers();
     fetchClients();
-    fetchFreelancers();
-    if (isAdmin || isSMM) {
-      fetchCurationData();
-    }
   }, [auth]);
 
   // 1b. Audit Logs Fetch Hook
@@ -576,16 +566,6 @@ export default function Dashboard({ auth, setAuth, showToast }) {
     }
   };
 
-  const fetchFreelancers = async () => {
-    try {
-      const res = await authFetch('/api/freelancers');
-      const data = await res.json();
-      if (res.ok) setFreelancers(data.freelancers || []);
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
   const fetchStaffUsers = async () => {
     try {
       const res = await authFetch('/api/auth/users');
@@ -604,31 +584,6 @@ export default function Dashboard({ auth, setAuth, showToast }) {
       if (res.ok) {
         setAuditLogs(data.logs || []);
         setTotalAuditLogs(data.total || 0);
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const fetchCurationData = async () => {
-    try {
-      
-      const artistRes = await authFetch('/api/artists');
-      if (artistRes.ok) {
-        const artistData = await artistRes.json();
-        setArtists(artistData.artists || []);
-      }
-
-      const venueRes = await authFetch('/api/artists/venues');
-      if (venueRes.ok) {
-        const venueData = await venueRes.json();
-        setVenues(venueData.venues || []);
-      }
-
-      const gigRes = await authFetch('/api/artists/gigs');
-      if (gigRes.ok) {
-        const gigData = await gigRes.json();
-        setGigs(gigData.gigs || []);
       }
     } catch (err) {
       console.error(err);
@@ -1038,13 +993,6 @@ export default function Dashboard({ auth, setAuth, showToast }) {
           </button>
         )}
 
-        {/* 5. Artist Curation */}
-        {(isAdmin || isSMM) && (
-          <button onClick={() => handleTabClick('curation')} className={`btn ${activeTab === 'curation' ? 'btn-primary' : 'btn-secondary'}`}>
-            <Calendar size={16} /> Artist Curation
-          </button>
-        )}
-
         {/* 6. Leads */}
         <button 
           onClick={() => {
@@ -1080,14 +1028,6 @@ export default function Dashboard({ auth, setAuth, showToast }) {
             <Folder size={16} /> Clients
           </button>
         )}
-
-        {/* 9. Freelancers */}
-        {isAdmin && (
-          <button onClick={() => handleTabClick('freelancers')} className={`btn ${activeTab === 'freelancers' ? 'btn-primary' : 'btn-secondary'}`}>
-            <Users size={16} /> Freelancers
-          </button>
-        )}
-
 
         {/* 10. Audit Log */}
         {isAdmin && (
@@ -1139,7 +1079,6 @@ export default function Dashboard({ auth, setAuth, showToast }) {
             showToast={showToast}
             openContentModal={openContentModal}
             calendarMarketingContent={calendarMarketingContent}
-            gigs={gigs}
             calendarClientFilter={calendarClientFilter}
             setCalendarClientFilter={setCalendarClientFilter}
             formatDateStr={formatDateStr}
@@ -1153,17 +1092,6 @@ export default function Dashboard({ auth, setAuth, showToast }) {
             auth={auth}
             clients={clients}
             fetchClients={fetchClients}
-            venues={venues}
-            fetchCurationData={fetchCurationData}
-            showToast={showToast}
-          />
-        )}
-
-        {activeTab === 'freelancers' && (
-          <FreelancersTab
-            auth={auth}
-            freelancers={freelancers}
-            fetchFreelancers={fetchFreelancers}
             showToast={showToast}
           />
         )}
@@ -1203,21 +1131,9 @@ export default function Dashboard({ auth, setAuth, showToast }) {
             formatDateStr={formatDateStr}
             marketingScripts={marketingScripts}
             staffUsers={staffUsers}
-            freelancers={freelancers}
           />
         )}
 
-        {activeTab === 'curation' && (
-          <ArtistCurationTab
-            auth={auth}
-            gigs={gigs}
-            artists={artists}
-            venues={venues}
-            fetchCurationData={fetchCurationData}
-            showToast={showToast}
-            formatDateStr={formatDateStr}
-          />
-        )}
 
         {/* AUDIT LOGS TAB */}
         {activeTab === 'audit' && (
@@ -1290,7 +1206,6 @@ export default function Dashboard({ auth, setAuth, showToast }) {
           clients={clients}
           staffUsers={staffUsers}
           marketingScripts={marketingScripts}
-          freelancers={freelancers}
         />
       )}
 

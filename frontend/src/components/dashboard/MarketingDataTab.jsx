@@ -66,7 +66,6 @@ export default function MarketingDataTab({
   formatDateStr,
   marketingScripts,
   staffUsers,
-  freelancers = []
 }) {
   const isAdmin = ['admin', 'super_admin'].includes(auth?.role);
   const isSMM = auth?.role === 'ops_social_media_manager';
@@ -664,11 +663,6 @@ export default function MarketingDataTab({
                       </td>
                       <td>
                         {item.assignee_name || '-'}
-                        {item.freelancer_name && (
-                          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: '500' }}>
-                            🎨 {item.freelancer_name}
-                          </div>
-                        )}
                       </td>
                       <td>
                         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -1340,7 +1334,6 @@ export default function MarketingDataTab({
         clients={clients}
         staffUsers={staffUsers}
         marketingScripts={marketingScripts}
-        freelancers={freelancers}
       />
 
       {/* Monthly Report Modal */}

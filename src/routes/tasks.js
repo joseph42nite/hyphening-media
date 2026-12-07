@@ -30,7 +30,7 @@ router.get('/', authorize('admin', 'ops_video_editor', 'ops_social_media_manager
     let query = `
       SELECT t.*, 
         COALESCE(p.name || ' - ', '') || c.name as client_name,
-        f.name as freelancer_name,
+        f.name as assignee_name,
         u.name as created_by_name,
         (SELECT id FROM marketing_content_tracker WHERE kanban_task_id = t.id) as content_id
       FROM kanban_tasks t
@@ -68,7 +68,7 @@ router.get('/:id', authorize('admin', 'ops_video_editor', 'ops_social_media_mana
     const task = db.prepare(`
       SELECT t.*, 
         COALESCE(p.name || ' - ', '') || c.name as client_name, 
-        f.name as freelancer_name,
+        f.name as assignee_name,
         (SELECT id FROM marketing_content_tracker WHERE kanban_task_id = t.id) as content_id
       FROM kanban_tasks t
       LEFT JOIN crm_clients c ON t.client_id = c.id
@@ -268,35 +268,5 @@ const statusHandler = (req, res) => {
 
 router.post('/:id/status', authorize('admin', 'ops_video_editor', 'ops_social_media_manager'), statusHandler);
 router.patch('/:id/status', authorize('admin', 'ops_video_editor', 'ops_social_media_manager'), statusHandler);
-
-/**
- * GET /api/tasks/attribution/report
- * Freelancer attribution report — tasks completed per freelancer.
- */
-router.get('/attribution/report', authorize('admin'), (req, res) => {
-  try {
-    const report = db.prepare(`
-      SELECT 
-        f.id as freelancer_id,
-        f.name as freelancer_name,
-        f.role as specialization,
-        COUNT(t.id) as total_tasks,
-        SUM(CASE WHEN t.status = 'delivered' THEN 1 ELSE 0 END) as delivered,
-        SUM(CASE WHEN t.status = 'in_progress' THEN 1 ELSE 0 END) as in_progress,
-        SUM(t.revision_count) as total_revisions,
-        ROUND(AVG(t.revision_count), 1) as avg_revisions
-      FROM users f
-      LEFT JOIN kanban_tasks t ON f.id = t.assigned_to
-      WHERE f.is_active = 1
-      GROUP BY f.id
-      ORDER BY delivered DESC
-    `).all();
-
-    res.json({ attribution: report });
-  } catch (err) {
-    console.error('[TASKS] Attribution error:', err);
-    res.status(500).json({ error: 'Internal server error' });
-  }
-});
 
 export default router;

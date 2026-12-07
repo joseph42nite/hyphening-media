@@ -1261,7 +1261,6 @@ export default function ClientPortal({ showToast }) {
   const [contactHistoryModal, setContactHistoryModal] = useState(null);
   const [seoReports, setSeoReports] = useState([]);
   const [pendingPlan, setPendingPlan] = useState([]);
-  const [bookings, setBookings] = useState([]);
   const [scripts, setScripts] = useState([]);
   const [selectedMonth, setSelectedMonth] = useState('');
 
@@ -1326,7 +1325,6 @@ export default function ClientPortal({ showToast }) {
   const [contentPage, setContentPage] = useState(1);
   const [seoPage, setSeoPage] = useState(1);
   const [leadsPage, setLeadsPage] = useState(1);
-  const [bookingsPage, setBookingsPage] = useState(1);
 
   // Content pagination inside Content option
   const [currentContentIndex, setCurrentContentIndex] = useState(0);
@@ -1335,12 +1333,10 @@ export default function ClientPortal({ showToast }) {
   const ITEMS_PER_PAGE_CONTENT = 10;
   const ITEMS_PER_PAGE_SEO = 5;
   const ITEMS_PER_PAGE_LEADS = 10;
-  const ITEMS_PER_PAGE_BOOKINGS = 10;
 
   useEffect(() => { setContentPage(1); }, [contentList]);
   useEffect(() => { setSeoPage(1); }, [seoReports]);
   useEffect(() => { setLeadsPage(1); }, [leads]);
-  useEffect(() => { setBookingsPage(1); }, [bookings]);
 
   // Adjust index when plan length changes
   useEffect(() => {
@@ -1539,11 +1535,6 @@ export default function ClientPortal({ showToast }) {
 
   const fetchData = async (type = clientType) => {
     try {
-      if (type === 'artist_curation' || type === 'both') {
-        const resBookings = await fetch(`${API_BASE}/api/portal/${token}/bookings`, { credentials: 'include', cache: 'no-store' });
-        const dataBookings = await resBookings.json();
-        if (resBookings.ok) setBookings(dataBookings.bookings || []);
-      }
       if (type === 'marketing' || type === 'both') {
         // Content list
         const resContent = await fetch(`${API_BASE}/api/portal/${token}/content`, { credentials: 'include', cache: 'no-store' });
@@ -3067,107 +3058,16 @@ export default function ClientPortal({ showToast }) {
         {/* Bookings Tab */}
         {activeTab === 'bookings' && (clientType === 'artist_curation' || clientType === 'both') && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <h2 style={{ fontSize: '1.05rem', margin: '4px 0', textTransform: 'uppercase', fontWeight: 600, letterSpacing: '0.08em', color: '#dfe7e0' }}>Booked Artists & Performances</h2>
-            <p style={{ color: '#8b9b90', fontSize: '0.85rem', marginBottom: '8px', fontWeight: 400 }}>
-              List of artists scheduled for your venues and their payment status.
-            </p>
-
-            {bookings.length === 0 ? (
-              <div className="portal-bento-card" style={{ padding: '40px', textAlign: 'center', color: '#8b9b90', fontWeight: 500 }}>
-                No bookings scheduled yet.
-              </div>
-            ) : (
-              <>
-                <div className="portal-table-container">
-                  <table className="portal-table">
-                    <thead>
-                      <tr>
-                        <th>Artist</th>
-                        <th>Date</th>
-                        <th>Company & Venue</th>
-                        <th>Status</th>
-                        <th>Links</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {bookings.slice((bookingsPage - 1) * ITEMS_PER_PAGE_BOOKINGS, bookingsPage * ITEMS_PER_PAGE_BOOKINGS).map(b => (
-                        <tr key={b.id}>
-                          <td style={{ fontWeight: 600, color: '#dfe7e0' }}>
-                            {b.artist_name} <span style={{ fontSize: '0.75rem', color: '#8b9b90', fontFamily: 'monospace' }}>({b.artist_code})</span>
-                          </td>
-                          <td style={{ color: '#dfe7e0' }}>{formatDateStr(b.gig_date)}</td>
-                          <td>
-                            <div style={{ fontWeight: 600, color: '#dfe7e0' }}>{b.client_name}</div>
-                            <div style={{ fontSize: '0.8rem', color: '#8b9b90' }}>{b.venue_name || '-'}</div>
-                          </td>
-                          <td>
-                            <span className={`portal-badge ${
-                              b.status === 'Paid' || b.status === 'Confirmed' ? 'portal-badge-success' :
-                              b.status === 'Pending' ? 'portal-badge-warning' :
-                              b.status === 'Cancelled' ? 'portal-badge-danger' : 'portal-badge-info'
-                            }`}>
-                              {b.status}
-                            </span>
-                          </td>
-                          <td>
-                            <div style={{ display: 'flex', gap: '8px' }}>
-                              {b.swiggy_link && (
-                                <a 
-                                  href={b.swiggy_link} 
-                                  target="_blank" 
-                                  rel="noopener noreferrer" 
-                                  className="portal-badge"
-                                  style={{ 
-                                    background: 'rgba(252, 128, 25, 0.15)', 
-                                    color: '#ff9d42', 
-                                    border: '1px solid rgba(252, 128, 25, 0.35)', 
-                                    display: 'inline-flex', 
-                                    alignItems: 'center', 
-                                    gap: '4px', 
-                                    textDecoration: 'none',
-                                    fontSize: '0.72rem',
-                                    fontWeight: 600,
-                                    borderRadius: '9999px',
-                                    padding: '3px 9px'
-                                  }}
-                                >
-                                  Swiggy <ExternalLink size={10} />
-                                </a>
-                              )}
-                              {b.zomato_link && (
-                                <a 
-                                  href={b.zomato_link} 
-                                  target="_blank" 
-                                  rel="noopener noreferrer" 
-                                  className="portal-badge"
-                                  style={{ 
-                                    background: 'rgba(224, 35, 28, 0.15)', 
-                                    color: '#ff6259', 
-                                    border: '1px solid rgba(224, 35, 28, 0.35)', 
-                                    display: 'inline-flex', 
-                                    alignItems: 'center', 
-                                    gap: '4px', 
-                                    textDecoration: 'none',
-                                    fontSize: '0.72rem',
-                                    fontWeight: 600,
-                                    borderRadius: '9999px',
-                                    padding: '3px 9px'
-                                  }}
-                                >
-                                  Zomato <ExternalLink size={10} />
-                                </a>
-                              )}
-                              {!b.swiggy_link && !b.zomato_link && <span style={{ color: '#8b9b90' }}>-</span>}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                {renderPagination(bookingsPage, bookings.length, ITEMS_PER_PAGE_BOOKINGS, setBookingsPage)}
-              </>
-            )}
+            <h2 style={{ fontSize: '1.05rem', margin: '4px 0', textTransform: 'uppercase', fontWeight: 600, letterSpacing: '0.08em', color: '#dfe7e0' }}>Artist Bookings</h2>
+            {/* Artist curation moved to Muse-ing; Hyphening no longer keeps booking records. */}
+            <div className="portal-bento-card" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
+              <span style={{ color: '#dfe7e0', fontSize: '0.9rem' }}>
+                Your artist bookings, invoices and payments are now on the Muse-ing venue portal.
+              </span>
+              <a href="https://venue.muse-ing.in" target="_blank" rel="noopener noreferrer" style={{ color: '#dfe7e0', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                Open venue.muse-ing.in →
+              </a>
+            </div>
           </div>
         )}
 
