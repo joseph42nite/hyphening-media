@@ -61,16 +61,44 @@ export default function SeoNightPanel({ showToast, clientId, clientName, onSelec
         />
       </div>
 
-      {report.last_night?.tracked && !report.last_night.connected && (
-        <div style={{ ...card, borderColor: '#ef4444', color: '#fca5a5', fontSize: '0.85rem', marginBottom: '10px' }}>
-          <strong>Nothing ran last night.</strong> The Mac never connected between{' '}
-          {new Date(report.last_night.window_start).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })} and{' '}
-          {new Date(report.last_night.window_end).toLocaleTimeString('en-IN', { timeStyle: 'short' })}, so queued deploys,
-          night SEO audits, fixes and blog drafts all waited. Usually OpenMausBot wasn't open (the Mac&apos;s night job opens it
-          at 00:35 and Q starts the connector at 00:55): check the Mac was awake and ~/Library/Logs/openmausbot-night.log.
-          Everything waiting runs tonight; to run audits, fixes and drafts today, open OpenMausBot before 11:00.
-        </div>
-      )}
+      {report.last_night?.tracked && !report.last_night.connected && (() => {
+        // The cause comes from the Mac's night job (scripts/launchd/openmausbot-night.sh,
+        // from 01:15 IST). None means it never checked: usually the Mac was asleep.
+        const n = report.last_night;
+        const why = {
+          claude_signin: <>OpenMausBot&apos;s Claude sign-in expired, so every bot failed and Q couldn&apos;t start the connector at 00:55.
+            In Terminal run <code>~/.openmausbot/tools/npm/bin/claude /login</code> and sign in with your Claude account.</>,
+          app_closed: <>OpenMausBot wasn&apos;t open, so Q couldn&apos;t start the connector at 00:55. Check
+            ~/Library/Logs/openmausbot-night.log (the night job opens it at 00:35).</>,
+          bot_failed: <>OpenMausBot was open but Q didn&apos;t start the connector at 00:55{n.detail ? <>: {n.detail}</> : null}.
+            Check ~/Library/Logs/openmausbot/server.log for &quot;failed:&quot; lines.</>,
+        }[n.cause] || <>Usually OpenMausBot wasn&apos;t open or the Mac was asleep (the Mac&apos;s night job opens it
+          at 00:35 and Q starts the connector at 00:55): check the Mac was awake and ~/Library/Logs/openmausbot-night.log.</>;
+        return (
+          <div style={{ ...card, borderColor: '#ef4444', color: '#fca5a5', fontSize: '0.85rem', marginBottom: '10px' }}>
+            <strong>Nothing ran last night.</strong> The Mac never connected between{' '}
+            {new Date(n.window_start).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })} and{' '}
+            {new Date(n.window_end).toLocaleTimeString('en-IN', { timeStyle: 'short' })}, so queued deploys,
+            night SEO audits, fixes and blog drafts all waited. {why}{' '}
+            Everything waiting runs tonight; to run audits, fixes and drafts today, open OpenMausBot before 11:00.
+          </div>
+        );
+      })()}
+
+      {(() => {
+        // A warning before the sign-in lapses, so no night is lost to it.
+        const exp = report.last_night?.login_expires_at;
+        if (!exp) return null;
+        const days = (new Date(exp).getTime() - Date.now()) / 86400000;
+        if (days > 3 || (report.last_night.cause === 'claude_signin' && !report.last_night.connected)) return null;
+        return (
+          <div style={{ ...card, borderColor: '#facc15', color: '#fde68a', fontSize: '0.85rem', marginBottom: '10px' }}>
+            <strong>OpenMausBot&apos;s Claude sign-in {days > 0 ? 'expires' : 'expired'}</strong>{' '}
+            {new Date(exp).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}. When it lapses the bots stop and
+            nothing runs at night. Sign in again before then: in Terminal run <code>~/.openmausbot/tools/npm/bin/claude /login</code>.
+          </div>
+        );
+      })()}
 
       {report.connector && !report.connector.online && (() => {
         // Two connectors: at night launchd opens OpenMausBot at 00:35 and Q runs
@@ -95,7 +123,9 @@ export default function SeoNightPanel({ showToast, clientId, clientName, onSelec
               : day
                 ? 'The day connector should be running now (11:00–18:00 IST, for SEO and ads cards, Reel Lab, growth and plugin updates). Check the Mac is on and awake and ~/Library/Logs/mac-connector-day.log.'
                 : missed
-                  ? 'It missed last night (00:55–05:30 IST), so nothing has run since. Check the Mac was awake and ~/Library/Logs/openmausbot-night.log.'
+                  ? (report.last_night?.cause === 'claude_signin'
+                    ? "It missed last night (00:55–05:30 IST) because OpenMausBot's Claude sign-in expired, so nothing has run since. Sign in again: ~/.openmausbot/tools/npm/bin/claude /login."
+                    : 'It missed last night (00:55–05:30 IST), so nothing has run since. Check the Mac was awake and ~/Library/Logs/openmausbot-night.log.')
                   : 'That is normal now: it runs 00:55–05:30 and 11:00–18:00 IST. Anything pressed now runs when it next connects.'}
           </div>
         );

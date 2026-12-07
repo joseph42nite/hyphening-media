@@ -18,6 +18,12 @@
 #                (00:35 is before Q's 00:45 health check; later ticks reopen
 #                one that quit during the night, so Antigravity is open for
 #                the 03:00 covers run).
+#   01:15-05:30  also, if no Mac connector is running, works out why and posts
+#                it to /api/mac-connector/night-check, so the SEO Monitor's
+#                "Nothing ran last night" names the cause: OpenMausBot closed,
+#                its Claude sign-in expired (a tiny test prompt through its
+#                engine), or bots failing for another reason. With the connector
+#                up it posts "ok" with the sign-in expiry date, once a night.
 #   07:45-10:30  quits them, after Vesper's 06:30 review and Moneypenny's 07:30
 #                brief; on Mondays from 09:15, after Q's 09:00 plugin check.
 #                Only an app this job opened or found running at night, and
@@ -34,6 +40,9 @@ MARKS="$HOME/Library/Application Support/hyphening"
 # Process names; each lives at /Applications/<name>.app.
 APPS=(OpenMausBot Antigravity)
 SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+# The Claude engine OpenMausBot's bots run on.
+ENGINE="$HOME/.openmausbot/tools/npm/bin/claude"
 
 log() { echo "[$(TZ=Asia/Kolkata date '+%Y-%m-%d %H:%M IST')] $*"; }
 running() { pgrep -x "$1" >/dev/null; }
@@ -88,6 +97,8 @@ open_for_night() {
     log "night: $app already running."
   else
     open -g -a "/Applications/$app.app" && touch "$mk" && log "night: opened $app." || log "night: could not open $app."
+    # Q needs a while to start the connector after the app opens.
+    [ "$app" = OpenMausBot ] && JUST_OPENED=1
   fi
 }
 
@@ -113,6 +124,56 @@ quit_for_day() {
   else rm -f "$mk"; log "morning: quit $app."; fi
 }
 
+env_value() {
+  # A value from the repo's .env (same file the connector reads), unquoted.
+  grep -E "^$1=" "$REPO/.env" 2>/dev/null | tail -1 | cut -d= -f2- | sed -E 's/^["'\'']//; s/["'\'']$//'
+}
+
+# One line, safe inside a JSON string.
+json_text() { tr '\n\r\t' '   ' | tr -cd '[:print:]' | sed 's/\\/\\\\/g; s/"/\\"/g' | cut -c1-300; }
+
+# Runs a command, killing it after $1 seconds (macOS has no timeout(1)).
+with_limit() { local s=$1; shift; perl -e 'alarm shift; exec @ARGV' "$s" "$@"; }
+
+night_check() {
+  local cause detail="" out expires="" url secret today mk
+  today=$(TZ=Asia/Kolkata date '+%Y-%m-%d')
+  mk="$MARKS/night-check.sent"
+  if pgrep -f 'scripts/mac_connector\.mjs' >/dev/null; then
+    cause=ok
+    # Once a night is enough when all is well.
+    [ "$(cat "$mk" 2>/dev/null)" = "$today ok" ] && return
+  elif ! running OpenMausBot; then
+    cause=app_closed
+  elif [ ! -x "$ENGINE" ]; then
+    cause=bot_failed; detail="OpenMausBot's Claude engine is missing ($ENGINE)"
+  else
+    # The bots' own engine, from a neutral folder. Exit 0 means it answered.
+    out=$(cd "${TMPDIR:-/tmp}" && with_limit 90 "$ENGINE" -p "reply ok" 2>&1)
+    if [ $? -eq 0 ]; then
+      cause=bot_failed; detail="Claude answers, but Q didn't start the connector; check Q's routine in OpenMausBot"
+    elif echo "$out" | grep -qiE 'authenticat|oauth|log ?in|expired|403'; then
+      cause=claude_signin; detail=$(echo "$out" | head -1)
+    else
+      cause=bot_failed; detail=$(echo "$out" | head -1)
+    fi
+  fi
+  [ -x "$ENGINE" ] && expires=$(with_limit 30 "$ENGINE" auth status 2>/dev/null | sed -nE 's/.*"loginExpiresAt": *"([^"]+)".*/\1/p' | head -1)
+
+  url=$(env_value HYPHENING_API_URL); url=${url%/}; url=${url:-http://localhost:3000}
+  secret=$(env_value MAC_CONNECTOR_SECRET)
+  if [ -z "$secret" ]; then log "night check: $cause ($detail); MAC_CONNECTOR_SECRET not in $REPO/.env, not reported."; return; fi
+  local body
+  body="{\"cause\":\"$cause\",\"detail\":\"$(printf '%s' "$detail" | json_text)\",\"login_expires_at\":\"$expires\"}"
+  if curl -fsS -m 20 -X POST "$url/api/mac-connector/night-check" \
+      -H 'Content-Type: application/json' -H @<(printf 'x-connector-secret: %s\n' "$secret") -d "$body" >/dev/null 2>&1; then
+    echo "$today $cause" > "$mk"
+    log "night check: $cause${detail:+ ($detail)}; reported."
+  else
+    log "night check: $cause${detail:+ ($detail)}; could not reach $url."
+  fi
+}
+
 tick() {
   local now dow m a
   now=$(TZ=Asia/Kolkata date '+%H %M %u')
@@ -122,6 +183,9 @@ tick() {
   if [ "$m" -ge 35 ] && [ "$m" -lt 330 ]; then
     mkdir -p "$MARKS"
     for a in "${APPS[@]}"; do open_for_night "$a"; done
+    # From 01:15: Q starts the connector at 00:55, so by now it should be up.
+    # Not on the tick that just opened OpenMausBot (the Mac woke late): the next tick checks.
+    [ "$m" -ge 75 ] && [ -z "${JUST_OPENED:-}" ] && night_check
     return
   fi
 
