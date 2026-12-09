@@ -156,6 +156,38 @@ describe('improve hooks', () => {
   });
 });
 
+describe('improve these hooks again', () => {
+  it('starts from an earlier run and hands the worker its hooks and scores', () => {
+    const scriptId = db.prepare(`
+      INSERT INTO marketing_scripts (client_id, month, title, script_text, format, status, has_unseen_changes)
+      VALUES (?, '2026-11', 'Smog', 'Smog and your skin...', 'reel', 'Draft', 0)
+    `).run(clinicId).lastInsertRowid;
+    const first = rl.queueReelLabRun({ clientId: clinicId, mode: 'improve', scriptId, notes: 'Delhi AQI 400' });
+    rl.claimReelLabRuns('test-mac', 3);
+    const weak = goodResult();
+    weak.hooks[0] = { ...weak.hooks[0], verdict: 'WEAK', score: 26.2, weakest: 'FRONTLOAD',
+      checks: { FRONTLOAD: { score: 0, detail: 'no payload word anywhere in the line' }, LENGTH: { score: 88, detail: '11 words' } } };
+    rl.submitReelLabResult({ run_id: first.run.id, result: weak });
+    expect(rl.serializeReelLabRun(rl.getReelLabRow(first.run.id)).result.hooks[0].checks.FRONTLOAD.score).toBe(0);
+
+    const again = rl.queueReelLabRun({ clientId: clinicId, previousRunId: first.run.id });
+    expect(again.run).toMatchObject({ mode: 'improve', script_id: scriptId, month: '2026-11', notes: 'Delhi AQI 400', previous_run_id: first.run.id });
+    const job = rl.claimReelLabRuns('test-mac', 3).find((j) => j.run_id === again.run.id);
+    expect(job.previous.run_id).toBe(first.run.id);
+    expect(job.previous.hooks[0]).toMatchObject({ spoken: weak.hooks[0].spoken, verdict: 'WEAK', weakest: 'FRONTLOAD' });
+    expect(job.previous.hooks[0].checks.FRONTLOAD.detail).toMatch(/payload/);
+    expect(job.previous.body).toEqual(weak.body);
+    rl.failReelLabRun({ run_id: again.run.id, error: 'test' });
+  });
+
+  it('refuses a run of another client or one without hooks', () => {
+    const other = rl.queueReelLabRun({ clientId, topic: 'x' });
+    expect(rl.queueReelLabRun({ clientId: clinicId, previousRunId: other.run.id }).status).toBe(404);
+    expect(rl.queueReelLabRun({ clientId, previousRunId: other.run.id }).status).toBe(400);
+    rl.failReelLabRun({ run_id: other.run.id, error: 'test' });
+  });
+});
+
 describe('failures', () => {
   it('a failed run frees the client for the next one', () => {
     const id = newClient('Fail client');

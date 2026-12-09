@@ -43,7 +43,7 @@ export function serializeReelLabRun(row) {
     status: row.status, requested_by: row.requested_by, worker: row.worker, model: row.model,
     result: parse(row.result_json, null), error: row.error,
     log: row.log ? row.log.split('\n').filter(Boolean) : [],
-    saved_script_id: row.saved_script_id,
+    saved_script_id: row.saved_script_id, previous_run_id: row.previous_run_id ?? null,
     created_at: row.created_at, started_at: row.started_at, finished_at: row.finished_at, updated_at: row.updated_at,
   };
 }
@@ -61,8 +61,24 @@ export function failStaleReelLabRuns() {
  * Validate and queue one run. Returns { run } or { status, error }.
  * One run in flight per client: a second click while one is queued or
  * running would only spend twice.
+ *
+ * previousRunId ("Improve these hooks again"): start from an earlier run of
+ * the same client that has a result. Its mode, script, month, topic,
+ * references and notes carry over; the worker gets its hooks and scores.
  */
-export function queueReelLabRun({ clientId, mode = 'new', scriptId = null, month = null, topic = null, references = [], notes = null, requestedBy = null }) {
+export function queueReelLabRun({ clientId, mode = 'new', scriptId = null, month = null, topic = null, references = [], notes = null, requestedBy = null, previousRunId = null }) {
+  if (previousRunId != null) {
+    const prev = getReelLabRow(previousRunId);
+    if (!prev || prev.client_id !== clientId) return { status: 404, error: 'The run to improve was not found for this client' };
+    if (!['ready', 'saved'].includes(prev.status) || !prev.result_json) return { status: 400, error: `Run #${prev.id} has no hooks to improve yet` };
+    mode = prev.mode;
+    scriptId = prev.script_id;
+    month = month || prev.month;
+    topic = prev.topic;
+    references = parse(prev.references_json, []);
+    notes = notes || prev.notes;
+    if (mode === 'improve' && !scriptId) return { status: 404, error: 'The script that run improved no longer exists' };
+  }
   const client = db.prepare('SELECT id, is_active FROM crm_clients WHERE id = ?').get(clientId);
   if (!client) return { status: 404, error: 'Client not found' };
   if (!['new', 'improve'].includes(mode)) return { status: 400, error: "mode must be 'new' or 'improve'" };
@@ -79,7 +95,7 @@ export function queueReelLabRun({ clientId, mode = 'new', scriptId = null, month
   if (mode === 'improve') {
     script = db.prepare('SELECT id, month FROM marketing_scripts WHERE id = ? AND client_id = ?').get(scriptId, clientId);
     if (!script) return { status: 404, error: 'Script not found for this client' };
-  } else {
+  } else if (previousRunId == null) {
     // The bot cannot watch a video, so a bare link gives it nothing to work from.
     if (!refs.some((r) => r.notes) && !clean(topic, 500)) {
       return { status: 400, error: 'Say what happens in at least one reel (hook line, transcript or caption), or give a topic' };
@@ -94,9 +110,9 @@ export function queueReelLabRun({ clientId, mode = 'new', scriptId = null, month
   if (inFlight) return { status: 409, error: `Reel Lab run #${inFlight.id} is already in progress for this client` };
 
   const res = db.prepare(`
-    INSERT INTO reel_lab_runs (client_id, mode, script_id, month, topic, references_json, notes, requested_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(clientId, mode, script?.id ?? null, m, clean(topic, 500), JSON.stringify(refs), clean(notes, 4000), clean(requestedBy, 200));
+    INSERT INTO reel_lab_runs (client_id, mode, script_id, month, topic, references_json, notes, requested_by, previous_run_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(clientId, mode, script?.id ?? null, m, clean(topic, 500), JSON.stringify(refs), clean(notes, 4000), clean(requestedBy, 200), previousRunId ?? null);
   return { run: serializeReelLabRun(getReelLabRow(res.lastInsertRowid)) };
 }
 
@@ -157,6 +173,22 @@ export function clientReelPerformance(clientId) {
   };
 }
 
+/** The earlier run's hooks and body with their scores, for "Improve these hooks again". */
+function previousAttempt(run) {
+  if (!run.previous_run_id) return null;
+  const prev = getReelLabRow(run.previous_run_id);
+  const result = parse(prev?.result_json, null);
+  if (!result?.hooks?.length) return null;
+  return {
+    run_id: prev.id,
+    hooks: result.hooks.map((h) => ({
+      formula_id: h.formula_id, formula_name: h.formula_name, spoken: h.spoken,
+      score: h.score, verdict: h.verdict, weakest: h.weakest, checks: h.checks || null, flags: h.flags || [],
+    })),
+    body: result.body || [],
+  };
+}
+
 /** What the worker needs for one run: the request, the client's voice and rules, their numbers. */
 function buildJob(run) {
   const config = buildBlogConfig(run.client_id);
@@ -175,6 +207,7 @@ function buildJob(run) {
     references: parse(run.references_json, []),
     notes: run.notes,
     script,
+    previous: previousAttempt(run),
     client: {
       id: config?.client.id ?? run.client_id,
       name: config?.client.name ?? null,
@@ -218,6 +251,9 @@ export function normalizeResult(r) {
     score: Number.isFinite(h?.score) ? Math.round(h.score * 10) / 10 : null,
     verdict: str(h?.verdict, 20),
     weakest: str(h?.weakest, 40),
+    checks: h?.checks && typeof h.checks === 'object' ? Object.fromEntries(Object.entries(h.checks).slice(0, 8).map(([k, v]) => [
+      str(k, 20), { score: Number.isFinite(v?.score) ? v.score : null, detail: str(v?.detail, 200) },
+    ])) : null,
     flags: (Array.isArray(h?.flags) ? h.flags : []).slice(0, 6).map((f) => str(f, 300)),
     beats: (Array.isArray(h?.beats) ? h.beats : []).slice(0, 40).map((b) => ({
       start: Number(b?.start) || 0, dur: Number(b?.dur) || 0, label: str(b?.label, 12), text: str(b?.text, 400),

@@ -111,7 +111,9 @@ async function checkDraft(draft, job) {
   keep(caption.report);
   draft.caption.text = caption.text;
 
-  const scores = await py('ig-reel/hookscore.py', ['-'], `${draft.hooks.map((h) => h.spoken).join('\n')}\n`);
+  // hookscore.py prints one object, not a list, when it scores a single hook.
+  const scored = await py('ig-reel/hookscore.py', ['-'], `${draft.hooks.map((h) => h.spoken).join('\n')}\n`);
+  const scores = Array.isArray(scored) ? scored : [scored];
   const target = Number.isFinite(draft.target_seconds) ? Math.min(Math.max(draft.target_seconds, 10), 90) : 30;
   const beats = [];
   for (const h of draft.hooks) beats.push(await py('ig-reel/beats.py', ['-', '--target', String(target)], `${[h.spoken, ...draft.body].join('\n')}\n`));
@@ -135,7 +137,7 @@ async function runJob(job, healthcare) {
   try {
     await stageSkills(dir, job.compliance_profile, healthcare);
     const model = modelFor(job);
-    await log(job.run_id, `Writing ${job.mode === 'improve' ? 'new hooks' : 'a reel'} for ${name} with ${model}${job.compliance_profile === 'healthcare' ? ' (healthcare rules)' : ''}.`);
+    await log(job.run_id, `Writing ${job.previous ? `better hooks than run #${job.previous.run_id}` : job.mode === 'improve' ? 'new hooks' : 'a reel'} for ${name} with ${model}${job.compliance_profile === 'healthcare' ? ' (healthcare rules)' : ''}.`);
 
     const res = await run(CLAUDE_BIN, ['-p', '--output-format', 'text', '--model', model, '--allowedTools', ALLOWED_TOOLS],
       { input: buildPrompt(job, { healthcare }), timeoutMs: CLAUDE_TIMEOUT_MS, cwd: dir, killTree: true });

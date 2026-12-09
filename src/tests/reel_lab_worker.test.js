@@ -66,6 +66,23 @@ describe('the prompt', () => {
   });
 });
 
+describe('the prompt for improving hooks again', () => {
+  it('carries the last hooks and what scored weak, only when there is a last attempt', () => {
+    const previous = {
+      run_id: 15,
+      hooks: [{ formula_id: 23, formula_name: 'The Statistic', spoken: '{{source + number}} of Delhi skin damage starts with smog.', score: 26.2, verdict: 'WEAK',
+        weakest: 'FRONTLOAD', checks: { FRONTLOAD: { score: 0, detail: 'no payload word anywhere in the line' } }, flags: [] }],
+      body: ['Smog sits on your skin all day.'],
+    };
+    const p = buildPrompt(job({ mode: 'improve', script: { title: 'Smog', script_text: 'Smog and skin' }, previous }), { healthcare });
+    expect(p).toContain('The last attempt (run #15)');
+    expect(p).toContain('of Delhi skin damage starts with smog');
+    expect(p).toContain('no payload word anywhere in the line');
+    expect(p).toContain('Do not reuse any of these');
+    expect(buildPrompt(job(), { healthcare })).not.toContain('The last attempt');
+  });
+});
+
 describe('parsing the draft', () => {
   it('refuses broken or empty drafts', () => {
     expect(parseDraft('{').error).toBeTruthy();
@@ -94,6 +111,11 @@ describe('putting the checks together (with the real Python tools)', () => {
   const caption = py('ig-caption/caption.py', ['-', '--keywords', 'ivf clinic'], draft.caption.text);
   const human = py('ig-human/detect.py', ['-'], draft.body.join('\n'));
   const result = assembleResult(draft, { scores, beats, caption, human, cleaned: [], dropped: [] });
+
+  it('keeps each hook\'s per-check scores for the next attempt', () => {
+    expect(result.hooks[1].checks.FRONTLOAD.score).toBeLessThan(100);
+    expect(Object.keys(result.hooks[0].checks)).toEqual(['LENGTH', 'SPECIFICITY', 'STAKES', 'FRONTLOAD', 'ADDRESS']);
+  });
 
   it('sorts hooks by their measured score, best first', () => {
     expect(result.hooks[0].spoken).toMatch(/^Nobody tells you/);
