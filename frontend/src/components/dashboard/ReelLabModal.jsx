@@ -129,17 +129,13 @@ export default function ReelLabModal({ client, month, script = null, onClose, on
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client.id, script?.id]);
 
-  const start = async (e) => {
-    e.preventDefault();
+  const queue = async (body) => {
     setSubmitting(true);
     try {
       const res = await authFetch('/api/reel-lab', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          client_id: client.id, mode, script_id: script?.id || null, month,
-          topic, notes, references: refs.filter((r) => r.url.trim() || r.notes.trim()),
-        }),
+        body: JSON.stringify(body),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Could not start Reel Lab');
@@ -153,6 +149,17 @@ export default function ReelLabModal({ client, month, script = null, onClose, on
       setSubmitting(false);
     }
   };
+
+  const start = (e) => {
+    e.preventDefault();
+    queue({
+      client_id: client.id, mode, script_id: script?.id || null, month,
+      topic, notes, references: refs.filter((r) => r.url.trim() || r.notes.trim()),
+    });
+  };
+
+  // Same script, same idea: the worker gets this run's hooks and why they scored low.
+  const improveAgain = () => queue({ client_id: client.id, previous_run_id: run.id });
 
   const save = async () => {
     setSaving(true);
@@ -188,6 +195,7 @@ export default function ReelLabModal({ client, month, script = null, onClose, on
 
   const heading = mode === 'improve' ? `Improve hooks: ${script.title}` : `Reel Lab: ${client.name}`;
   const result = run?.result;
+  const noneStrong = !!result?.hooks?.length && !result.hooks.some((h) => h.verdict === 'STRONG');
   const hook = result?.hooks?.[hookIndex];
   const writer = mode === 'improve' ? 'AI hook writer' : 'AI reel writer';
 
@@ -307,7 +315,12 @@ export default function ReelLabModal({ client, month, script = null, onClose, on
           {view === 'run' && run?.status === 'saved' && (
             <div className="rl-stack" style={{ gap: '12px' }}>
               <p style={{ margin: 0 }}>Run #{run.id} was already saved {mode === 'improve' ? 'into this script' : `as script #${run.saved_script_id}`}.</p>
-              <div><button type="button" className="rl-cta" onClick={retry}><Spark />Write another</button></div>
+              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                {mode === 'improve' && (
+                  <button type="button" className="rl-cta" disabled={submitting} onClick={improveAgain}><Spark />{submitting ? 'Sending to the AI...' : 'Improve these hooks again'}</button>
+                )}
+                <button type="button" className={mode === 'improve' ? 'rl-ghost' : 'rl-cta'} onClick={retry}>{mode === 'improve' ? 'Write another' : <><Spark />Write another</>}</button>
+              </div>
             </div>
           )}
 
@@ -331,12 +344,15 @@ export default function ReelLabModal({ client, month, script = null, onClose, on
                         <div className="rl-hook-meta">
                           <span className={`rl-pill ${tone(h.verdict)}`}>{h.verdict}</span>
                           <span>{h.formula_id ? `#${h.formula_id} ` : ''}{h.formula_name}</span>
-                          {h.weakest && <span>· weakest: {h.weakest}</span>}
+                          {h.weakest && <span title={h.checks?.[h.weakest]?.detail || undefined}>· weakest: {h.weakest}{h.checks?.[h.weakest]?.score != null ? ` (${Math.round(h.checks[h.weakest].score)})` : ''}</span>}
                           {h.total_seconds != null && <span>· {Math.round(h.total_seconds)} s</span>}
                         </div>
                         <div className="rl-hook-line">"{h.spoken}"</div>
                         {h.on_screen && <div className="rl-muted" style={{ marginTop: '4px' }}>On screen: {h.on_screen}</div>}
                         {h.why && <div className="rl-muted" style={{ marginTop: '4px' }}>{h.why}</div>}
+                        {h.weakest && h.checks?.[h.weakest]?.detail && h.verdict !== 'STRONG' && (
+                          <div className="rl-muted" style={{ marginTop: '4px' }}>Weakest: {h.checks[h.weakest].detail}</div>
+                        )}
                         {h.flags?.map((f, j) => <div key={j} className="rl-flag">⚠ {f}</div>)}
                       </div>
                     </label>
@@ -414,6 +430,13 @@ export default function ReelLabModal({ client, month, script = null, onClose, on
               )}
               {result.notes?.map((n, i) => <div key={i} className="rl-muted">• {n}</div>)}
 
+              {!noneStrong ? null : (
+                <div className="rl-notice" style={{ margin: 0, display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between' }}>
+                  <span>No hook here is STRONG yet (70+). Run it again and the AI rewrites them, fixing what each one scored weakest on.</span>
+                  <button type="button" className="rl-cta" disabled={submitting} onClick={improveAgain}><Spark />{submitting ? 'Sending to the AI...' : 'Improve these hooks again'}</button>
+                </div>
+              )}
+
               <div className="rl-savebar">
                 {mode === 'new' && (
                   <div className="form-group">
@@ -423,12 +446,15 @@ export default function ReelLabModal({ client, month, script = null, onClose, on
                 )}
                 <div className="rl-savebar-buttons">
                   <button type="button" className="rl-ghost" onClick={retry}>New run</button>
+                  {!noneStrong && (
+                    <button type="button" className="rl-ghost" disabled={submitting} onClick={improveAgain}>Improve these hooks again</button>
+                  )}
                   <button type="button" className="rl-cta" disabled={saving} onClick={save}>
                     {saving ? 'Saving...' : mode === 'improve' ? 'Apply this hook to the script' : `Save as Draft (${run.month})`}
                   </button>
                 </div>
               </div>
-              <div className="rl-muted">Run #{run.id} · {run.model} · nothing is posted to Instagram.</div>
+              <div className="rl-muted">Run #{run.id}{run.previous_run_id ? ` (improves run #${run.previous_run_id})` : ''} · {run.model} · nothing is posted to Instagram.</div>
             </div>
           )}
         </div>

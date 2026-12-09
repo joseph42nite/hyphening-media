@@ -32,15 +32,16 @@ router.get('/', authorize(...STAFF), (req, res) => {
 /** POST /api/reel-lab — queue a run and tell the Mac to start it now. */
 router.post('/', authorize(...STAFF), (req, res) => {
   try {
-    const { client_id, mode, script_id, month, topic, references, notes } = req.body || {};
+    const { client_id, mode, script_id, month, topic, references, notes, previous_run_id } = req.body || {};
     const r = queueReelLabRun({
       clientId: parseInt(client_id, 10), mode: mode || 'new', scriptId: script_id ? parseInt(script_id, 10) : null,
       month, topic, references, notes, requestedBy: req.user.email || String(req.user.id),
+      previousRunId: previous_run_id ? parseInt(previous_run_id, 10) : null,
     });
     if (r.error) return res.status(r.status).json({ error: r.error });
     logAction({
       actorId: req.user.id, actorEmail: req.user.email, action: 'create', entityType: 'reel_lab_run', entityId: r.run.id,
-      diff: { client_id: r.run.client_id, mode: r.run.mode, script_id: r.run.script_id, references: r.run.references.length }, ip: req.ip,
+      diff: { client_id: r.run.client_id, mode: r.run.mode, script_id: r.run.script_id, references: r.run.references.length, previous_run_id: r.run.previous_run_id }, ip: req.ip,
     });
     const delivered = pushRunSignal('ig');
     res.status(201).json({ run: r.run, connector_online: delivered });

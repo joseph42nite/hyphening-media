@@ -13,6 +13,39 @@ export function filterHooks(hooksJson, healthcare, profile) {
   return { ...hooksJson, hooks: hooksJson.hooks.filter((h) => !excluded.has(Number(h.id))) };
 }
 
+/**
+ * "Improve these hooks again": the last run's hooks with what hookscore.py
+ * said about each, so the writer fixes the weak property instead of guessing.
+ */
+function previousAttemptSection(prev) {
+  if (!prev?.hooks?.length) return '';
+  const hooks = prev.hooks.map((h) => ({
+    spoken: h.spoken,
+    formula: h.formula_id ? `#${h.formula_id} ${h.formula_name || ''}`.trim() : h.formula_name || null,
+    score: h.score,
+    verdict: h.verdict,
+    weakest: h.weakest || null,
+    checks: h.checks || undefined,
+    flags: h.flags?.length ? h.flags : undefined,
+  }));
+  return [
+    `## The last attempt (run #${prev.run_id}) and why its hooks scored low`,
+    '',
+    'These hooks were already written and scored by hookscore.py. Scores are 0 to 100: the overall score is pulled',
+    'down hardest by the weakest check, and STRONG needs 70 or more with no check under 55. Do not reuse any of these',
+    'lines. Write five new hooks that keep the same idea and fix the weakest checks above all:',
+    '- LENGTH: 5 to 12 words, under 60 characters.',
+    '- SPECIFICITY: a number, a name, a place or a {{placeholder}} for a real figure, not a general statement.',
+    '- STAKES: something the viewer could lose or get wrong (stop, never, mistake, wrong, worse, cost, instead, only).',
+    '- FRONTLOAD: the striking word in the first three words; no "so", "today", "this is", "if you" opener.',
+    '- ADDRESS: speak to the viewer ("you", "your") or open on an imperative.',
+    'A different formula from hooks.json is fine when the old one was the problem. Keep the body unless a new hook',
+    'needs its stake line changed.',
+    '',
+    block('Last attempt', { hooks, body: prev.body }),
+  ].join('\n');
+}
+
 const block = (title, value) => `## ${title}\n\n\`\`\`json\n${JSON.stringify(value, null, 2)}\n\`\`\`\n`;
 
 /**
@@ -77,6 +110,7 @@ export function buildPrompt(job, { healthcare }) {
     '',
     task,
     '',
+    previousAttemptSection(job.previous),
     block('Viral reels staff found (what happens in them, in their words)', job.references || []),
     job.topic ? `Topic staff want: ${job.topic}\n` : '',
     job.notes ? `Staff notes: ${job.notes}\n` : '',
@@ -180,6 +214,7 @@ export function assembleResult(draft, { scores, beats, caption, human, cleaned, 
       score: Number.isFinite(s.score) ? s.score : null,
       verdict: s.verdict || '',
       weakest: s.weakest || '',
+      checks: s.checks || null,
       flags: (s.flags || []).map((f) => (typeof f === 'string' ? f : f.detail || f.message || JSON.stringify(f))),
       beats: (b.beats || []).map((x) => ({ start: x.start, dur: x.dur, label: x.label || '', text: x.text, flags: x.flags || [] })),
       total_seconds: Number.isFinite(b.total_seconds) ? b.total_seconds : null,
