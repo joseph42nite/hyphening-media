@@ -9,7 +9,8 @@
  *   GEMINI_IMAGE_MODEL   image model id (default gemini-2.5-flash-image)
  *
  * Claude writes the picture's subject (meta.json cover_prompt); coverPrompt()
- * wraps it in the house rules, and healthcare clients get stricter ones.
+ * wraps it in the client's Cover style and the house rules, and healthcare
+ * clients get stricter ones.
  */
 
 import os from 'os';
@@ -21,8 +22,10 @@ export const IMAGE_MODEL = process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-i
 const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
 
 const HOUSE_RULES = [
-  'Wide 16:9 blog cover image.',
-  'Editorial photograph or clean, modern illustration; natural light; uncluttered composition with room to breathe.',
+  'Wide 16:9 blog cover image, high resolution, polished professional quality.',
+  'Follow the brand look above: its colours are the dominant palette (backgrounds, objects, light and accents) and its style (photograph or illustration) is the style of the image. Without one: editorial photograph or clean, modern illustration, natural light.',
+  'Uncluttered composition with one clear focal point and room to breathe.',
+  'If the subject includes a chart, graph or diagram, draw it as clean shapes only (bars, lines, arrows, nodes, routes on a map) in the brand colours, with no numbers, labels or words on it.',
   'No text, letters, numbers, captions, logos, watermarks or brand marks anywhere in the image.',
   'No recognisable real people, celebrities or trademarked products.',
 ];
@@ -32,11 +35,16 @@ const HEALTHCARE_RULES = [
   'Prefer calm still life: clinic textures, plants, skincare bottles without labels, soft fabrics, abstract shapes.',
 ];
 
-/** The full prompt sent to Gemini for Claude's `subject`. */
-export function coverPrompt(subject, { healthcare = false, brand = '' } = {}) {
+/**
+ * The full prompt sent to the image model (Gemini, or Antigravity overnight)
+ * for Claude's `subject`. `style` is the client's Cover style (palette, look,
+ * what to avoid); without one, `brand` (their positioning) gives the feel.
+ */
+export function coverPrompt(subject, { healthcare = false, brand = '', style = '' } = {}) {
   return [
-    `Subject: ${String(subject).trim().slice(0, 800)}`,
-    brand ? `Brand feel: ${String(brand).trim().slice(0, 300)}` : '',
+    `Subject: ${String(subject).trim().slice(0, 1500)}`,
+    style ? `Brand look: ${String(style).trim().slice(0, 800)}`
+      : brand ? `Brand feel: ${String(brand).trim().slice(0, 300)}` : '',
     ...HOUSE_RULES,
     ...(healthcare ? HEALTHCARE_RULES : []),
   ].filter(Boolean).join('\n');
