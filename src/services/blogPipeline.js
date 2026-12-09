@@ -5,6 +5,7 @@
 // (src/routes/portal.js), same reason as onboardingFields.js: one list, so the
 // two can't drift.
 
+import crypto from 'crypto';
 import db from '../../database.js';
 import { encrypt, decrypt } from './encryption.js';
 import { getMode } from './automationMode.js';
@@ -14,7 +15,7 @@ export const PUBLISH_TARGETS = ['hyphening_webhook', 'cms_api', 'repo_file', 'ha
 export const REVIEW_OPTIONS = ['none', 'client', 'clinician'];
 export const COMPLIANCE_PROFILES = ['general', 'healthcare'];
 export const PUBLISH_MODES = ['approve_each', 'approve_batch'];
-export const CREDENTIAL_KINDS = ['wordpress', 'custom'];
+export const CREDENTIAL_KINDS = ['wordpress', 'custom', 'signed'];
 
 // Quality bar per compliance profile (decision 0.4, 2026-11-03).
 export const QUALITY_BAR = { general: 71, healthcare: 80 };
@@ -200,6 +201,23 @@ export async function testCredential(clientId) {
   if (!key) throw new KeyMissingError('CLIENT_CREDENTIALS_KEY is not set on the server');
 
   const secret = decrypt(row.secret_enc, key);
+  if (row.kind === 'signed') {
+    // An empty, signed post: a site that accepts the signature answers 422
+    // (the post's fields are missing) and stores nothing. 401 = wrong secret,
+    // 503 = the site has no secret set.
+    const ts = Math.floor(Date.now() / 1000);
+    const raw = '{}';
+    const sig = crypto.createHmac('sha256', secret).update(`${ts}.${raw}`).digest('hex');
+    try {
+      const res = await fetch(row.endpoint_url, {
+        method: 'POST', body: raw, redirect: 'manual', signal: AbortSignal.timeout(10000),
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Hyphening-Timestamp': String(ts), 'X-Hyphening-Signature': `sha256=${sig}` },
+      });
+      return res.status === 422 ? { ok: true, status: res.status } : { ok: false, status: res.status };
+    } catch (err) {
+      return { ok: false, error: err.name === 'TimeoutError' ? 'No answer within 10 seconds' : 'Could not reach the endpoint' };
+    }
+  }
   const url = row.kind === 'wordpress' ? `${row.endpoint_url}/wp-json/wp/v2/users/me` : row.endpoint_url;
   const headers = row.kind === 'wordpress'
     ? { Authorization: `Basic ${Buffer.from(`${row.username}:${secret}`).toString('base64')}` }

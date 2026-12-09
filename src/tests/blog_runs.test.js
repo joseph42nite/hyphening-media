@@ -6,6 +6,8 @@ import db from '../../database.js';
 import * as runs from '../services/blogRuns.js';
 import { setMode, getMode } from '../services/automationMode.js';
 import { markdownToHtml } from '../services/markdown.js';
+import crypto from 'crypto';
+import { saveCredential } from '../services/blogPipeline.js';
 import blogRunsRouter from '../routes/blogRuns.js';
 
 // These tests queue, draft, approve and publish. Everything runs inside one
@@ -162,6 +164,67 @@ describe('no stock photos: a post needs its own cover', () => {
     const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(2048)]);
     expect(runs.attachBlogCover({ run_id: id, image_base64: png.toString('base64'), source: 'antigravity' }).success).toBe(true);
     expect((await runs.approveBlogRun(id, null)).status).toBe(200);
+  });
+});
+
+describe('signed publishing to a client site (F16s)', () => {
+  const SECRET = 'test-shared-secret-123';
+  let realFetch;
+  beforeAll(() => {
+    process.env.CLIENT_CREDENTIALS_KEY = process.env.CLIENT_CREDENTIALS_KEY || 'a'.repeat(64);
+    realFetch = globalThis.fetch;
+  });
+  afterAll(() => { globalThis.fetch = realFetch; });
+
+  // The site's own check (VerifyHypheningSignature), in JS.
+  const siteAccepts = (opts) => {
+    const ts = opts.headers['X-Hyphening-Timestamp'];
+    const want = `sha256=${crypto.createHmac('sha256', SECRET).update(`${ts}.${opts.body}`).digest('hex')}`;
+    return opts.headers['X-Hyphening-Signature'] === want && Math.abs(Date.now() / 1000 - Number(ts)) <= 300;
+  };
+  const readyRun = () => {
+    const c = makeClient({ target: 'cms_api' });
+    saveCredential(c, { kind: 'signed', endpoint_url: 'https://f16s.example/api/hyphening/blog', secret: SECRET }, 'test');
+    runs.addBlogTopics(c, [{ topic: 'Signed topic' }]);
+    const [q] = runs.queueBlogRuns({ clientId: c, force: true });
+    runs.claimBlogRuns('test', 1);
+    runs.submitBlogDraft(draft(q.run_id, { slug: 'air-cargo-basics', title: 'Air Cargo Basics', cover_alt: 'A cargo hold', category: 'Air Freight' }));
+    db.prepare("UPDATE blog_agent_runs SET audio_url = '/audio/x.mp3' WHERE id = ?").run(q.run_id);
+    return q;
+  };
+
+  it('approve sends it signed and live; the run is published with the site\'s link', async () => {
+    const q = readyRun();
+    let sent;
+    globalThis.fetch = async (url, opts) => {
+      sent = { url, opts, body: JSON.parse(opts.body), ok: siteAccepts(opts) };
+      return { ok: true, status: 201, json: async () => ({ url: 'https://f16s.example/blog/air-cargo-basics', published: true }) };
+    };
+    const r = await runs.approveBlogRun(q.run_id, null);
+    expect(r.status).toBe(200);
+    expect(sent.ok).toBe(true);
+    expect(sent.url).toBe('https://f16s.example/api/hyphening/blog');
+    expect(sent.body).toMatchObject({
+      title: 'Air Cargo Basics', slug: 'air-cargo-basics', publish: true, cover_alt: 'A cargo hold', category: 'Air Freight',
+      cover_image_url: `https://hypheningmedia.com/blog-covers/blog-run-${q.run_id}.webp`, audio_url: 'https://hypheningmedia.com/audio/x.mp3',
+    });
+    expect(sent.body.content).not.toMatch(/<h1>/);
+    expect(sent.body.content).toMatch(/Body text/);
+    expect(r.run.status).toBe('published');
+    expect(r.run.published_url).toBe('https://f16s.example/blog/air-cargo-basics');
+  });
+
+  it('a refusal keeps the approval with the site\'s reason, for Retry publish', async () => {
+    const q = readyRun();
+    globalThis.fetch = async () => ({ ok: false, status: 422, json: async () => ({ errors: { cover_image_url: ['The cover image could not be fetched.'] } }) });
+    const r = await runs.approveBlogRun(q.run_id, null);
+    expect(r.status).toBe(502);
+    expect(r.error).toMatch(/cover image could not be fetched/);
+    expect(runs.getRunRow(q.run_id).status).toBe('approved');
+  });
+
+  it('builds a valid slug from the title when the draft\'s is unusable', () => {
+    expect(runs.signedPayload({ title: 'Freight & Cargo: 2026', slug: 'Bad Slug!', content: '# T\n\nx' }, true).slug).toBe('freight-cargo-2026');
   });
 });
 

@@ -271,6 +271,7 @@ export default function ClientBlogPipelineSection({ client, showToast }) {
               <select className="form-control" value={credForm.kind} onChange={e => setCredForm({ ...credForm, kind: e.target.value })}>
                 <option value="wordpress">WordPress (Application Password)</option>
                 <option value="custom">Custom API (Bearer key)</option>
+                <option value="signed">Signed endpoint (Hyphening's, e.g. F16s)</option>
               </select>
             </div>
             <div className="form-group">
@@ -283,7 +284,7 @@ export default function ClientBlogPipelineSection({ client, showToast }) {
             </div>
           </div>
           <div className="form-group" style={{ marginBottom: '12px' }}>
-            <label className="form-label">{credForm.kind === 'wordpress' ? 'Application Password' : 'API key'}</label>
+            <label className="form-label">{credForm.kind === 'wordpress' ? 'Application Password' : credForm.kind === 'signed' ? 'Shared secret' : 'API key'}</label>
             <input type="password" className="form-control" autoComplete="new-password" value={credForm.secret} onChange={e => setCredForm({ ...credForm, secret: e.target.value })} />
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>

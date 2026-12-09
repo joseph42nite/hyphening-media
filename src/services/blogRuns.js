@@ -9,6 +9,7 @@
  */
 
 import fs from 'fs';
+import crypto from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import db from '../../database.js';
@@ -326,6 +327,59 @@ async function publishToWordPress(run) {
 /** A cover we drew and host ourselves (/blog-covers/...), not a stock photo. */
 export const hasOwnCover = (run) => /^\/blog-covers\/[^/]+$/.test(run?.cover_image_url || '');
 
+// ------------------------------------- signed publishing (client runs our endpoint)
+// F16s's site has POST /api/hyphening/blog (their HypheningBlogController):
+// upsert by slug; approving sends it with publish: true, so it goes live. Every
+// request is signed: X-Hyphening-Signature = sha256=HMAC(secret, "<ts>.<raw body>").
+
+/** The headers and raw body of a signed request. */
+export function signedRequest(body, secret, ts = Math.floor(Date.now() / 1000)) {
+  const raw = JSON.stringify(body);
+  const sig = crypto.createHmac('sha256', secret).update(`${ts}.${raw}`).digest('hex');
+  return {
+    raw,
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Hyphening-Timestamp': String(ts), 'X-Hyphening-Signature': `sha256=${sig}` },
+  };
+}
+
+const absoluteUrl = (u) => (u && u.startsWith('/') ? `${SITE_URL}${u}` : u || null);
+const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** The post as the client's endpoint takes it. The draft's own H1 is dropped: the site prints the title. */
+export function signedPayload(run, live) {
+  const audio = absoluteUrl(run.audio_url);
+  return {
+    title: String(run.title).slice(0, 255),
+    slug: SLUG_RE.test(run.slug || '') ? run.slug : titleSlug(run.title),
+    excerpt: String(run.excerpt || run.meta_description || run.title).slice(0, 2000),
+    content: markdownToHtml(run.content).replace(/^\s*<h1>[\s\S]*?<\/h1>\s*/, ''),
+    meta_title: run.meta_title ? String(run.meta_title).slice(0, 255) : null,
+    meta_description: run.meta_description ? String(run.meta_description).slice(0, 500) : null,
+    cover_image_url: absoluteUrl(run.cover_image_url),
+    cover_alt: String(run.cover_alt || run.title).slice(0, 255),
+    audio_url: audio && audio.startsWith('https://') ? audio : null,
+    category: run.category ? String(run.category).slice(0, 100) : null,
+    publish: !!live,
+  };
+}
+
+/** Send one post, signed. Resolves { url, published } or throws with the site's reason. */
+export async function publishSigned(run, { live, fetchFn = fetch } = {}) {
+  const cred = db.prepare('SELECT kind, endpoint_url, secret_enc FROM client_publish_credentials WHERE client_id = ?').get(run.client_id);
+  if (!cred || cred.kind !== 'signed') throw new Error('No signed publishing key saved for this client');
+  const key = process.env.CLIENT_CREDENTIALS_KEY;
+  if (!key) throw new Error('CLIENT_CREDENTIALS_KEY is not set on the server');
+  if (!hasOwnCover(run)) throw new Error('the post has no cover of its own');
+  const { raw, headers } = signedRequest(signedPayload(run, live), decrypt(cred.secret_enc, key));
+  const res = await fetchFn(cred.endpoint_url, { method: 'POST', headers, body: raw, redirect: 'manual', signal: AbortSignal.timeout(60000) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const why = data.error || Object.values(data.errors || {}).flat()[0] || data.message || '';
+    throw new Error(`the site refused the post (HTTP ${res.status}${why ? `: ${String(why).slice(0, 200)}` : ''})`);
+  }
+  return { url: data.url || null, published: data.published === true };
+}
+
 /**
  * Approve one ready post and publish it where the client's settings say.
  * Not before its own cover is attached: no stock photos go live.
@@ -345,7 +399,15 @@ export async function approveBlogRun(id, actor) {
   let note = null;
   try {
     if (client.blog_publish_target === 'hyphening_webhook') published = publishToHypheningBlog(run);
-    else if (client.blog_publish_target === 'cms_api') published = await publishToWordPress(run);
+    else if (client.blog_publish_target === 'cms_api') {
+      const kind = db.prepare('SELECT kind FROM client_publish_credentials WHERE client_id = ?').get(run.client_id)?.kind;
+      if (kind === 'signed') {
+        const sent = await publishSigned(run, { live: true });
+        published = { published_url: sent.url };
+      } else {
+        published = await publishToWordPress(run);
+      }
+    }
     else if (client.blog_publish_target === 'repo_file') {
       db.prepare("UPDATE blog_agent_runs SET publish_state = 'queued', publish_log = NULL, error = NULL, updated_at = datetime('now') WHERE id = ?").run(run.id);
       pushRunSignal('blog_publish');
