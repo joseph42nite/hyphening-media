@@ -34,6 +34,12 @@ describe('pipeline input', () => {
     expect(validatePipelineInput({ blog_publish_mode: 'auto_after_gates' }).error).toMatch(/blog_publish_mode/);
   });
 
+  it('keeps a cover style up to 800 characters', () => {
+    expect(validatePipelineInput({ blog_cover_style: '  Navy and blue  ' }).updates).toEqual({ blog_cover_style: 'Navy and blue' });
+    expect(validatePipelineInput({ blog_cover_style: 'x'.repeat(900) }).updates.blog_cover_style).toHaveLength(800);
+    expect(validatePipelineInput({ blog_cover_style: '' }).updates).toEqual({ blog_cover_style: null });
+  });
+
   it('rejects bad targets, language names and relative repo paths', () => {
     expect(validatePipelineInput({ blog_publish_target: 'ftp' }).error).toBeTruthy();
     expect(validatePipelineInput({ blog_languages: 'english' }).error).toBeTruthy();

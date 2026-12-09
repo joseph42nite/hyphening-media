@@ -136,6 +136,14 @@ describe('gemini covers', () => {
     expect(coverPrompt('Skincare bottles', { healthcare: true })).toMatch(/no patients, no faces/);
   });
 
+  it("uses the client's cover style over their positioning, and allows unlabelled charts", () => {
+    const styled = coverPrompt('A rising bar chart beside a cargo plane', { brand: 'Air cargo partner', style: 'Navy #102552 and blue #2f6fcf, isometric' });
+    expect(styled).toMatch(/Brand look: Navy #102552/);
+    expect(styled).not.toMatch(/Brand feel/);
+    expect(styled).toMatch(/chart.*no numbers, labels or words/);
+    expect(coverPrompt('A desk', { brand: 'Air cargo partner' })).toMatch(/Brand feel: Air cargo partner/);
+  });
+
   it('reads the image out of a response', () => {
     const body = { candidates: [{ content: { parts: [{ text: 'here' }, { inlineData: { mimeType: 'image/png', data: PNG.toString('base64') } }] } }] };
     expect(imageFromResponse(body).buf.equals(PNG)).toBe(true);

@@ -20,6 +20,7 @@ const EMPTY_PIPELINE = {
   blog_publish_target: 'handoff', repo_path: '', blog_site_url: '', blog_languages: 'en',
   blog_audio_enabled: false, blog_review_required: 'none', blog_compliance_profile: 'general',
   blog_author_name: '', blog_reviewer_name: '', blog_posts_per_month: 0, blog_publish_mode: 'approve_batch',
+  blog_cover_style: '',
 };
 
 const EMPTY_CREDENTIAL = { kind: 'wordpress', endpoint_url: '', username: '', secret: '' };
@@ -68,6 +69,7 @@ export default function ClientBlogPipelineSection({ client, showToast }) {
           blog_reviewer_name: data.blog_reviewer_name || '',
           blog_posts_per_month: data.blog_posts_per_month ?? 0,
           blog_publish_mode: data.blog_publish_mode || 'approve_batch',
+          blog_cover_style: data.blog_cover_style || '',
         });
         setPrefs({
           reviewer: data.blog_pref_reviewer_name, avoid: data.blog_pref_topics_avoid,
@@ -228,6 +230,12 @@ export default function ClientBlogPipelineSection({ client, showToast }) {
           <label className="form-label">Reviewed by <span style={hintStyle}>— shown as "medically reviewed by" for healthcare</span></label>
           <input type="text" className="form-control" value={form.blog_reviewer_name} onChange={set('blog_reviewer_name')} />
         </div>
+      </div>
+      <div className="form-group" style={{ marginBottom: '12px' }}>
+        <label className="form-label">Cover style <span style={hintStyle}>— the brand's look for drawn covers: colours (hex), photo or illustration, mood, what to avoid</span></label>
+        <textarea className="form-control" rows={3} maxLength={800}
+          placeholder="e.g. Clean modern look in navy #102552 and bright blue #2f6fcf on white. Crisp aviation and logistics scenes or isometric illustration with data-flow motifs. No clutter."
+          value={form.blog_cover_style} onChange={set('blog_cover_style')} />
       </div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '8px' }}>
         <button type="button" className="btn btn-primary" disabled={saving} onClick={savePipeline}>

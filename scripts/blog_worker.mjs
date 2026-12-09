@@ -149,7 +149,10 @@ function buildPrompt(job, livePosts) {
     '8. `blog-geo`: answer-first sections and a short FAQ from real questions people ask.',
     `9. \`blog-schema\`: BlogPosting JSON-LD${healthcare ? ' (with the reviewer if given)' : ''}; FAQPage only if the FAQ is real.`,
     geminiCover
-      ? `10. Cover: an image model draws it from your \`cover_prompt\`: one or two sentences naming a concrete scene or object that fits the post (no text in the image, no real people${healthcare ? ', and for this clinic no patients, faces, skin close-ups or before/after' : ''}). Give alt text that describes the cover. Do not pick a stock photo (no Unsplash or other photo sites).`
+      ? [
+        `10. Cover: an image model draws it from your \`cover_prompt\`, so write it as a detailed art direction of 3-5 sentences: (a) the subject: a concrete scene or object that fits THIS post, not a generic one; (b) composition and camera angle (e.g. overhead flat lay, low wide angle, isometric); (c) lighting and mood; (d) colours: ${p.blog_cover_style ? 'take them from the cover style below' : "the brand's own colours from its website, by hex if you know them"}. When the post centres on numbers, a trend, a comparison or a process, add a chart or diagram to the scene and say what it shows (a rising bar chart, a line climbing then levelling, a flow from forwarder to airline, a route across a map), drawn as shapes only: image models garble figures, so no numbers or words in it. No text in the image, no real people${healthcare ? ', and for this clinic no patients, faces, skin close-ups or before/after' : ''}. Give alt text that describes the cover. Do not pick a stock photo (no Unsplash or other photo sites).`,
+        p.blog_cover_style ? `    Cover style for ${c.name}: ${p.blog_cover_style}` : '',
+      ].filter(Boolean).join('\n')
       : '10. Cover: none from you (no stock photos); give only alt text describing what a cover for this post would show.',
     p.blog_audio_enabled ? '11. Audio: a spoken summary of the post, 180-230 words (the narrator refuses anything over two minutes), plain sentences, no headings or URLs.' : '',
     '',
@@ -166,7 +169,7 @@ function buildPrompt(job, livePosts) {
       meta_keywords: 'comma, separated', category: 'string', tags: ['string'],
       internal_links: [{ url: 'https://...', anchor: 'string' }],
       cover_alt: 'string',
-      ...(geminiCover ? { cover_prompt: 'the scene for the image model' } : {}),
+      ...(geminiCover ? { cover_prompt: 'art direction for the image model: subject, composition, light and mood, colours, and a chart if the post needs one' } : {}),
       schema_json: { '@context': 'https://schema.org', '@type': 'BlogPosting' },
       evidence: { serp_urls: ['https://...'], sources_checked: 0, closest_live_posts: ['string'], angle: 'string', skills_run: ['blog-brief'] },
       blockers: ['only what 007 must check or fix before publishing: an unverified claim, a source you could not open, a missing fact; empty if none'],
@@ -287,6 +290,7 @@ async function runJob(job) {
       const img = await generateCover(coverPrompt(meta.cover_prompt, {
         healthcare: config.pipeline.blog_compliance_profile === 'healthcare',
         brand: config.onboarding?.brand_positioning || '',
+        style: config.pipeline?.blog_cover_style || '',
       }));
       if (img.buf) {
         const stored = await hook('attach_blog_cover', {
@@ -330,7 +334,7 @@ async function runJob(job) {
     if (!generated && coverQueue.enabled() && meta.cover_prompt) {
       await coverQueue.requestCover({
         runId: job.run_id, client: name, title: meta.title, topic: job.topic?.topic,
-        prompt: coverPrompt(meta.cover_prompt, { healthcare: healthcareCover, brand: config.onboarding?.brand_positioning || '' }),
+        prompt: coverPrompt(meta.cover_prompt, { healthcare: healthcareCover, brand: config.onboarding?.brand_positioning || '', style: config.pipeline?.blog_cover_style || '' }),
       });
       await log(job.run_id, 'Cover requested from Antigravity (drawn overnight); the post can be approved once it is attached.');
     }

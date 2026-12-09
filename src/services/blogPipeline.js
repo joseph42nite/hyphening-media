@@ -25,6 +25,7 @@ export const PIPELINE_FIELDS = [
   'blog_publish_target', 'repo_path', 'blog_site_url', 'blog_languages',
   'blog_audio_enabled', 'blog_review_required', 'blog_compliance_profile',
   'blog_author_name', 'blog_reviewer_name', 'blog_posts_per_month', 'blog_publish_mode',
+  'blog_cover_style',
 ];
 
 // What the client can fill in from the portal. Requests only.
@@ -75,6 +76,9 @@ export function validatePipelineInput(body) {
       }
       case 'blog_site_url':
         if (val !== null && !/^https?:\/\/\S+$/i.test(val)) return { error: `${field} must start with http:// or https://` };
+        break;
+      case 'blog_cover_style':
+        if (val !== null) val = String(val).trim().slice(0, 800);
         break;
       case 'repo_path':
         if (val !== null && !val.startsWith('/')) return { error: `${field} must be an absolute path on the Mac` };
