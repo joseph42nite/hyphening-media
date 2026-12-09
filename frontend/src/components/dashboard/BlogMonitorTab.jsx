@@ -245,6 +245,7 @@ export default function BlogMonitorTab({ showToast }) {
             onApprove={approve}
             onReject={reject}
             onSend={sendToClient}
+            onMarkSent={markSent}
           />
         );
       })()}

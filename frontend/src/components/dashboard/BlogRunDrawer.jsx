@@ -9,7 +9,7 @@ import { api, muted, label, REC_COLOR, REC_LABEL, STATUS_LABEL, STATUS_COLOR, pr
  * clients so a morning's approvals are one pass. The HTML comes from the
  * server's escaping markdown renderer, never the raw draft.
  */
-export default function BlogRunDrawer({ run, position, total, busy, onClose, onPrev, onNext, onApprove, onReject, onSend, showToast }) {
+export default function BlogRunDrawer({ run, position, total, busy, onClose, onPrev, onNext, onApprove, onReject, onSend, onMarkSent, showToast }) {
   const [html, setHtml] = useState('');
 
   useEffect(() => {
@@ -62,6 +62,13 @@ export default function BlogRunDrawer({ run, position, total, busy, onClose, onP
               {['handoff', 'repo_file', 'cms_api'].includes(run.publish_target) && (
                 <a className="btn btn-secondary" href={`${API_BASE}/api/blog-runs/${run.id}/download`} title="Download HTML"><Download size={14} /></a>
               )}
+            </div>
+          )}
+          {run.status === 'approved' && run.publish_target === 'handoff' && (
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+              <a className="btn btn-secondary" href={`${API_BASE}/api/blog-runs/${run.id}/download`}><Download size={14} /> Download</a>
+              {onMarkSent && <button className="btn btn-primary" disabled={busy === `m${run.id}`} onClick={() => onMarkSent(run)}><CheckCircle size={14} /> Mark sent</button>}
+              <span style={muted}>Marked sent by itself once /{run.slug} shows in the client's sitemap.</span>
             </div>
           )}
         </header>

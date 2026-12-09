@@ -11,6 +11,7 @@ import { getMode } from './automationMode.js';
 import { runMonthEnd } from './seoMonthly.js';
 import { runMonthlyKeywords } from './keywordPlan.js';
 import { pushRunSignal } from './macConnector.js';
+import { checkHandoffPublished } from './blogRuns.js';
 import { handleQueueBlogRuns, handleQueueSeoNight, handleQueueSeoFixes } from '../webhooks/agentPipelines.js';
 
 /**
@@ -130,6 +131,19 @@ export function initScheduler() {
     if (process.env.NODE_APP_INSTANCE && process.env.NODE_APP_INSTANCE !== '0') return;
     console.log('[SCHEDULER] Starting night deploys...');
     pushRunSignal('deploy');
+  }, { timezone: 'Asia/Kolkata' });
+
+  // Handoff blog posts (sent to the client by hand) — every 4 hours, mark
+  // the ones that now appear in the client's sitemap as sent.
+  cron.schedule('15 */4 * * *', async () => {
+    if (process.env.NODE_APP_INSTANCE && process.env.NODE_APP_INSTANCE !== '0') return;
+    try {
+      const { marked, problems } = await checkHandoffPublished();
+      if (marked.length) console.log(`[SCHEDULER] Handoff posts now live: ${marked.map((m) => `#${m.run_id}`).join(', ')}`);
+      for (const p of problems) console.warn(`[SCHEDULER] Handoff check, client ${p.client_id}: ${p.error}`);
+    } catch (err) {
+      console.error('[SCHEDULER] Handoff check failed:', err.message);
+    }
   }, { timezone: 'Asia/Kolkata' });
 
   // Clean expired sessions — daily at 3 AM
