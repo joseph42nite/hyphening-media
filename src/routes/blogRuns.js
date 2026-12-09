@@ -12,7 +12,7 @@ import { logAction } from '../services/auditLogger.js';
 import { pushRunSignal } from '../services/macConnector.js';
 import { markdownToHtml } from '../services/markdown.js';
 import {
-  getRunRow, serializeRun, queueBlogRuns, approveBlogRun, approveAllReady, retryPublish,
+  getRunRow, serializeRun, queueBlogRuns, approveBlogRun, approveAllReady, retryPublish, markBlogRunSent,
   rejectBlogRun, addBlogTopics, blogRunSummary, sendBlogRunToClient, blogOutlook,
 } from '../services/blogRuns.js';
 import { refreshKeywords, approveKeyword, rejectKeyword, nicheKeywords } from '../services/keywordPlan.js';
@@ -220,6 +220,12 @@ router.post('/:id/retry-publish', authorize('admin'), async (req, res) => {
     console.error('[BLOG RUNS] Retry error:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
+});
+
+/** POST /api/blog-runs/:id/mark-sent — { url? }. A handoff post went out by hand; it leaves "In progress". */
+router.post('/:id/mark-sent', authorize('admin'), (req, res) => {
+  const r = markBlogRunSent(parseInt(req.params.id, 10), req.user, req.body?.url);
+  res.status(r.status).json(r.status === 200 ? { run: r.run } : { error: r.error });
 });
 
 /** POST /api/blog-runs/:id/send-to-client — into the client's portal for their review (portal only, no email). */

@@ -323,8 +323,12 @@ async function publishToWordPress(run) {
   return { published_url: body.link || null };
 }
 
+/** A cover we drew and host ourselves (/blog-covers/...), not a stock photo. */
+export const hasOwnCover = (run) => /^\/blog-covers\/[^/]+$/.test(run?.cover_image_url || '');
+
 /**
  * Approve one ready post and publish it where the client's settings say.
+ * Not before its own cover is attached: no stock photos go live.
  * Targets the server can't publish to yet (custom CMS, repo file, handoff)
  * stop at 'approved' with a note saying who finishes it.
  */
@@ -332,6 +336,7 @@ export async function approveBlogRun(id, actor) {
   const run = getRunRow(id);
   if (!run) return { status: 404, error: 'Blog run not found' };
   if (run.status !== 'ready') return { status: 409, error: `Run is ${run.status}, not ready` };
+  if (!hasOwnCover(run)) return { status: 409, error: 'This post has no cover of its own yet. Antigravity draws it overnight (03:00 and 06:00); approve it once the cover is attached.' };
   const client = db.prepare('SELECT blog_enabled, blog_publish_target FROM crm_clients WHERE id = ?').get(run.client_id);
   if (!client?.blog_enabled) return { status: 403, error: 'Blog is switched off for this client' };
 
@@ -376,6 +381,26 @@ export async function retryPublish(id, actor) {
   if (['queued', 'running'].includes(run.publish_state)) return { status: 409, error: `Publishing is already ${run.publish_state}` };
   db.prepare("UPDATE blog_agent_runs SET status = 'ready', updated_at = datetime('now') WHERE id = ?").run(run.id);
   return approveBlogRun(id, actor);
+}
+
+/**
+ * A handoff post (approved, then downloaded and sent to the client by hand)
+ * is marked sent once it has gone out, so it leaves "In progress". The live
+ * URL is optional: the client may not have posted it yet.
+ */
+export function markBlogRunSent(id, actor, url = null) {
+  const run = getRunRow(id);
+  if (!run) return { status: 404, error: 'Blog run not found' };
+  const client = db.prepare('SELECT blog_publish_target FROM crm_clients WHERE id = ?').get(run.client_id);
+  if (run.status !== 'approved') return { status: 409, error: `Run is ${run.status}, not approved` };
+  if (client?.blog_publish_target !== 'handoff') return { status: 409, error: 'Only posts sent by hand (handoff) are marked sent; this client publishes automatically' };
+  const link = String(url || '').trim();
+  if (link && !/^https?:\/\/\S+$/.test(link)) return { status: 400, error: 'The live link must start with http:// or https://' };
+  db.prepare("UPDATE blog_agent_runs SET status = 'published', published_url = ?, published_at = datetime('now'), error = NULL, updated_at = datetime('now') WHERE id = ?")
+    .run(link || null, run.id);
+  if (run.topic_id) db.prepare("UPDATE blog_topics SET status = 'published', updated_at = datetime('now') WHERE id = ?").run(run.topic_id);
+  logAction({ actorId: actor?.id, actorEmail: actor?.email, action: 'blog_run_marked_sent', entityType: 'blog_run', entityId: run.id, diff: { url: link || null } });
+  return { status: 200, run: serializeRun(getRunRow(run.id)) };
 }
 
 // ------------------------------------------------- repo_file publishing (Mac)
@@ -436,6 +461,7 @@ export async function approveAllReady(actor) {
     SELECT r.id FROM blog_agent_runs r JOIN crm_clients c ON c.id = r.client_id
     WHERE r.status = 'ready' AND c.blog_publish_mode = 'approve_batch'
       AND r.quality_score IS NOT NULL AND r.quality_score >= r.quality_bar
+      AND r.cover_image_url LIKE '/blog-covers/%'
     ORDER BY r.id
   `).all().map((r) => r.id);
   const results = [];

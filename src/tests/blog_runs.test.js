@@ -15,6 +15,7 @@ import blogRunsRouter from '../routes/blogRuns.js';
 let savedMode;
 beforeAll(() => {
   process.env.AUDIO_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'blog-runs-audio-'));
+  process.env.BLOG_COVER_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'blog-runs-covers-'));
   savedMode = getMode('blog');
   db.exec('BEGIN');
   // Claims take the oldest queued run in the whole database; park any real
@@ -39,7 +40,8 @@ function makeClient(overrides = {}) {
 
 const draft = (run_id, extra = {}) => ({
   run_id, title: 'A test post', slug: 'a-test-post', excerpt: 'Short.', content: '# A test post\n\nBody text.\n\n## FAQ\n\nQ?\n\nA.',
-  meta_title: 'A test post', meta_description: 'About testing.', tags: ['test'], quality_score: 75, blockers: [], ...extra,
+  meta_title: 'A test post', meta_description: 'About testing.', tags: ['test'], quality_score: 75, blockers: [],
+  cover_image_url: `/blog-covers/blog-run-${run_id}.webp`, ...extra,
 });
 
 beforeAll(() => {
@@ -132,6 +134,37 @@ describe('a run from claim to published', () => {
   });
 });
 
+describe('no stock photos: a post needs its own cover', () => {
+  const readyWith = (cover) => {
+    const c = makeClient();
+    runs.addBlogTopics(c, [{ topic: 'Cover topic' }]);
+    const [q] = runs.queueBlogRuns({ clientId: c, force: true });
+    runs.claimBlogRuns('test', 1);
+    runs.submitBlogDraft(draft(q.run_id, { cover_image_url: cover }));
+    return q.run_id;
+  };
+
+  it('refuses to approve a post with no cover yet', async () => {
+    const id = readyWith(null);
+    const r = await runs.approveBlogRun(id, null);
+    expect(r.status).toBe(409);
+    expect(r.error).toMatch(/no cover of its own/);
+    expect(runs.getRunRow(id).status).toBe('ready');
+  });
+
+  it('refuses an Unsplash cover', async () => {
+    const id = readyWith('https://images.unsplash.com/photo-1?w=1200&q=80');
+    expect((await runs.approveBlogRun(id, null)).status).toBe(409);
+  });
+
+  it('approves once the drawn cover is attached', async () => {
+    const id = readyWith(null);
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(2048)]);
+    expect(runs.attachBlogCover({ run_id: id, image_base64: png.toString('base64'), source: 'antigravity' }).success).toBe(true);
+    expect((await runs.approveBlogRun(id, null)).status).toBe(200);
+  });
+});
+
 describe('review, rejection and failure', () => {
   it('sends a post to the client first when review is required, then to 007', () => {
     const c = makeClient({ review: 'clinician', profile: 'healthcare' });
@@ -181,6 +214,38 @@ describe('review, rejection and failure', () => {
     const r = await runs.approveBlogRun(q.run_id, null);
     expect(r.run.status).toBe('approved');
     expect(r.note).toMatch(/Download/);
+  });
+
+  it('a handoff post is marked sent, with or without its live link', async () => {
+    const approved = async (topic) => {
+      const c = makeClient({ target: 'handoff' });
+      runs.addBlogTopics(c, [{ topic }]);
+      const [q] = runs.queueBlogRuns({ clientId: c, force: true });
+      runs.claimBlogRuns('test', 1);
+      runs.submitBlogDraft(draft(q.run_id));
+      await runs.approveBlogRun(q.run_id, null);
+      return q;
+    };
+    const q = await approved('Sent by hand');
+    expect(runs.markBlogRunSent(q.run_id, null, 'not a link').status).toBe(400);
+    const r = runs.markBlogRunSent(q.run_id, null);
+    expect(r.status).toBe(200);
+    expect(r.run.status).toBe('published');
+    expect(r.run.published_url).toBe(null);
+    expect(db.prepare('SELECT status FROM blog_topics WHERE id = ?').get(q.topic_id).status).toBe('published');
+    expect(runs.markBlogRunSent(q.run_id, null).status).toBe(409);
+    const q2 = await approved('Sent with link');
+    expect(runs.markBlogRunSent(q2.run_id, null, 'https://f16s.example/blog/x').run.published_url).toBe('https://f16s.example/blog/x');
+  });
+
+  it('won\'t mark sent a post that publishes by itself', async () => {
+    const c = makeClient({ target: 'repo_file' });
+    runs.addBlogTopics(c, [{ topic: 'Repo post' }]);
+    const [q] = runs.queueBlogRuns({ clientId: c, force: true });
+    runs.claimBlogRuns('test', 1);
+    runs.submitBlogDraft(draft(q.run_id));
+    await runs.approveBlogRun(q.run_id, null);
+    expect(runs.markBlogRunSent(q.run_id, null).status).toBe(409);
   });
 });
 

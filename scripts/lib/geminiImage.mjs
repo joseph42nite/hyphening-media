@@ -3,7 +3,9 @@
  * API (not the Gemini CLI: the CLI has no image tool of its own, and its image
  * extension needs the same API key anyway).
  *
- *   GEMINI_API_KEY       Google AI Studio key with billing on (required; no key → no cover, Unsplash is used)
+ *   GEMINI_API_KEY       Google AI Studio key with billing on (required; no key → no Gemini cover; the
+ *                        draft waits for Antigravity's overnight cover instead)
+ *   COVER_FFMPEG         ffmpeg that writes the .webp cover (default 'ffmpeg' on PATH)
  *   GEMINI_IMAGE_MODEL   image model id (default gemini-2.5-flash-image)
  *
  * Claude writes the picture's subject (meta.json cover_prompt); coverPrompt()
@@ -53,14 +55,26 @@ export function imageFromResponse(body) {
   return null;
 }
 
-/** PNG → JPEG with macOS sips, so a cover is ~300 KB rather than ~2 MB. Keeps the original if sips can't. */
-export async function shrink(img) {
-  if (process.platform !== 'darwin' || img.mime !== 'image/png') return img;
+/**
+ * Any cover → WebP (quality 82) with ffmpeg's libwebp, so a 1.5 MB PNG is
+ * ~70 KB. If ffmpeg can't, PNG → JPEG with macOS sips (~250 KB); if neither
+ * works the original is kept. sips can read WebP but not write it.
+ */
+export async function shrink(img, { ffmpeg = process.env.COVER_FFMPEG || 'ffmpeg' } = {}) {
+  if (img.mime === 'image/webp') return img;
   const dir = await mkdtemp(path.join(os.tmpdir(), 'cover-'));
+  const input = img.mime === 'image/jpeg' ? 'in.jpg' : 'in.png';
   try {
-    await writeFile(path.join(dir, 'in.png'), img.buf);
-    const res = await run('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '82', 'in.png', '--out', 'out.jpg'], { cwd: dir, timeoutMs: 60000 });
-    if (res.code !== 0) return img;
+    await writeFile(path.join(dir, input), img.buf);
+    const webp = await run(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-i', input, '-c:v', 'libwebp', '-quality', '82', 'out.webp'], { cwd: dir, timeoutMs: 60000 })
+      .catch(() => ({ code: 1 }));
+    if (webp.code === 0) {
+      const buf = await readFile(path.join(dir, 'out.webp')).catch(() => null);
+      if (buf && buf.length > 1024 && buf.subarray(8, 12).toString() === 'WEBP') return { buf, mime: 'image/webp' };
+    }
+    if (process.platform !== 'darwin' || img.mime !== 'image/png') return img;
+    const jpg = await run('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '82', input, '--out', 'out.jpg'], { cwd: dir, timeoutMs: 60000 });
+    if (jpg.code !== 0) return img;
     return { buf: await readFile(path.join(dir, 'out.jpg')), mime: 'image/jpeg' };
   } catch {
     return img;
@@ -71,7 +85,7 @@ export async function shrink(img) {
 
 /**
  * One cover. Resolves { buf, mime, model } or { problem } (never throws), so a
- * failed image never costs the post: the caller falls back to Unsplash.
+ * failed image never costs the post: the draft waits for Antigravity's cover.
  */
 export async function generateCover(prompt, { apiKey = process.env.GEMINI_API_KEY, model = IMAGE_MODEL, fetchFn = fetch } = {}) {
   if (!apiKey) return { problem: 'no GEMINI_API_KEY in .env' };

@@ -11,8 +11,9 @@
  *      (~/.hyphening/covers/images/run-<id>.png) and sets status 'drawn'.
  *   3. The blog worker, on every pass (the Mac connector sweeps every 10 min),
  *      attaches drawn covers to their drafts (attach_blog_cover) and sets
- *      status 'attached'. A draft 007 already approved keeps its Unsplash
- *      cover: the request is closed as 'too_late'.
+ *      status 'attached'. Covers go up as .webp (geminiImage shrink). A draft
+ *      can't be approved without its own cover, so 'too_late' only happens
+ *      when it was rejected first.
  *
  *   COVER_QUEUE_DIR   the folder (default ~/.hyphening/covers)
  *   COVERS_VIA_ANTIGRAVITY=0   stop writing requests

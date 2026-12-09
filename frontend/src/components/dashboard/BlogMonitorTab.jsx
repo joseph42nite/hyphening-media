@@ -115,6 +115,11 @@ export default function BlogMonitorTab({ showToast }) {
     if (!window.confirm(`Send "${run.title}" to ${run.client_name} for review? It appears under "Posts to review" in their portal (no email). When they approve, it comes back here for your OK.`)) return;
     if (await act(`c${run.id}`, () => api(`/api/blog-runs/${run.id}/send-to-client`, { method: 'POST' }), `Sent to ${run.client_name}'s portal`)) advanceDrawer(run.id);
   };
+  const markSent = (run) => {
+    const url = window.prompt(`Mark "${run.title}" as sent to ${run.client_name}? Paste the live link if it is up (optional).`, '');
+    if (url === null) return;
+    return act(`m${run.id}`, () => api(`/api/blog-runs/${run.id}/mark-sent`, { method: 'POST', body: JSON.stringify({ url }) }), 'Marked sent');
+  };
   const retryPublish = (run) => act(`a${run.id}`, () => api(`/api/blog-runs/${run.id}/retry-publish`, { method: 'POST' }), 'Published');
   const approveAll = () => {
     const eligible = ready.filter(r => r.passes_bar && r.publish_mode === 'approve_batch');
@@ -136,7 +141,7 @@ export default function BlogMonitorTab({ showToast }) {
   const allRuns = [...runs, ...history];
   const drawerRun = drawer && allRuns.find(r => r.id === drawer.id);
   const openDrawer = (list) => (run) => setDrawer({ ids: list.filter(r => r.content).map(r => r.id), id: run.id });
-  const rowProps = { busy, onApprove: approve, onReject: reject, onSend: sendToClient, onRetryPublish: retryPublish };
+  const rowProps = { busy, onApprove: approve, onReject: reject, onSend: sendToClient, onRetryPublish: retryPublish, onMarkSent: markSent };
   const historyRows = history.filter(mine);
 
   return (

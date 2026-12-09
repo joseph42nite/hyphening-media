@@ -91,8 +91,10 @@ export default function BlogRunDrawer({ run, position, total, busy, onClose, onP
               </ul>
             </details>
           )}
-          {run.cover_image_url && /^https:\/\//.test(run.cover_image_url) && (
+          {/^\/blog-covers\//.test(run.cover_image_url || '') ? (
             <img src={run.cover_image_url} alt={run.cover_alt || ''} style={{ width: '100%', borderRadius: '8px', margin: '4px 0 12px' }} />
+          ) : ['ready', 'client_review'].includes(run.status) && (
+            <p style={{ ...muted, margin: '4px 0 12px' }}>No cover yet. Antigravity draws it overnight; the post can be approved once it is attached.</p>
           )}
           {run.audio_url && <audio controls src={run.audio_url} style={{ width: '100%', marginBottom: '12px' }} />}
           {html ? <div className="blog-preview" dangerouslySetInnerHTML={{ __html: html }} /> : <p style={muted}>Loading the draft…</p>}

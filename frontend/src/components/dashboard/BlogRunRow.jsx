@@ -3,7 +3,7 @@ import { CheckCircle, XCircle, Eye, RefreshCw, Send, ChevronRight, ChevronDown }
 import { STATUS_LABEL, STATUS_COLOR, REC_COLOR, REC_LABEL, muted, label, problemsOf } from './blogMonitorShared.js';
 
 /** One post in the Blog Monitor: a single compact row, problems folded until asked for. */
-export default function BlogRunRow({ run, busy, onPreview, onApprove, onReject, onSend, onRetryPublish }) {
+export default function BlogRunRow({ run, busy, onPreview, onApprove, onReject, onSend, onRetryPublish, onMarkSent }) {
   const [open, setOpen] = useState(false);
   const problems = problemsOf(run);
   const notes = run.evidence?.worker_notes || [];
@@ -68,6 +68,9 @@ export default function BlogRunRow({ run, busy, onPreview, onApprove, onReject, 
         )}
         {run.status === 'approved' && run.error && (
           <button className="btn btn-secondary" disabled={busy === `a${run.id}`} onClick={() => onRetryPublish(run)}><RefreshCw size={14} /> Retry publish</button>
+        )}
+        {run.status === 'approved' && run.publish_target === 'handoff' && onMarkSent && (
+          <button className="btn btn-secondary" disabled={busy === `m${run.id}`} onClick={() => onMarkSent(run)} title="It went to the client by hand; take it out of In progress"><CheckCircle size={14} /> Mark sent</button>
         )}
       </div>
     </div>
