@@ -403,6 +403,78 @@ export function markBlogRunSent(id, actor, url = null) {
   return { status: 200, run: serializeRun(getRunRow(run.id)) };
 }
 
+/** Every <loc> in a sitemap, following a sitemap index one level down. */
+async function sitemapUrls(url, fetchFn, depth = 0) {
+  const res = await fetchFn(url, { redirect: 'follow', signal: AbortSignal.timeout(20000), headers: { 'User-Agent': 'HypheningBlogCheck/1.0' } });
+  if (!res.ok) throw new Error(`${url} returned HTTP ${res.status}`);
+  const xml = await res.text();
+  const locs = [...xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)].map((m) => m[1].replace(/&amp;/g, '&'));
+  if (depth === 0 && /<sitemapindex/i.test(xml)) {
+    const nested = await Promise.all(locs.map((u) => sitemapUrls(u, fetchFn, 1).catch(() => [])));
+    return nested.flat();
+  }
+  return locs;
+}
+
+/**
+ * The address a Laravel admin makes from a title (Str::slug): accents
+ * dropped, '@' as 'at', other punctuation removed, spaces and dashes to '-'.
+ * F16s's admin builds a post's URL this way.
+ */
+export function titleSlug(title) {
+  return String(title || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[_\p{Pd}]/gu, '-').replace(/@/g, '-at-')
+    .replace(/[^-\p{L}\p{N}\s]+/gu, '').replace(/[-\s]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+/**
+ * Handoff posts mark themselves sent once the client has put them up: for
+ * each approved handoff post, look in the client's sitemap.xml for a page
+ * whose last path segment is the post's slug, or the slug the client's admin
+ * makes from its title (with the "-2" it adds when that is taken). Run by the scheduler; returns
+ * what it marked, and per-client problems (a sitemap that won't load).
+ */
+export async function checkHandoffPublished({ fetchFn = fetch } = {}) {
+  const waiting = db.prepare(`
+    SELECT r.id, r.slug, r.title, r.client_id, c.website_url, c.blog_site_url
+    FROM blog_agent_runs r JOIN crm_clients c ON c.id = r.client_id
+    WHERE r.status = 'approved' AND c.blog_publish_target = 'handoff' AND r.slug IS NOT NULL AND r.slug != ''
+  `).all();
+  const byClient = new Map();
+  for (const r of waiting) {
+    if (!byClient.has(r.client_id)) byClient.set(r.client_id, []);
+    byClient.get(r.client_id).push(r);
+  }
+  const marked = [];
+  const problems = [];
+  for (const runsOfClient of byClient.values()) {
+    const site = runsOfClient[0].blog_site_url || runsOfClient[0].website_url;
+    let origin;
+    try { origin = new URL(site).origin; } catch { problems.push({ client_id: runsOfClient[0].client_id, error: 'no website URL' }); continue; }
+    let urls;
+    try { urls = await sitemapUrls(`${origin}/sitemap.xml`, fetchFn); } catch (err) { problems.push({ client_id: runsOfClient[0].client_id, error: err.message }); continue; }
+    const bySlug = new Map();
+    for (const u of urls) {
+      try {
+        const last = new URL(u).pathname.replace(/\/+$/, '').split('/').pop();
+        if (last && !bySlug.has(last)) bySlug.set(last, u);
+      } catch { /* not a URL */ }
+    }
+    for (const r of runsOfClient) {
+      const fromTitle = titleSlug(r.title);
+      let url = bySlug.get(r.slug) || (fromTitle && bySlug.get(fromTitle));
+      if (!url && fromTitle) {
+        const numbered = new RegExp(`^${fromTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-\\d{1,3}$`);
+        for (const [last, u] of bySlug) if (numbered.test(last)) { url = u; break; }
+      }
+      if (!url) continue;
+      const res = markBlogRunSent(r.id, { email: 'sitemap check' }, url);
+      if (res.status === 200) marked.push({ run_id: r.id, url });
+    }
+  }
+  return { marked, problems };
+}
+
 // ------------------------------------------------- repo_file publishing (Mac)
 
 /**

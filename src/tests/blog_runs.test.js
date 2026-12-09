@@ -238,6 +238,56 @@ describe('review, rejection and failure', () => {
     expect(runs.markBlogRunSent(q2.run_id, null, 'https://f16s.example/blog/x').run.published_url).toBe('https://f16s.example/blog/x');
   });
 
+  it('marks handoff posts sent once their slug is in the client sitemap', async () => {
+    const c = makeClient({ target: 'handoff' });
+    db.prepare("UPDATE crm_clients SET website_url = 'https://handoff.example' WHERE id = ?").run(c);
+    runs.addBlogTopics(c, [{ topic: 'Live soon' }]);
+    const [q] = runs.queueBlogRuns({ clientId: c, force: true });
+    runs.claimBlogRuns('test', 1);
+    runs.submitBlogDraft(draft(q.run_id, { slug: 'cargo-guide' }));
+    await runs.approveBlogRun(q.run_id, null);
+    const xml = (locs, index = false) => ({ ok: true, text: async () => (index
+      ? `<sitemapindex>${locs.map((l) => `<sitemap><loc>${l}</loc></sitemap>`).join('')}</sitemapindex>`
+      : `<urlset>${locs.map((l) => `<url><loc>${l}</loc></url>`).join('')}</urlset>`) });
+    // Not up yet (and a "-1" copy doesn't count).
+    let r = await runs.checkHandoffPublished({ fetchFn: async () => xml(['https://handoff.example/blog/cargo-guide-1']) });
+    expect(r.marked.filter((m) => m.run_id === q.run_id)).toEqual([]);
+    expect(runs.getRunRow(q.run_id).status).toBe('approved');
+    // Up, behind a sitemap index.
+    const fetchFn = async (url) => (url.endsWith('/sitemap.xml')
+      ? xml(['https://handoff.example/sitemap-posts.xml'], true)
+      : xml(['https://handoff.example/blog/cargo-guide/']));
+    r = await runs.checkHandoffPublished({ fetchFn });
+    expect(r.marked).toContainEqual({ run_id: q.run_id, url: 'https://handoff.example/blog/cargo-guide/' });
+    expect(runs.getRunRow(q.run_id).status).toBe('published');
+  });
+
+  it('also finds a post the client pasted into their admin, by the address its title makes', async () => {
+    expect(runs.titleSlug("Air Freight in 2026: What's Driving Rates Higher—and How")).toBe('air-freight-in-2026-whats-driving-rates-higher-and-how');
+    const c = makeClient({ target: 'handoff' });
+    db.prepare("UPDATE crm_clients SET website_url = 'https://pasted.example' WHERE id = ?").run(c);
+    runs.addBlogTopics(c, [{ topic: 'Pasted' }]);
+    const [q] = runs.queueBlogRuns({ clientId: c, force: true });
+    runs.claimBlogRuns('test', 1);
+    runs.submitBlogDraft(draft(q.run_id, { slug: 'freight-means', title: "Freight Means Goods: India's Guide" }));
+    await runs.approveBlogRun(q.run_id, null);
+    const fetchFn = async () => ({ ok: true, text: async () => '<urlset><url><loc>https://pasted.example/blog/freight-means-goods-indias-guide-2</loc></url></urlset>' });
+    const r = await runs.checkHandoffPublished({ fetchFn });
+    expect(r.marked).toContainEqual({ run_id: q.run_id, url: 'https://pasted.example/blog/freight-means-goods-indias-guide-2' });
+  });
+
+  it('reports a sitemap that will not load instead of throwing', async () => {
+    const c = makeClient({ target: 'handoff' });
+    db.prepare("UPDATE crm_clients SET website_url = 'https://down.example' WHERE id = ?").run(c);
+    runs.addBlogTopics(c, [{ topic: 'Down site' }]);
+    const [q] = runs.queueBlogRuns({ clientId: c, force: true });
+    runs.claimBlogRuns('test', 1);
+    runs.submitBlogDraft(draft(q.run_id, { slug: 'down-post' }));
+    await runs.approveBlogRun(q.run_id, null);
+    const r = await runs.checkHandoffPublished({ fetchFn: async () => ({ ok: false, status: 503 }) });
+    expect(r.problems.some((p) => p.client_id === c && /503/.test(p.error))).toBe(true);
+  });
+
   it('won\'t mark sent a post that publishes by itself', async () => {
     const c = makeClient({ target: 'repo_file' });
     runs.addBlogTopics(c, [{ topic: 'Repo post' }]);
