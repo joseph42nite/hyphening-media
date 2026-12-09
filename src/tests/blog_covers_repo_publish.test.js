@@ -16,7 +16,8 @@ import { execFileSync } from 'child_process';
 import db from '../../database.js';
 import * as runs from '../services/blogRuns.js';
 import { KNOWN_EVENTS } from '../routes/webhooks.js';
-import { coverPrompt, generateCover, imageFromResponse } from '../../scripts/lib/geminiImage.mjs';
+import { coverPrompt, generateCover, imageFromResponse, shrink } from '../../scripts/lib/geminiImage.mjs';
+import { spawnSync } from 'child_process';
 import { validateRepoBlog, parsePosts, insertArticle, siteLinks, toArticle, siteDate, addPostToRepo } from '../../scripts/lib/repoBlog.mjs';
 import { validateManifest } from '../../scripts/lib/deployManifest.mjs';
 import { publishOne } from '../../scripts/blog_publish_worker.mjs';
@@ -49,7 +50,7 @@ function readyRun(clientId) {
   const id = db.prepare("INSERT INTO blog_agent_runs (client_id, status, requested_by) VALUES (?, 'running', 'test')").run(clientId).lastInsertRowid;
   runs.submitBlogDraft({
     run_id: id, title: 'Sunscreen basics', slug: 'sunscreen-basics', excerpt: 'Short.', content: '# Sunscreen basics\n\nBody text.',
-    tags: ['Sunscreen'], quality_score: 80, blockers: [],
+    tags: ['Sunscreen'], quality_score: 80, blockers: [], cover_image_url: `/blog-covers/blog-run-${id}.webp`,
   });
   return id;
 }
@@ -289,5 +290,32 @@ describe('blog publish worker', () => {
     const r = await publishOne({ ...job(null), client: { name: 'S', repo_path: bare } }, { hookFn: async () => ({}) });
     expect(r.status).toBe('failed');
     expect(r.error).toMatch(/no "blog"/);
+  });
+});
+
+describe('covers go up as .webp', () => {
+  const realPng = () => {
+    const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cover-src-')), 'c.png');
+    const r = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=640x360', '-frames:v', '1', out]);
+    return r.status === 0 ? fs.readFileSync(out) : null;
+  };
+
+  it('turns a drawn PNG into a much smaller WebP', async ({ skip }) => {
+    const png = realPng();
+    if (!png) skip();
+    const img = await shrink({ buf: png, mime: 'image/png' });
+    expect(img.mime).toBe('image/webp');
+    expect(img.buf.subarray(8, 12).toString()).toBe('WEBP');
+    expect(img.buf.length).toBeLessThan(png.length);
+  });
+
+  it('keeps a WebP as it is', async () => {
+    const buf = Buffer.from('RIFF0000WEBPVP8 ');
+    expect(await shrink({ buf, mime: 'image/webp' })).toEqual({ buf, mime: 'image/webp' });
+  });
+
+  it('falls back when ffmpeg is missing', async () => {
+    const buf = Buffer.from('not really a jpeg');
+    expect(await shrink({ buf, mime: 'image/jpeg' }, { ffmpeg: '/nonexistent/ffmpeg' })).toEqual({ buf, mime: 'image/jpeg' });
   });
 });

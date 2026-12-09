@@ -21,7 +21,7 @@
  *   BLOG_PYTHON            Python with the plugin's dependencies (default: Leiter's blogvenv)
  *   BLOG_TIMEOUT_MINUTES   one post's Claude run      (default 45)
  *   VAULT_DIR              vault root                 (default /Volumes/Mac Valhalla/Vault)
- *   GEMINI_API_KEY         covers from Gemini (lib/geminiImage.mjs); without it the Unsplash pick is used
+ *   GEMINI_API_KEY         covers from Gemini (lib/geminiImage.mjs); without it Antigravity draws them overnight
  *   GEMINI_IMAGE_MODEL     Gemini image model         (default gemini-2.5-flash-image)
  *   COVERS_VIA_ANTIGRAVITY=0  don't leave cover requests for Antigravity (lib/coverQueue.mjs)
  *
@@ -149,8 +149,8 @@ function buildPrompt(job, livePosts) {
     '8. `blog-geo`: answer-first sections and a short FAQ from real questions people ask.',
     `9. \`blog-schema\`: BlogPosting JSON-LD${healthcare ? ' (with the reviewer if given)' : ''}; FAQPage only if the FAQ is real.`,
     geminiCover
-      ? `10. Cover: an image model draws it from your \`cover_prompt\`: one or two sentences naming a concrete scene or object that fits the post (no text in the image, no real people${healthcare ? ', and for this clinic no patients, faces, skin close-ups or before/after' : ''}). Also give one Unsplash photo URL (https://images.unsplash.com/photo-...?w=1200&q=80) as a fallback, not used by a live post below, and alt text that describes the cover.`
-      : '10. Cover: one Unsplash photo URL (https://images.unsplash.com/photo-...?w=1200&q=80) that fits the post, not used by a live post below, with alt text.',
+      ? `10. Cover: an image model draws it from your \`cover_prompt\`: one or two sentences naming a concrete scene or object that fits the post (no text in the image, no real people${healthcare ? ', and for this clinic no patients, faces, skin close-ups or before/after' : ''}). Give alt text that describes the cover. Do not pick a stock photo (no Unsplash or other photo sites).`
+      : '10. Cover: none from you (no stock photos); give only alt text describing what a cover for this post would show.',
     p.blog_audio_enabled ? '11. Audio: a spoken summary of the post, 180-230 words (the narrator refuses anything over two minutes), plain sentences, no headings or URLs.' : '',
     '',
     '## Live posts (for duplicates and internal links)',
@@ -165,7 +165,7 @@ function buildPrompt(job, livePosts) {
       title: 'string', slug: 'kebab-case', excerpt: '1-2 sentences', meta_title: '<=60 chars', meta_description: '<=155 chars',
       meta_keywords: 'comma, separated', category: 'string', tags: ['string'],
       internal_links: [{ url: 'https://...', anchor: 'string' }],
-      cover_image_url: 'https://images.unsplash.com/...', cover_alt: 'string',
+      cover_alt: 'string',
       ...(geminiCover ? { cover_prompt: 'the scene for the image model' } : {}),
       schema_json: { '@context': 'https://schema.org', '@type': 'BlogPosting' },
       evidence: { serp_urls: ['https://...'], sources_checked: 0, closest_live_posts: ['string'], angle: 'string', skills_run: ['blog-brief'] },
@@ -199,19 +199,6 @@ async function qualityScore(dir, meta, body, bar, { author, siteHost }) {
     return { score: Number.isFinite(checked.score) ? Math.round(checked.score) : null, issues: (checked.issues || []).map(i => i.issue).slice(0, 10) };
   } catch {
     return { score: null, note: `quality gate gave no JSON: ${(res.err || res.out).slice(0, 200)}` };
-  }
-}
-
-async function checkCover(url, livePosts) {
-  if (!url || !/^https:\/\//.test(url)) return 'no cover image URL';
-  if (livePosts.some(l => l.cover && l.cover.split('?')[0] === url.split('?')[0])) return 'cover image is already used by a live post';
-  try {
-    const res = await fetch(url, { method: 'GET', redirect: 'follow', signal: AbortSignal.timeout(15000) });
-    const type = res.headers.get('content-type') || '';
-    if (!res.ok || !type.startsWith('image/')) return `cover image returned HTTP ${res.status} ${type}`;
-    return null;
-  } catch (err) {
-    return `cover image unreachable (${err.message})`;
   }
 }
 
@@ -290,8 +277,10 @@ async function runJob(job) {
     });
     if (quality.note) blockers.push(quality.note);
     else if (quality.score < bar) blockers.push(`quality score ${quality.score} is below the bar of ${bar}`);
-    // Gemini first; the Unsplash pick only when there is no key or it fails.
-    let coverUrl = meta.cover_image_url;
+    // Covers are our own, drawn and stored as .webp: Gemini now when there is
+    // a key, else Antigravity overnight. No stock photos: until its cover is
+    // attached a draft can't be approved (approveBlogRun refuses it).
+    let coverUrl = null;
     let generated = false;
     if (process.env.GEMINI_API_KEY && meta.cover_prompt) {
       await log(job.run_id, 'Drawing the cover with Gemini...');
@@ -308,15 +297,16 @@ async function runJob(job) {
           generated = true;
           await log(job.run_id, `Cover drawn by ${img.model}.`);
         } else {
-          await log(job.run_id, `Cover not stored (${stored?.summary || 'no reply'}); using the Unsplash pick.`);
+          await log(job.run_id, `Cover not stored (${stored?.summary || 'no reply'}); Antigravity draws it overnight.`);
         }
       } else {
-        await log(job.run_id, `${img.problem}; using the Unsplash pick.`);
+        await log(job.run_id, `${img.problem}; Antigravity draws it overnight.`);
       }
     }
-    if (!generated) {
-      const coverProblem = await checkCover(coverUrl, livePosts);
-      if (coverProblem) blockers.push(coverProblem);
+    if (!generated && !(coverQueue.enabled() && meta.cover_prompt)) {
+      blockers.push(meta.cover_prompt
+        ? 'no cover: Gemini has no key or failed and Antigravity covers are off (COVERS_VIA_ANTIGRAVITY=0)'
+        : 'no cover: the draft gave no cover_prompt to draw from');
     }
     const healthcareCover = config.pipeline.blog_compliance_profile === 'healthcare';
     const dup = livePosts.find(l => normTitle(l.title) === normTitle(meta.title));
@@ -342,7 +332,7 @@ async function runJob(job) {
         runId: job.run_id, client: name, title: meta.title, topic: job.topic?.topic,
         prompt: coverPrompt(meta.cover_prompt, { healthcare: healthcareCover, brand: config.onboarding?.brand_positioning || '' }),
       });
-      await log(job.run_id, 'Cover requested from Antigravity (drawn overnight); the Unsplash pick stands until then.');
+      await log(job.run_id, 'Cover requested from Antigravity (drawn overnight); the post can be approved once it is attached.');
     }
 
     if (config.pipeline.blog_audio_enabled) {

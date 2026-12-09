@@ -101,16 +101,19 @@ router.get('/', (req, res) => {
     // Get posts (without full content for listing)
     const posts = db.prepare(`
       SELECT id, title, slug, excerpt, cover_image_url, audio_url, author, category, tags,
-             meta_title, meta_description, status, published_at, created_at, updated_at
+             meta_title, meta_description, status, published_at, created_at, updated_at,
+             content
       ${query}
       ORDER BY published_at DESC, created_at DESC
       LIMIT ? OFFSET ?
     `).all(...params, limitNum, offset);
 
-    // Add read_time estimate
-    const postsWithMeta = posts.map(p => ({
+    // Read time comes from the full article, same as GET /:slug; the content
+    // itself is dropped so the listing stays light. (It used the excerpt,
+    // which made every card say "1 min read".)
+    const postsWithMeta = posts.map(({ content, ...p }) => ({
       ...p,
-      read_time: estimateReadTime(p.excerpt || ''),
+      read_time: estimateReadTime(content || p.excerpt || ''),
     }));
 
     // Get unique categories for filter tabs
