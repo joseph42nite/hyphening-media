@@ -4,6 +4,7 @@ import { ArrowRight, ArrowLeft, Share2, Check, Sparkles, Layers, Cpu, TrendingUp
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import EnquiryForm from '../components/EnquiryForm';
+import { META_PIXEL_BY_CAPABILITY, trackPageView, trackLead } from '../lib/metaPixel';
 import SEOHead from '../components/SEOHead';
 import CapabilityCard from '../components/CapabilityCard';
 import { PILLARS_LIST, PILLARS_BY_SLUG } from '../data/pillarsData';
@@ -24,6 +25,12 @@ function CapabilityDetail({ slug }) {
     }
     window.scrollTo(0, 0);
   }, [slug, pillar, navigate]);
+
+  // Meta Pixel only on the pages listed in META_PIXEL_BY_CAPABILITY.
+  const pixelId = META_PIXEL_BY_CAPABILITY[slug];
+  useEffect(() => {
+    if (pillar && pixelId) trackPageView(pixelId);
+  }, [slug, pillar, pixelId]);
 
   useEffect(() => {
     const body = document.body;
@@ -132,6 +139,7 @@ function CapabilityDetail({ slug }) {
               focus={pillar.title}
               messagePlaceholder={`What do you need from ${pillar.title}? Timelines, budget, current setup...`}
               submitLabel="Send Enquiry"
+              onSuccess={pixelId ? () => trackLead(pixelId, { content_name: pillar.title }) : undefined}
             />
           </aside>
           </div>

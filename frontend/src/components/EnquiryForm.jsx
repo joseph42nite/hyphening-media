@@ -11,6 +11,8 @@ const FALLBACK_ERROR = 'Could not send. Please email deepanjan@hypheningmedia.co
  *            SOURCES in src/routes/publicLeads.js, e.g. 'footer' or
  *            'capability:web-development'.
  *   focus  — optional service of interest, saved as the lead's industry/focus.
+ *   onSuccess — optional callback after the server accepts the enquiry
+ *            (e.g. a Meta Pixel Lead event).
  */
 export default function EnquiryForm({
   source,
@@ -18,6 +20,7 @@ export default function EnquiryForm({
   messagePlaceholder = 'What channels are you focused on? Tell us about your creative goals...',
   submitLabel = 'Submit Details',
   id,
+  onSuccess,
 }) {
   const [submitted, setSubmitted] = useState(false);
   const [sending, setSending] = useState(false);
@@ -58,6 +61,7 @@ export default function EnquiryForm({
         throw new Error(d.error || FALLBACK_ERROR);
       }
       setSubmitted(true);
+      onSuccess?.();
     } catch (err) {
       setFormError(err.message || FALLBACK_ERROR);
     } finally {

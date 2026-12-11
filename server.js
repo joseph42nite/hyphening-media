@@ -98,13 +98,14 @@ app.use(helmet({
   contentSecurityPolicy: IS_PROD ? {
     directives: {
       defaultSrc: ["'self'"],
-      scriptSrc: ["'self'", "'unsafe-inline'", "https://www.googletagmanager.com"],
+      scriptSrc: ["'self'", "'unsafe-inline'", "https://www.googletagmanager.com", "https://connect.facebook.net"],
       styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
       // The landing page's font sheet inlines its woff2 files as base64
       // data: URIs, so data: has to be allowed or every face is blocked.
       fontSrc: ["'self'", "data:", "https://fonts.gstatic.com"],
       imgSrc: ["'self'", "data:", "https:"],
-      connectSrc: ["'self'", "https://*.google-analytics.com", "https://*.analytics.google.com", "https://*.googletagmanager.com"],
+      // Meta Pixel (Web Development page only; frontend/src/lib/metaPixel.js) loads from connect.facebook.net and reports to www.facebook.com.
+      connectSrc: ["'self'", "https://*.google-analytics.com", "https://*.analytics.google.com", "https://*.googletagmanager.com", "https://www.facebook.com", "https://connect.facebook.net"],
       frameSrc: [
         "'self'",
         "https://www.youtube.com",
