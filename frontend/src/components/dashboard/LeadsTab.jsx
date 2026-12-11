@@ -5,6 +5,7 @@ import {
   ExternalLink, X, Settings2, ChevronLeft, ChevronRight, RefreshCw
 } from 'lucide-react';
 import { API_BASE, authFetch } from '../../api.js';
+import { PILLARS_LIST } from '../../data/pillarsData';
 
 // Segment / Industry icon helper
 function getSegmentIcon(segment) {
@@ -97,9 +98,13 @@ function sortLeadsForTab(status, list) {
   });
 }
 
+// Which website form a lead came from. Sources are allowed in src/routes/publicLeads.js.
 const WEBSITE_FORM_LABELS = {
   'website:footer': 'Homepage contact form',
   'website:kage': 'Kage partner form',
+  'website:landing:digital-marketing-agency-bengaluru': 'Bengaluru digital marketing page',
+  'website:landing:d2c-marketing-agency-bengaluru': 'Bengaluru D2C page',
+  ...Object.fromEntries(PILLARS_LIST.map(p => [`website:capability:${p.slug}`, `${p.title} page`])),
 };
 
 // Web Audio synthesizer chime for 12 PM follow-up reminder
@@ -888,7 +893,7 @@ export default function LeadsTab({
                             title={`Submitted via ${WEBSITE_FORM_LABELS[lead.source] || 'website form'} on ${lead.created_at} UTC`}
                             style={{ fontSize: '0.68rem', fontWeight: 700, padding: '2px 6px', borderRadius: '4px', display: 'inline-flex', alignItems: 'center', gap: '3px', background: 'rgba(56, 189, 248, 0.14)', color: '#38bdf8', border: '1px solid rgba(56, 189, 248, 0.35)' }}
                           >
-                            <Globe size={11} /> Website form
+                            <Globe size={11} /> {WEBSITE_FORM_LABELS[lead.source] || 'Website form'}
                           </span>
                           {lead.spam_reason && (lead.status === 'Spam' ? (
                             <span title={lead.spam_reason} style={{ fontSize: '0.68rem', fontWeight: 700, padding: '2px 6px', borderRadius: '4px', background: 'rgba(239, 68, 68, 0.15)', color: '#f87171' }}>

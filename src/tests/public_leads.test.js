@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import express from 'express';
 import db from '../../database.js';
-import publicLeadsRouter, { flagNewDomain } from '../routes/publicLeads.js';
+import publicLeadsRouter, { flagNewDomain, leadSource, SOURCES } from '../routes/publicLeads.js';
+import { PILLARS_BY_SLUG } from '../../frontend/src/data/pillarsData.js';
 import {
   issueFormToken,
   checkFormToken,
@@ -131,5 +132,22 @@ describe('POST /api/public/leads', () => {
 
   it('returns 400 for invalid input', async () => {
     expect((await post({ name: '', email: 'x' })).status).toBe(400);
+  });
+});
+
+// The form limiter allows 5 POSTs an hour, all used above, so page sources are checked directly.
+describe('website form sources', () => {
+  it('records which capability or landing page a lead came from', () => {
+    expect(leadSource('footer')).toBe('website:footer');
+    expect(leadSource('capability:web-development')).toBe('website:capability:web-development');
+    expect(leadSource('capability:news-media-pr')).toBe('website:capability:news-media-pr');
+    expect(leadSource('landing:d2c-marketing-agency-bengaluru')).toBe('website:landing:d2c-marketing-agency-bengaluru');
+    expect(leadSource('landing:digital-marketing-agency-bengaluru')).toBe('website:landing:digital-marketing-agency-bengaluru');
+  });
+
+  it('allows every capability page and saves anything else as unknown', () => {
+    for (const slug of Object.keys(PILLARS_BY_SLUG)) expect(SOURCES.has(`capability:${slug}`)).toBe(true);
+    expect(leadSource('capability:not-a-page')).toBe('website:unknown');
+    expect(leadSource(undefined)).toBe('website:unknown');
   });
 });

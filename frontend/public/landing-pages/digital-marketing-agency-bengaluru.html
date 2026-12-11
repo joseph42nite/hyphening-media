@@ -15,6 +15,7 @@ main{max-width:760px;margin:0 auto;padding:48px 20px}
 a{color:#ff5a3c}
 h1,h2{line-height:1.2}
 </style>
+<link rel="stylesheet" href="/landing-pages/enquiry-form.css">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -32,6 +33,20 @@ h1,h2{line-height:1.2}
 <main>
 <h1>Digital Marketing and Social Media Agency in Bengaluru (Bangalore)</h1>
 <p>Hyphening Media is a Bengaluru-based creative operations and marketing agency for D2C, B2B, F&amp;B and healthcare brands. We script, shoot, produce and measure the work ourselves, so a campaign and its numbers sit under one roof.</p>
+
+<form class="enquiry-panel" id="enquire" data-enquiry-source="landing:digital-marketing-agency-bengaluru" data-enquiry-focus="Digital marketing (Bengaluru)">
+<h2>Tell us about your brand</h2>
+<p class="enquiry-sub">Share what you need and our team will reply within 24 hours.</p>
+<div class="enquiry-grid">
+<label class="enquiry-field"><span>Name *</span><input type="text" name="name" placeholder="Enter your name" required autocomplete="name"></label>
+<label class="enquiry-field"><span>Email address *</span><input type="email" name="email" placeholder="name@company.com" required autocomplete="email"></label>
+<label class="enquiry-field full"><span>Company name / website</span><input type="text" name="company" placeholder="e.g. Acme Foods" autocomplete="organization"></label>
+<label class="enquiry-field full"><span>What are your goals?</span><textarea name="message" rows="4" placeholder="What are you selling, who to, and what should marketing deliver?"></textarea></label>
+</div>
+<div class="enquiry-honeypot" aria-hidden="true"><label>Leave this field empty <input type="text" name="website_url" tabindex="-1" autocomplete="off"></label></div>
+<div class="enquiry-error" role="alert" data-enquiry-error hidden></div>
+<button type="submit" class="enquiry-submit">Send enquiry</button>
+</form>
 
 <h2>Social media marketing in Bengaluru</h2>
 <p>Daily management across Instagram, YouTube and LinkedIn: posting, engagement, creator and influencer collaborations, and a weekly view of what is moving. See <a href="/capabilities/social-media-ops">social media operations</a>.</p>
@@ -60,5 +75,6 @@ Nikoo, Bharatiya City, Bengaluru 560064<br>
 </address>
 <p><a href="/landing-pages/d2c-marketing-agency-bengaluru">D2C marketing agency in Bengaluru</a> · <a href="/">Back to Hyphening Media</a></p>
 </main>
+<script src="/landing-pages/enquiry-form.js" defer></script>
 </body>
 </html>

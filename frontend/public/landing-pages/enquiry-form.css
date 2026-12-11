@@ -1,0 +1,64 @@
+/* Enquiry form for the static landing pages; see enquiry-form.js. */
+.enquiry-panel {
+  margin: 28px 0 40px;
+  background: rgba(10, 14, 18, 0.85);
+  border: 1px solid rgba(223, 231, 224, 0.14);
+  border-radius: 16px;
+  padding: 28px 24px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6), 0 0 30px rgba(224, 35, 28, 0.1);
+  position: relative;
+}
+.enquiry-panel h2 { margin: 0 0 6px; font-size: 1.3rem; }
+.enquiry-panel .enquiry-sub { margin: 0 0 18px; color: #909b95; font-size: 0.92rem; }
+.enquiry-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.enquiry-field { display: block; }
+.enquiry-field.full { grid-column: 1 / -1; }
+.enquiry-field span {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 600;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: #aab4ad;
+}
+.enquiry-field input,
+.enquiry-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  background: rgba(5, 7, 10, 0.75);
+  border: 1px solid rgba(223, 231, 224, 0.15);
+  color: #dfe7e0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 0.95rem;
+  outline: none;
+}
+.enquiry-field textarea { resize: vertical; }
+.enquiry-field input:focus,
+.enquiry-field textarea:focus { border-color: #e0231c; box-shadow: 0 0 12px rgba(224, 35, 28, 0.3); }
+.enquiry-honeypot { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.enquiry-error { color: #ff5a3c; font-size: 0.88rem; margin-top: 12px; }
+.enquiry-submit {
+  margin-top: 18px;
+  width: 100%;
+  padding: 14px;
+  font: inherit;
+  font-weight: 600;
+  font-size: 0.95rem;
+  background: #e0231c;
+  color: #fff;
+  border: none;
+  border-radius: 10px;
+  cursor: pointer;
+  box-shadow: 0 0 24px rgba(224, 35, 28, 0.45);
+}
+.enquiry-submit:hover:not(:disabled) { background: #ff382e; }
+.enquiry-submit:disabled { opacity: 0.7; cursor: wait; }
+.enquiry-thanks { text-align: center; }
+.enquiry-thanks h3 { margin: 0 0 8px; font-size: 1.4rem; }
+.enquiry-thanks p { margin: 0; color: #aab4ad; }
+@media (max-width: 600px) {
+  .enquiry-grid { grid-template-columns: 1fr; }
+}
