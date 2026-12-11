@@ -31,6 +31,7 @@ const CAPABILITY_SLUGS = [
 // Bump these only when the page's own copy changes.
 const HOME_LASTMOD = '2026-10-24';
 const CAPABILITIES_LASTMOD = '2026-10-08';
+const LEGAL_LASTMOD = '2026-12-11';
 
 function escapeXml(str) {
   if (!str) return '';
@@ -98,6 +99,8 @@ router.get('/sitemap.xml', (req, res) => {
       { url: '/landing-pages/digital-marketing-agency-bengaluru', lastmod: '2026-11-05' },
       { url: '/landing-pages/d2c-marketing-agency-bengaluru', lastmod: '2026-11-08' },
       ...CAPABILITY_SLUGS.map((slug) => ({ url: `/capabilities/${slug}`, lastmod: CAPABILITIES_LASTMOD })),
+      { url: '/privacy-policy', lastmod: LEGAL_LASTMOD },
+      { url: '/terms', lastmod: LEGAL_LASTMOD },
     ];
 
     let xml = `<?xml version="1.0" encoding="UTF-8"?>\n`;

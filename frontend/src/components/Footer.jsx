@@ -149,7 +149,10 @@ export default function Footer({ showCta = true }) {
         {/* Bottom Bar */}
         <div className="footer-bottom">
           <span>© {new Date().getFullYear()} HYPHENING MEDIA (Hyphening Marketing LLP). All rights reserved.</span>
-          <span>Creative Operations Agency</span>
+          <span className="footer-legal">
+            <Link to="/privacy-policy">Privacy Policy</Link>
+            <Link to="/terms">Terms and Conditions</Link>
+          </span>
         </div>
       </footer>
     </>
