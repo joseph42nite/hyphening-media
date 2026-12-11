@@ -50,7 +50,8 @@ h1,h2{line-height:1.2}
 <div class="enquiry-grid">
 <label class="enquiry-field"><span>Name *</span><input type="text" name="name" placeholder="Enter your name" required autocomplete="name"></label>
 <label class="enquiry-field"><span>Email address *</span><input type="email" name="email" placeholder="name@company.com" required autocomplete="email"></label>
-<label class="enquiry-field full"><span>Company name / website</span><input type="text" name="company" placeholder="e.g. Acme Foods" autocomplete="organization"></label>
+<label class="enquiry-field"><span>Phone number *</span><input type="tel" name="phone" inputmode="tel" placeholder="+91 98765 43210" required autocomplete="tel" pattern="\+?[0-9 \(\)\-.]{7,30}" title="Phone number, e.g. +91 98765 43210"></label>
+<label class="enquiry-field"><span>Company name / website</span><input type="text" name="company" placeholder="e.g. Acme Foods" autocomplete="organization"></label>
 <label class="enquiry-field full"><span>What are your goals?</span><textarea name="message" rows="4" placeholder="What are you selling, who to, and what should marketing deliver?"></textarea></label>
 </div>
 <div class="enquiry-honeypot" aria-hidden="true"><label>Leave this field empty <input type="text" name="website_url" tabindex="-1" autocomplete="off"></label></div>

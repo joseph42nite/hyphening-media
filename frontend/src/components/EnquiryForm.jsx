@@ -22,7 +22,7 @@ export default function EnquiryForm({
   const [submitted, setSubmitted] = useState(false);
   const [sending, setSending] = useState(false);
   const [formError, setFormError] = useState('');
-  const [formData, setFormData] = useState({ name: '', email: '', company: '', message: '' });
+  const [formData, setFormData] = useState({ name: '', email: '', phone: '', company: '', message: '' });
   // Honeypot — off-screen field only bots fill. Must match HONEYPOT_FIELD in src/services/leadSpam.js.
   const [websiteUrl, setWebsiteUrl] = useState('');
   // Signed load-time token; the server rejects forms submitted too fast after it.
@@ -88,6 +88,11 @@ export default function EnquiryForm({
       <label className="enquiry-field">
         <span>Email Address *</span>
         <input type="email" placeholder="name@company.com" value={formData.email} onChange={set('email')} required autoComplete="email" />
+      </label>
+
+      <label className="enquiry-field">
+        <span>Phone Number *</span>
+        <input type="tel" inputMode="tel" placeholder="+91 98765 43210" value={formData.phone} onChange={set('phone')} required autoComplete="tel" pattern="\+?[0-9 \(\)\-.]{7,30}" title="Phone number, e.g. +91 98765 43210" />
       </label>
 
       <label className="enquiry-field">

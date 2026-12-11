@@ -77,12 +77,13 @@ router.post('/', async (req, res) => {
 
     const info = db.prepare(`
       INSERT INTO leads (
-        client_name, company_name, email, notes, industry, status, source, spam_reason, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+        client_name, company_name, email, phone, notes, industry, status, source, spam_reason, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
     `).run(
       data.name,
       data.company || null,
       data.email,
+      data.phone,
       data.message || null,
       data.focus || null,
       spamReason ? 'Spam' : 'New',
