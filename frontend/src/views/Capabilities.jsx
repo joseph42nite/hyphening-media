@@ -3,6 +3,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import { ArrowRight, ArrowLeft, Share2, Check, Sparkles, Layers, Cpu, TrendingUp, Compass, Award, ExternalLink, ShieldCheck } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
+import EnquiryForm from '../components/EnquiryForm';
 import SEOHead from '../components/SEOHead';
 import CapabilityCard from '../components/CapabilityCard';
 import { PILLARS_LIST, PILLARS_BY_SLUG } from '../data/pillarsData';
@@ -104,7 +105,8 @@ function CapabilityDetail({ slug }) {
             </div>
           </div>
 
-          {/* Header */}
+          {/* Top: intro beside the enquiry form; all details follow below */}
+          <div className="capability-top-grid">
           <header className="blog-article-header">
             <div className="blog-article-meta-tags">
               <span className="blog-card-category-badge" style={{ borderColor: 'rgba(224, 35, 28, 0.4)', color: '#ff6b64' }}>
@@ -119,6 +121,20 @@ function CapabilityDetail({ slug }) {
             <p className="capability-tagline-text">{pillar.tagline}</p>
             <p className="blog-article-lead-excerpt">{pillar.summary}</p>
           </header>
+
+          <aside className="capability-enquiry" aria-labelledby="capability-enquiry-title">
+            <h2 className="capability-enquiry-title" id="capability-enquiry-title">Enquire about {pillar.title}</h2>
+            <p className="capability-enquiry-sub">Tell us what you need. Our team replies within 24 hours.</p>
+            <EnquiryForm
+              key={pillar.slug}
+              id="enquire"
+              source={`capability:${pillar.slug}`}
+              focus={pillar.title}
+              messagePlaceholder={`What do you need from ${pillar.title}? Timelines, budget, current setup...`}
+              submitLabel="Send Enquiry"
+            />
+          </aside>
+          </div>
 
           {/* Featured Visual Frame */}
           <div className="blog-article-featured-img-wrap capability-hero-frame">
@@ -241,8 +257,17 @@ function CapabilityDetail({ slug }) {
                 Partner with Hyphening Media for full-spectrum execution with zero overhead. Let's discuss your targets.
               </p>
             </div>
-            <a href="/#eternity" className="capability-cta-btn">
-              <span>Initiate Partnership</span>
+            <a
+              href="#enquire"
+              className="capability-cta-btn"
+              onClick={(e) => {
+                e.preventDefault();
+                const form = document.getElementById('enquire');
+                form?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                form?.querySelector('input')?.focus({ preventScroll: true });
+              }}
+            >
+              <span>Enquire Now</span>
               <ArrowRight size={16} />
             </a>
           </div>

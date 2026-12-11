@@ -22,9 +22,25 @@ import {
   checkDomainAge,
 } from '../services/leadSpam.js';
 import { lookupDomainCreated } from '../services/domainAge.js';
+import { PILLARS_BY_SLUG } from '../../frontend/src/data/pillarsData.js';
 
 const router = Router();
-const SOURCES = new Set(['footer', 'kage']);
+
+// Forms allowed to post here. Anything else is saved as 'website:unknown'.
+// Capability pages post 'capability:<slug>', static landing pages 'landing:<slug>';
+// the Leads tab labels each one (WEBSITE_FORM_LABELS in LeadsTab.jsx).
+export const LANDING_PAGE_SLUGS = ['digital-marketing-agency-bengaluru', 'd2c-marketing-agency-bengaluru'];
+export const SOURCES = new Set([
+  'footer',
+  'kage',
+  ...Object.keys(PILLARS_BY_SLUG).map(slug => `capability:${slug}`),
+  ...LANDING_PAGE_SLUGS.map(slug => `landing:${slug}`),
+]);
+
+/** The leads.source value saved for a form's posted source. */
+export function leadSource(raw) {
+  return `website:${SOURCES.has(raw) ? raw : 'unknown'}`;
+}
 
 router.use(leadFormLimiter);
 
@@ -45,7 +61,7 @@ router.post('/', async (req, res) => {
   const { error, data } = validateLeadInput(body);
   if (error) return res.status(400).json({ error });
 
-  const source = `website:${SOURCES.has(body.source) ? body.source : 'unknown'}`;
+  const source = leadSource(body.source);
 
   try {
     // 3. Duplicate — same person, same message within 10 minutes (double clicks, retries).
