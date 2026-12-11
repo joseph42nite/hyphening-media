@@ -26,6 +26,7 @@
       var body = {
         name: fd.get('name') || '',
         email: fd.get('email') || '',
+        phone: fd.get('phone') || '',
         company: fd.get('company') || '',
         message: fd.get('message') || '',
         source: form.getAttribute('data-enquiry-source'),

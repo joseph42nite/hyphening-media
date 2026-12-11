@@ -42,7 +42,9 @@ export function checkFormToken(token, now = Date.now()) {
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const LIMITS = { name: 100, email: 254, company: 200, focus: 200, message: 5000 };
+const LIMITS = { name: 100, email: 254, phone: 30, company: 200, focus: 200, message: 5000 };
+// Digits plus the usual separators; 7–15 digits covers Indian numbers with or without +91, and international ones.
+const PHONE_CHARS_RE = /^\+?[\d\s\-().]+$/;
 
 /**
  * Normalise and validate the submitted fields.
@@ -53,6 +55,7 @@ export function validateLeadInput(body = {}) {
   const data = {
     name: str(body.name),
     email: str(body.email).toLowerCase(),
+    phone: str(body.phone).replace(/\s+/g, ' '),
     company: str(body.company),
     focus: str(body.focus),
     message: str(body.message),
@@ -60,6 +63,9 @@ export function validateLeadInput(body = {}) {
 
   if (!data.name) return { error: 'Please enter your name.' };
   if (!data.email || !EMAIL_RE.test(data.email)) return { error: 'Please enter a valid email address.' };
+  if (!data.phone) return { error: 'Please enter your phone number.' };
+  const digits = data.phone.replace(/\D/g, '').length;
+  if (!PHONE_CHARS_RE.test(data.phone) || digits < 7 || digits > 15) return { error: 'Please enter a valid phone number.' };
   for (const [field, max] of Object.entries(LIMITS)) {
     if (data[field].length > max) return { error: `${field[0].toUpperCase() + field.slice(1)} is too long (max ${max} characters).` };
   }

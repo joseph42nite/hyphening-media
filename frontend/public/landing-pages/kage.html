@@ -2607,13 +2607,17 @@ html.in-iframe #nav{
       </div>
       <div class="partner-form-row">
         <div class="partner-form-group">
+          <label class="partner-form-label" for="pPhone">Phone Number <span class="req">*</span></label>
+          <input class="partner-form-input" type="tel" id="pPhone" name="phone" inputmode="tel" placeholder="+91 98765 43210" autocomplete="tel" pattern="\+?[0-9 \(\)\-.]{7,30}" title="Phone number, e.g. +91 98765 43210" required>
+        </div>
+        <div class="partner-form-group">
           <label class="partner-form-label" for="pBrand">Brand / Company <span class="req">*</span></label>
           <input class="partner-form-input" type="text" id="pBrand" name="brand" placeholder="Your Brand (D2C / B2B / Healthcare / F&B)" required>
         </div>
-        <div class="partner-form-group">
-          <label class="partner-form-label" for="pService">Area of Focus</label>
-          <input class="partner-form-input" type="text" id="pService" name="service" placeholder="Creative Ops, Video, Growth, Web/App...">
-        </div>
+      </div>
+      <div class="partner-form-group">
+        <label class="partner-form-label" for="pService">Area of Focus</label>
+        <input class="partner-form-input" type="text" id="pService" name="service" placeholder="Creative Ops, Video, Growth, Web/App...">
       </div>
       <div class="partner-form-group">
         <label class="partner-form-label" for="pMessage">Project Brief & Goals <span class="req">*</span></label>

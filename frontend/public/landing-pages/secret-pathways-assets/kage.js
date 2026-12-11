@@ -3380,11 +3380,12 @@ function wirePartnerForm() {
     e.preventDefault();
     const name = (document.getElementById('pName')?.value || '').trim();
     const email = (document.getElementById('pEmail')?.value || '').trim();
+    const phone = (document.getElementById('pPhone')?.value || '').trim();
     const brand = (document.getElementById('pBrand')?.value || '').trim();
     const service = (document.getElementById('pService')?.value || '').trim();
     const message = (document.getElementById('pMessage')?.value || '').trim();
 
-    if (!name || !email || !brand || !message) {
+    if (!name || !email || !phone || !brand || !message) {
       showStatus('<span style="color:#e0231c;">Please fill out all required fields marked with *.</span>', true);
       return;
     }
@@ -3397,7 +3398,7 @@ function wirePartnerForm() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name, email, company: brand, focus: service, message,
+          name, email, phone, company: brand, focus: service, message,
           source: 'kage',
           token: formToken,
           website_url: document.getElementById('pWebsiteUrl')?.value || '',

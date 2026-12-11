@@ -32,8 +32,19 @@ describe('Lead bot checks', () => {
   it('validates required fields and lengths', () => {
     expect(validateLeadInput({ email: 'a@b.com' }).error).toMatch(/name/);
     expect(validateLeadInput({ name: 'A', email: 'nope' }).error).toMatch(/email/);
-    expect(validateLeadInput({ name: 'A', email: 'a@b.com', message: 'x'.repeat(5001) }).error).toMatch(/too long/);
-    expect(validateLeadInput({ name: ' Ana ', email: 'ANA@Brand.com ' }).data).toMatchObject({ name: 'Ana', email: 'ana@brand.com' });
+    expect(validateLeadInput({ name: 'A', email: 'a@b.com', phone: '9876543210', message: 'x'.repeat(5001) }).error).toMatch(/too long/);
+    expect(validateLeadInput({ name: ' Ana ', email: 'ANA@Brand.com ', phone: ' +91  98765 43210 ' }).data).toMatchObject({ name: 'Ana', email: 'ana@brand.com', phone: '+91 98765 43210' });
+  });
+
+  it('requires a real-looking phone number', () => {
+    const base = { name: 'A', email: 'a@b.com' };
+    expect(validateLeadInput(base).error).toMatch(/phone number/);
+    for (const bad of ['12345', 'call me', '98765abc43', '+91 ' + '9'.repeat(16)]) {
+      expect(validateLeadInput({ ...base, phone: bad }).error).toMatch(/valid phone/);
+    }
+    for (const good of ['9876543210', '+91 98765 43210', '(080) 4123-4567', '+1 415.555.0123']) {
+      expect(validateLeadInput({ ...base, phone: good }).data.phone).toBe(good);
+    }
   });
 
   it('flags spammy content but not normal enquiries', () => {
@@ -107,18 +118,18 @@ describe('POST /api/public/leads', () => {
   });
 
   it('saves a clean lead as New with its source, and dedupes a resubmit', async () => {
-    const body = { name: 'Test Person', email: testEmail, company: 'Test Co', message: 'Hello', source: 'footer', token: issueFormToken(Date.now() - 10_000) };
+    const body = { name: 'Test Person', email: testEmail, phone: '+91 98765 43210', company: 'Test Co', message: 'Hello', source: 'footer', token: issueFormToken(Date.now() - 10_000) };
     expect((await post(body)).status).toBe(200);
     expect((await post(body)).status).toBe(200);
 
     const rows = db.prepare('SELECT * FROM leads WHERE email = ?').all(testEmail);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ status: 'New', source: 'website:footer', spam_reason: null });
+    expect(rows[0]).toMatchObject({ status: 'New', source: 'website:footer', phone: '+91 98765 43210', spam_reason: null });
   });
 
   it('stores a too-fast submission as Spam but still answers ok', async () => {
     const email = `lead-test-fast-${Date.now()}@example.com`;
-    const res = await post({ name: 'Fast Bot', email, message: 'hi', source: 'kage', token: issueFormToken() });
+    const res = await post({ name: 'Fast Bot', email, phone: '9876543210', message: 'hi', source: 'kage', token: issueFormToken() });
     expect(await res.json()).toEqual({ ok: true });
     expect(db.prepare('SELECT status FROM leads WHERE email = ?').get(email).status).toBe('Spam');
   });
