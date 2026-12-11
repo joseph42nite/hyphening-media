@@ -166,7 +166,7 @@ const SLUG_EXISTS_SQL = {
  * known, so an outage never 404s real posts.
  */
 export function isKnownPath(pathname) {
-  if (/^\/(blog|case-studies|capabilities|login|dashboard)?$/.test(pathname)) return true;
+  if (/^\/(blog|case-studies|capabilities|login|dashboard|privacy-policy|terms)?$/.test(pathname)) return true;
   if (/^\/portal\/[^/]+$/.test(pathname)) return true;
   const m = pathname.match(/^\/(blog|case-studies|capabilities)\/([^/]+)$/);
   if (!m) return false;
@@ -224,6 +224,14 @@ const INDEX_META = {
   '/case-studies': {
     title: 'Case Studies — Hyphening Media | Client Results',
     description: 'Real client results from Hyphening Media — brand growth, content engines, and measurable performance gains.',
+  },
+  '/privacy-policy': {
+    title: 'Privacy Policy — Hyphening Media',
+    description: 'How Hyphening Media (Hyphening Marketing LLP) collects, uses and protects personal data on hypheningmedia.com.',
+  },
+  '/terms': {
+    title: 'Terms and Conditions — Hyphening Media',
+    description: 'The terms for using hypheningmedia.com, the website of Hyphening Media (Hyphening Marketing LLP).',
   },
   '/capabilities': {
     title: 'Nine Pillars of Growth — Hyphening Media Capabilities',

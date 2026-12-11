@@ -121,6 +121,9 @@ export default function EnquiryForm({
       <button type="submit" className="enquiry-submit" disabled={sending}>
         {sending ? 'Sending…' : <>{submitLabel} <ArrowRight size={16} /></>}
       </button>
+      <p className="enquiry-consent">
+        By submitting, you agree to our <a href="/privacy-policy" target="_blank" rel="noopener">Privacy Policy</a>.
+      </p>
     </form>
   );
 }

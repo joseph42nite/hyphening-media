@@ -12,6 +12,8 @@ const Landing = React.lazy(() => import('./views/Landing.jsx'));
 const Blog = React.lazy(() => import('./views/Blog.jsx'));
 const CaseStudies = React.lazy(() => import('./views/CaseStudies.jsx'));
 const Capabilities = React.lazy(() => import('./views/Capabilities.jsx'));
+const PrivacyPolicy = React.lazy(() => import('./views/PrivacyPolicy.jsx'));
+const Terms = React.lazy(() => import('./views/Terms.jsx'));
 
 // WebViews need HashRouter — no server-side routing fallback for client-side routes
 const Router = isNative ? HashRouter : BrowserRouter;
@@ -160,6 +162,16 @@ function App() {
           <Route
             path="/capabilities/:slug"
             element={<React.Suspense fallback={null}><Capabilities /></React.Suspense>}
+          />
+
+          {/* Legal */}
+          <Route
+            path="/privacy-policy"
+            element={<React.Suspense fallback={null}><PrivacyPolicy /></React.Suspense>}
+          />
+          <Route
+            path="/terms"
+            element={<React.Suspense fallback={null}><Terms /></React.Suspense>}
           />
 
           {/* Fallback routes */}

@@ -15,6 +15,21 @@
     var errorBox = form.querySelector('[data-enquiry-error]');
     var buttonLabel = button ? button.textContent : '';
 
+    // Consent line under the submit button, added here so every landing page gets it.
+    if (button && !form.querySelector('.enquiry-consent')) {
+      var consent = document.createElement('p');
+      consent.className = 'enquiry-consent';
+      consent.appendChild(document.createTextNode('By submitting, you agree to our '));
+      var link = document.createElement('a');
+      link.href = '/privacy-policy';
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.textContent = 'Privacy Policy';
+      consent.appendChild(link);
+      consent.appendChild(document.createTextNode('.'));
+      button.insertAdjacentElement('afterend', consent);
+    }
+
     fetch('/api/public/leads/token')
       .then(function (r) { return r.json(); })
       .then(function (d) { token = d.token; })
