@@ -10,7 +10,8 @@ import { fileURLToPath } from 'url';
 import { loadManifest, MANIFEST_FILE } from './lib/deployManifest.mjs';
 
 const repo = path.resolve(process.argv[2] || path.join(path.dirname(fileURLToPath(import.meta.url)), '..'));
-const { manifest, errors } = await loadManifest(repo);
+// The working-tree copy: this checks an edit before it is committed.
+const { manifest, errors } = await loadManifest(repo, { local: true });
 if (errors.length) {
   console.log(`${MANIFEST_FILE} in ${repo}: NOT valid`);
   for (const e of errors) console.log(`  - ${e}`);

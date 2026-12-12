@@ -238,8 +238,9 @@ export async function deployBatch(job, { hookFn = hook, health = healthCheck, ne
 
   const repo = job.client.repo_path;
   if (!repo || !existsSync(path.join(repo, '.git'))) return finish('deploy_failed', { error: `site repo ${repo || '(none)'} not found on this Mac` });
-  const { manifest, errors } = await loadManifest(repo);
+  const { manifest, errors, source } = await loadManifest(repo);
   if (errors.length) return finish('deploy_failed', { error: `manifest: ${errors.join('; ')}` });
+  log(`manifest read from ${source}`);
   if (!NIGHT_DEPLOY_TYPES.includes(manifest.deploy.type)) return finish('deploy_failed', { error: `deploy type ${manifest.deploy.type} can't be deployed by the button` });
   if (!job.commits.length) return finish('deploy_failed', { error: 'no fixes to deploy' });
 
