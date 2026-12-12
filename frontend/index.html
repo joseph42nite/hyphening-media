@@ -8,14 +8,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
 
-    <!-- Google tag (gtag.js) -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-C93ETK48JT"></script>
+    <!-- Google tag (gtag.js): loads only on the public site, so the ops app and local builds send nothing to GA4 -->
     <script>
       window.dataLayer = window.dataLayer || [];
       function gtag(){dataLayer.push(arguments);}
-      gtag('js', new Date());
-
-      gtag('config', 'G-C93ETK48JT');
+      if (/^(www\.)?hypheningmedia\.com$/.test(location.hostname)) {
+        var gaTag = document.createElement('script');
+        gaTag.async = true;
+        gaTag.src = 'https://www.googletagmanager.com/gtag/js?id=G-C93ETK48JT';
+        document.head.appendChild(gaTag);
+        gtag('js', new Date());
+        gtag('config', 'G-C93ETK48JT');
+      }
     </script>
 
     <!-- Primary Meta Tags -->
