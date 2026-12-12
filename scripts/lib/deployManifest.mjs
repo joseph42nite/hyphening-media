@@ -8,6 +8,7 @@
  */
 
 import { readFile } from 'fs/promises';
+import { execFile } from 'child_process';
 import path from 'path';
 import { validateRepoBlog } from './repoBlog.mjs';
 
@@ -95,21 +96,45 @@ export function validateManifest(m) {
   return errors;
 }
 
-/** Reads and validates `<repoPath>/hyphening.deploy.json`. */
-export async function loadManifest(repoPath) {
+const gitOut = (cwd, args) => new Promise((resolve) => {
+  execFile('git', args, { cwd, encoding: 'utf8', timeout: 60_000 }, (err, stdout) => resolve(err ? null : stdout));
+});
+
+/**
+ * Reads and validates the repo's `hyphening.deploy.json`.
+ *
+ * By default it reads the copy on `origin/<branch>` (after a fetch), because
+ * the fixes, deploys and publishes are all built from that branch, not from
+ * whatever the Mac's checkout has open. A checkout left on a feature branch
+ * kept F16s on an old manifest for days (Dec 2026). The local file only names
+ * the branch; when origin can't be read the local copy is used and `source`
+ * says so. `{ local: true }` reads only the working tree (the validate script).
+ */
+export async function loadManifest(repoPath, { local = false } = {}) {
   let raw;
   try {
     raw = await readFile(path.join(repoPath, MANIFEST_FILE), 'utf8');
   } catch {
-    return { manifest: null, errors: [`no ${MANIFEST_FILE} in ${repoPath}`] };
+    raw = null;
   }
+  let source = 'local';
+  if (!local) {
+    let branch = null;
+    try { branch = raw ? JSON.parse(raw).branch : null; } catch { /* reported below */ }
+    if (typeof branch === 'string' && /^[A-Za-z0-9._/-]+$/.test(branch)) {
+      await gitOut(repoPath, ['fetch', '--quiet', 'origin', branch]);
+      const remote = await gitOut(repoPath, ['show', `origin/${branch}:${MANIFEST_FILE}`]);
+      if (remote !== null) { raw = remote; source = `origin/${branch}`; }
+    }
+  }
+  if (raw === null) return { manifest: null, errors: [`no ${MANIFEST_FILE} in ${repoPath}`], source };
   let manifest;
   try {
     manifest = JSON.parse(raw);
   } catch (err) {
-    return { manifest: null, errors: [`${MANIFEST_FILE} is not valid JSON: ${err.message}`] };
+    return { manifest: null, errors: [`${MANIFEST_FILE} (${source}) is not valid JSON: ${err.message}`], source };
   }
-  return { manifest, errors: validateManifest(manifest) };
+  return { manifest, errors: validateManifest(manifest), source };
 }
 
 const norm = (p) => p.replace(/^\.\//, '');

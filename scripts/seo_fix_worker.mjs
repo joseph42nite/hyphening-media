@@ -163,8 +163,9 @@ export async function runBatch(job, { claudeFn = claude, hookFn = hook } = {}) {
   };
 
   if (!repo || !existsSync(path.join(repo, '.git'))) return fail(`manifest: the site repo ${repo || '(none)'} is not a git repo on this Mac`);
-  const { manifest, errors } = await loadManifest(repo);
+  const { manifest, errors, source } = await loadManifest(repo);
   if (errors.length) return fail(`manifest: ${errors.join('; ')}`);
+  console.log(`[seo-fix] ${name}: manifest read from ${source}`);
   if (!manifest.seo_fixes?.enabled) return fail('manifest: night fixes are switched off in hyphening.deploy.json');
   if (manifest.client_id !== job.client.id) return fail(`manifest: it is for client ${manifest.client_id}, not ${job.client.id}`);
 

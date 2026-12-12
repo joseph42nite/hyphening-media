@@ -294,6 +294,9 @@ describe('blog publish worker', () => {
   it('fails cleanly without a blog section', async () => {
     const bare = path.join(tmp, 'bare-site');
     git(tmp, 'clone', '--quiet', remote, bare);
+    // loadManifest prefers origin's copy (which has a blog section); with no
+    // origin it falls back to this local one.
+    git(bare, 'remote', 'remove', 'origin');
     fs.writeFileSync(path.join(bare, 'hyphening.deploy.json'), JSON.stringify({ client_id: 1, branch: 'main', deploy: { type: 'git_push' }, health_check: ['https://x.test/'] }));
     const r = await publishOne({ ...job(null), client: { name: 'S', repo_path: bare } }, { hookFn: async () => ({}) });
     expect(r.status).toBe('failed');
