@@ -98,6 +98,7 @@ router.get('/sitemap.xml', (req, res) => {
       { url: '/capabilities', lastmod: CAPABILITIES_LASTMOD },
       { url: '/landing-pages/digital-marketing-agency-bengaluru', lastmod: '2026-11-05' },
       { url: '/landing-pages/d2c-marketing-agency-bengaluru', lastmod: '2026-11-08' },
+      { url: '/landing-pages/dental-marketing-agency-bengaluru', lastmod: '2026-12-14' },
       ...CAPABILITY_SLUGS.map((slug) => ({ url: `/capabilities/${slug}`, lastmod: CAPABILITIES_LASTMOD })),
       { url: '/privacy-policy', lastmod: LEGAL_LASTMOD },
       { url: '/terms', lastmod: LEGAL_LASTMOD },
