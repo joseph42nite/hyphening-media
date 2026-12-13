@@ -157,6 +157,9 @@ router.get('/robots.txt', (req, res) => {
     const robots = [
       'User-agent: *',
       'Allow: /',
+      'Allow: /api/blog/',
+      'Allow: /api/blog?',
+      'Allow: /api/case-studies',
       'Disallow: /portal/',
       'Disallow: /api/',
       '',

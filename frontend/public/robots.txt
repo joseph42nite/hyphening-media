@@ -1,6 +1,9 @@
 # https://www.robotstxt.org/robotstxt.html
 User-agent: *
 Allow: /
+Allow: /api/blog/
+Allow: /api/blog?
+Allow: /api/case-studies
 Disallow: /dashboard
 Disallow: /portal/
 Disallow: /api/
