@@ -25,11 +25,14 @@ export const PIPELINE_FIELDS = [
   'blog_publish_target', 'repo_path', 'blog_site_url', 'blog_languages',
   'blog_audio_enabled', 'blog_review_required', 'blog_compliance_profile',
   'blog_author_name', 'blog_reviewer_name', 'blog_posts_per_month', 'blog_publish_mode',
-  'blog_cover_style',
+  'blog_cover_style', 'blog_writer_brief',
 ];
 
 // What the client can fill in from the portal. Requests only.
 export const PREFERENCE_FIELDS = ['blog_pref_reviewer_name', 'blog_pref_topics_avoid', 'blog_pref_requests'];
+
+// Long enough for a full product-facts brief (F16s's is about 4,000 characters).
+export const WRITER_BRIEF_MAX = 12000;
 
 const LANGUAGE_CODE = /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/;
 
@@ -79,6 +82,9 @@ export function validatePipelineInput(body) {
         break;
       case 'blog_cover_style':
         if (val !== null) val = String(val).trim().slice(0, 800);
+        break;
+      case 'blog_writer_brief':
+        if (val !== null) val = String(val).trim().slice(0, WRITER_BRIEF_MAX);
         break;
       case 'repo_path':
         if (val !== null && !val.startsWith('/')) return { error: `${field} must be an absolute path on the Mac` };

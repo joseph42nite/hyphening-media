@@ -20,7 +20,7 @@ const EMPTY_PIPELINE = {
   blog_publish_target: 'handoff', repo_path: '', blog_site_url: '', blog_languages: 'en',
   blog_audio_enabled: false, blog_review_required: 'none', blog_compliance_profile: 'general',
   blog_author_name: '', blog_reviewer_name: '', blog_posts_per_month: 0, blog_publish_mode: 'approve_batch',
-  blog_cover_style: '',
+  blog_cover_style: '', blog_writer_brief: '',
 };
 
 const EMPTY_CREDENTIAL = { kind: 'wordpress', endpoint_url: '', username: '', secret: '' };
@@ -70,6 +70,7 @@ export default function ClientBlogPipelineSection({ client, showToast }) {
           blog_posts_per_month: data.blog_posts_per_month ?? 0,
           blog_publish_mode: data.blog_publish_mode || 'approve_batch',
           blog_cover_style: data.blog_cover_style || '',
+          blog_writer_brief: data.blog_writer_brief || '',
         });
         setPrefs({
           reviewer: data.blog_pref_reviewer_name, avoid: data.blog_pref_topics_avoid,
@@ -236,6 +237,13 @@ export default function ClientBlogPipelineSection({ client, showToast }) {
         <textarea className="form-control" rows={3} maxLength={800}
           placeholder="e.g. Clean modern look in navy #102552 and bright blue #2f6fcf on white. Crisp aviation and logistics scenes or isometric illustration with data-flow motifs. No clutter."
           value={form.blog_cover_style} onChange={set('blog_cover_style')} />
+      </div>
+      <div className="form-group" style={{ marginBottom: '12px' }}>
+        <label className="form-label">Writer brief <span style={hintStyle}>— facts the writer may use, exact terms, claims it must never make, post structure. Goes into every draft word for word and wins over the default steps. Put banned words in Taboo phrases too, so drafts that use them get flagged.</span></label>
+        <textarea className="form-control" rows={8} maxLength={12000}
+          placeholder={'WHAT WE ARE\n...\nFACTS YOU MAY USE\n...\nNEVER WRITE\n...\nPOST STRUCTURE\n...'}
+          value={form.blog_writer_brief} onChange={set('blog_writer_brief')} />
+        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textAlign: 'right' }}>{form.blog_writer_brief.length.toLocaleString()} / 12,000</div>
       </div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '8px' }}>
         <button type="button" className="btn btn-primary" disabled={saving} onClick={savePipeline}>

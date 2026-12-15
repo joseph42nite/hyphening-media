@@ -44,6 +44,7 @@ import { coverPrompt, generateCover, shrink } from './lib/geminiImage.mjs';
 import * as coverQueue from './lib/coverQueue.mjs';
 import { loadManifest } from './lib/deployManifest.mjs';
 import { readRepoPosts } from './lib/repoBlog.mjs';
+import { writerBriefSection, tabooHits, tabooBlockers } from './lib/writerBrief.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..');
@@ -117,6 +118,7 @@ function buildPrompt(job, livePosts) {
   const o = config.onboarding;
   const prefs = config.preferences;
   const healthcare = p.blog_compliance_profile === 'healthcare';
+  const brief = String(p.blog_writer_brief || '').trim();
   // A drawn cover (Gemini now, or Antigravity overnight) needs the scene from the writer.
   const geminiCover = !!process.env.GEMINI_API_KEY || coverQueue.enabled();
 
@@ -138,6 +140,7 @@ function buildPrompt(job, livePosts) {
     p.blog_author_name ? `Byline: ${p.blog_author_name}.` : '',
     p.blog_reviewer_name ? `Reviewed by: ${p.blog_reviewer_name}.` : '',
     '',
+    ...writerBriefSection(brief, c.name),
     '## Steps (use the claude-blog plugin skills; each one is required)',
     '1. `blog-cannibalization`-style check: compare the topic with the live posts below; if it overlaps one, take a clearly different angle and say which in evidence.',
     '2. `blog-brief`: real WebSearch, then WebFetch the top 3-5 ranking pages (headings, length, gaps) and People Also Ask.',
@@ -146,7 +149,9 @@ function buildPrompt(job, livePosts) {
     '5. `blog-factcheck`: every statistic and factual claim has a real source you opened, cited INLINE where the claim is, as a Markdown link (`[Source name](https://...)`). Prefer primary and official sources; use at least 3. No invented numbers, quotes, credentials or first-hand experience.',
     healthcare ? `6. Healthcare compliance: read "${path.join(VAULT, 'Shared/Healthcare Advertising Compliance.md')}" and follow it. No health, efficacy or before/after claims without a source. No guarantees.` : '6. (General client: no compliance step beyond honesty.)',
     '7. `blog-seo-check`: title, meta title (60 chars max), meta description (155 chars max), one H1, logical H2s, slug, alt text.',
-    '8. `blog-geo`: answer-first sections and a short FAQ from real questions people ask.',
+    brief
+      ? '8. `blog-geo`: answer-first sections. Add an FAQ only if the writer brief allows one; end the post the way the brief says.'
+      : '8. `blog-geo`: answer-first sections and a short FAQ from real questions people ask.',
     `9. \`blog-schema\`: BlogPosting JSON-LD${healthcare ? ' (with the reviewer if given)' : ''}; FAQPage only if the FAQ is real.`,
     geminiCover
       ? [
@@ -160,7 +165,9 @@ function buildPrompt(job, livePosts) {
     livePosts.length ? livePosts.slice(0, 400).map(l => `- ${l.title} — ${l.url}`).join('\n') + (livePosts.length > 400 ? `\n(and ${livePosts.length - 400} older posts)` : '') : `(none listed: fetch ${p.blog_site_url || c.website_url} yourself to find them)`,
     '',
     '## Output: write exactly these files in the current directory, then stop',
-    '- `post.md`: the article only, starting with `# Title` and ending with `## FAQ` and then `## Sources` (a numbered list of Markdown links). No front matter, no notes.',
+    brief
+      ? '- `post.md`: the article only, starting with `# Title`, ending with the closing section the writer brief asks for and then `## Sources` (a numbered list of Markdown links). No front matter, no notes.'
+      : '- `post.md`: the article only, starting with `# Title` and ending with `## FAQ` and then `## Sources` (a numbered list of Markdown links). No front matter, no notes.',
     p.blog_audio_enabled ? '- `audio_script.txt`: the spoken summary.' : '',
     '- `meta.json`:',
     '```json',
@@ -317,6 +324,11 @@ async function runJob(job) {
     if (dup) blockers.push(`same title as a live post: ${dup.url}`);
     if ((meta.meta_title || '').length > 60) blockers.push(`meta title is ${meta.meta_title.length} characters (max 60)`);
     if ((meta.meta_description || '').length > 155) blockers.push(`meta description is ${meta.meta_description.length} characters (max 155)`);
+    // The client's banned words, checked here rather than trusted to the prompt.
+    blockers.push(...tabooBlockers(tabooHits(
+      [body, meta.title, meta.meta_title, meta.meta_description, meta.excerpt, meta.meta_keywords],
+      config.onboarding?.brand_taboo_phrases,
+    )));
 
     await hook('submit_blog_draft', {
       run_id: job.run_id, model: MODEL,

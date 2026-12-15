@@ -4,7 +4,7 @@ import clientsRouter from '../routes/clients.js';
 import automationRouter, { SCOPES } from '../routes/automation.js';
 import {
   validatePipelineInput, validatePreferenceInput, validateCredentialInput,
-  buildBlogConfig, saveCredential, KeyMissingError, QUALITY_BAR,
+  buildBlogConfig, saveCredential, KeyMissingError, QUALITY_BAR, WRITER_BRIEF_MAX,
 } from '../services/blogPipeline.js';
 
 const routes = (router) => router.stack.filter(l => l.route).map(l => `${Object.keys(l.route.methods)} ${l.route.path}`);
@@ -38,6 +38,13 @@ describe('pipeline input', () => {
     expect(validatePipelineInput({ blog_cover_style: '  Navy and blue  ' }).updates).toEqual({ blog_cover_style: 'Navy and blue' });
     expect(validatePipelineInput({ blog_cover_style: 'x'.repeat(900) }).updates.blog_cover_style).toHaveLength(800);
     expect(validatePipelineInput({ blog_cover_style: '' }).updates).toEqual({ blog_cover_style: null });
+  });
+
+  it('keeps a writer brief with its line breaks, up to the cap', () => {
+    const brief = '  FACTS\n- one\n- two  ';
+    expect(validatePipelineInput({ blog_writer_brief: brief }).updates).toEqual({ blog_writer_brief: 'FACTS\n- one\n- two' });
+    expect(validatePipelineInput({ blog_writer_brief: 'x'.repeat(WRITER_BRIEF_MAX + 50) }).updates.blog_writer_brief).toHaveLength(WRITER_BRIEF_MAX);
+    expect(validatePipelineInput({ blog_writer_brief: '' }).updates).toEqual({ blog_writer_brief: null });
   });
 
   it('rejects bad targets, language names and relative repo paths', () => {
@@ -87,6 +94,7 @@ describe('blog-config', () => {
     expect(Object.keys(config)).toEqual(['generated_at', 'client', 'flags', 'automation', 'onboarding', 'pipeline', 'preferences', 'publish_credential']);
     expect(Array.isArray(config.pipeline.blog_languages)).toBe(true);
     expect([71, 80]).toContain(config.pipeline.quality_bar);
+    expect(config.pipeline).toHaveProperty('blog_writer_brief');
     const json = JSON.stringify(config);
     expect(json).not.toMatch(/secret_enc|"secret"|"username"/);
   });
