@@ -699,5 +699,83 @@ describe('GST invoices with lines', () => {
     for (const want of ['998361', '998314', 'Place of supply: Karnataka (29)', 'CGST 9%', 'Net payable', 'Rupees Fifty Six Thousand Fifty Only', 'Authorised signatory']) {
       expect(text, `PDF should say "${want}"`).toContain(want);
     }
+    // Our logo is drawn as an image at the top.
+    const raw = (await renderInvoicePdf(model, { compress: false })).toString('latin1');
+    expect(raw).toMatch(/\/Subtype \/Image/);
+  });
+});
+
+// ------------------------------------------------------------------ GST return reminders
+
+describe('GST return reminders', () => {
+  it('nothing until the filing is set', async () => {
+    const gst = await import('../services/accounts/gst.js');
+    setUp();
+    gst.saveGstPlan(db, { gst_filing: '' });
+    expect(gst.gstReturns(db, billing.getSettings(db), { today: '2026-12-15' }).returns).toEqual([]);
+  });
+
+  it('monthly: GSTR-1 by the 11th, GSTR-3B by the 20th; on Today from 7 days before until marked filed', async () => {
+    const gst = await import('../services/accounts/gst.js');
+    const { todayFor } = await import('../services/today.js');
+    setUp();
+    gst.saveGstPlan(db, { gst_filing: 'monthly', gst_remind_days: 7 }, '2026-12-01');
+    const s = () => billing.getSettings(db);
+    // 13 Dec is 7 days before the 20th: GSTR-3B shows from then. GSTR-1 (due the 11th) is overdue.
+    expect(gst.gstReturns(db, s(), { today: '2026-12-13' }).returns.map(x => [x.key, x.due_on, x.overdue, x.days_left])).toEqual([
+      ['gstr1:2026-11', '2026-12-11', true, -2],
+      ['gstr3b:2026-11', '2026-12-20', false, 7],
+    ]);
+    expect(gst.gstReturns(db, s(), { today: '2026-12-12' }).returns.map(x => x.key)).toEqual(['gstr1:2026-11']);
+    expect(gst.gstReturns(db, s(), { today: '2026-12-04' }).returns.map(x => x.key)).toEqual(['gstr1:2026-11']);
+
+    const admin = { role: 'admin' };
+    const section = () => todayFor(admin, { today: '2026-12-15' }).sections.find(x => x.key === 'gst_due');
+    expect(section()).toMatchObject({ count: 2, tone: 'danger' });
+    expect(section().items[0]).toMatchObject({ label: 'GSTR-1 · Nov 2026', when: 'was due 11 Dec 2026' });
+
+    gst.markFiled(db, { return_type: 'gstr1', period_key: '2026-11', filed_on: '2026-12-11', note: 'ARN AA291126000001' }, '2026-12-15');
+    expect(section()).toMatchObject({ count: 1, tone: 'warning' });
+    expect(section().items[0].label).toBe('GSTR-3B · Nov 2026');
+    expect(todayFor({ role: 'ops_social_media_manager' }, { today: '2026-12-15' }).sections.find(x => x.key === 'gst_due')).toBeUndefined();
+
+    // The panel keeps the filed one, with its date.
+    const panel = gst.gstReturns(db, s(), { today: '2026-12-15', window: 'panel' }).returns;
+    expect(panel.find(x => x.key === 'gstr1:2026-11')).toMatchObject({ filed_on: '2026-12-11', filed_note: 'ARN AA291126000001' });
+    gst.unmarkFiled(db, { return_type: 'gstr1', period_key: '2026-11' });
+    expect(section().count).toBe(2);
+
+    expect(() => gst.markFiled(db, { return_type: 'gstr1', period_key: '2026-11', filed_on: '2026-12-30' }, '2026-12-15')).toThrow(/future/);
+    expect(() => gst.markFiled(db, { return_type: 'pmt06', period_key: '2026-11' }, '2026-12-15')).toThrow(/not one this setup files/);
+  });
+
+  it('quarterly (QRMP): payments on the 25th for months 1 and 2, GSTR-1 on the 13th, GSTR-3B on the 22nd in Karnataka', async () => {
+    const gst = await import('../services/accounts/gst.js');
+    setUp(); // our GSTIN starts 29: Karnataka
+    gst.saveGstPlan(db, { gst_filing: 'quarterly' }, '2026-12-01'); // reminders start 1 Dec (kept from before if already on)
+    const r = gst.gstReturns(db, billing.getSettings(db), { today: '2027-01-18' }).returns;
+    expect(r.map(x => [x.key, x.period_label, x.due_on])).toEqual([
+      ['pmt06:2026-11', 'Nov 2026', '2026-12-25'],
+      ['gstr1:2026-Q3', 'Oct–Dec 2026', '2027-01-13'],
+      ['gstr3b:2026-Q3', 'Oct–Dec 2026', '2027-01-22'],
+    ]);
+    // October's payment was due 25 Nov, before reminders started: not listed.
+    expect(r.find(x => x.key === 'pmt06:2026-10')).toBeUndefined();
+    // January to March: keyed by the quarter's starting year.
+    const later = gst.gstReturns(db, billing.getSettings(db), { today: '2027-04-20', window: 'panel' }).returns;
+    expect(later.find(x => x.key === 'gstr3b:2027-Q4')).toMatchObject({ period_label: 'Jan–Mar 2027', due_on: '2027-04-22' });
+  });
+
+  it('the 24th outside the 22nd states, and a typed day wins', async () => {
+    const gst = await import('../services/accounts/gst.js');
+    setUp({ supplier_tax_id: '07AAAAA0000A1Z5' }); // Delhi
+    gst.saveGstPlan(db, { gst_filing: 'quarterly' });
+    expect(gst.gstPlan(billing.getSettings(db)).days).toEqual({ gstr1: 13, gstr3b: 24, pmt06: 25 });
+    gst.saveGstPlan(db, { gst_filing: 'quarterly', gstr3b_day: '26' });
+    expect(gst.gstPlan(billing.getSettings(db)).days.gstr3b).toBe(26);
+    expect(() => gst.saveGstPlan(db, { gst_filing: 'quarterly', gstr1_day: '31' })).toThrow(/1 to 28/);
+    expect(() => gst.saveGstPlan(db, { gst_filing: 'yearly' })).toThrow(/monthly or quarterly/);
+    gst.saveGstPlan(db, { gst_filing: '' });
+    setUp();
   });
 });

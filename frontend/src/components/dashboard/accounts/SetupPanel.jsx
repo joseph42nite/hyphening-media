@@ -56,6 +56,59 @@ function OurDetails({ settings, onSaved, showToast }) {
   );
 }
 
+/** How we file GST, and how early Today reminds us. Server side: src/services/accounts/gst.js. */
+function GstReturns({ settings, onSaved, showToast }) {
+  const [f, setF] = useState({
+    gst_filing: settings.gst_filing || '', gst_remind_days: settings.gst_remind_days ?? 7,
+    gstr1_day: settings.gstr1_day ?? '', gstr3b_day: settings.gstr3b_day ?? '', pmt06_day: settings.pmt06_day ?? '',
+  });
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const state = gstinState(settings.supplier_tax_id);
+  const q = f.gst_filing === 'quarterly';
+  // The usual days, as the server works them out (22nd or 24th by our state for quarterly GSTR-3B).
+  const QRMP_22 = ['22', '23', '24', '26', '27', '29', '30', '31', '32', '33', '34', '35', '36', '37'];
+  const usual = q ? { gstr1: 13, gstr3b: state && !QRMP_22.includes(state) ? 24 : 22, pmt06: 25 } : { gstr1: 11, gstr3b: 20 };
+  const save = async () => {
+    setBusy(true);
+    try { await put('/gst-plan', f); showToast?.(f.gst_filing ? 'GST reminders saved' : 'GST reminders off', 'success'); onSaved(); }
+    catch (e) { showToast?.(e.message, 'error'); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div style={card}>
+      <h3 style={{ margin: '0 0 4px' }}>GST returns and reminders</h3>
+      <p style={{ ...muted, margin: '0 0 12px' }}>
+        Each return shows on Today a few days before it is due, with the GST on that period's invoices, and stays until you mark it filed
+        (in the GST and compliance panel at the top of Accounts). Returns due before you switch this on are not listed.
+      </p>
+      <div style={grid}>
+        <Field name="We file GST">
+          <select style={input} value={f.gst_filing} onChange={set('gst_filing')}>
+            <option value="">Not set (no reminders)</option>
+            <option value="monthly">Monthly</option>
+            <option value="quarterly">Quarterly (QRMP)</option>
+          </select>
+        </Field>
+        <Field name="Remind me (days before)"><input style={input} inputMode="numeric" value={f.gst_remind_days} onChange={set('gst_remind_days')} /></Field>
+        {f.gst_filing && <>
+          <Field name="GSTR-1 day" hint={`Empty: the ${usual.gstr1}th of the month after the ${q ? 'quarter' : 'month'}.`}>
+            <input style={input} inputMode="numeric" value={f.gstr1_day} onChange={set('gstr1_day')} placeholder={String(usual.gstr1)} />
+          </Field>
+          <Field name="GSTR-3B day" hint={`Empty: the ${usual.gstr3b}th${q ? (state ? ` (for ${GST_STATES[state]})` : ' (set our GSTIN for the state rule)') : ''}.`}>
+            <input style={input} inputMode="numeric" value={f.gstr3b_day} onChange={set('gstr3b_day')} placeholder={String(usual.gstr3b)} />
+          </Field>
+          {q && <Field name="Tax payment day (months 1 and 2)" hint="PMT-06. Empty: the 25th of the next month.">
+            <input style={input} inputMode="numeric" value={f.pmt06_day} onChange={set('pmt06_day')} placeholder="25" />
+          </Field>}
+        </>}
+      </div>
+      <p style={{ ...muted, margin: '10px 0 0' }}>These are the usual dates. The government sometimes extends them: type the new day here when it does, and check with your CA.</p>
+      <button className="btn btn-primary" style={{ marginTop: '12px' }} disabled={busy} onClick={save}><Save size={14} /> Save GST reminders</button>
+    </div>
+  );
+}
+
 function BankAccounts({ accounts, onSaved, showToast }) {
   const empty = { bank_name: '', last_four: '', ifsc: '', currency: 'INR' };
   const [f, setF] = useState(empty);
@@ -235,6 +288,7 @@ export default function SetupPanel({ overview, reload, showToast }) {
   return (
     <div>
       <OurDetails key={overview.settings.updated_at} settings={overview.settings} onSaved={reload} showToast={showToast} />
+      <GstReturns key={`gst-${overview.settings.updated_at}`} settings={overview.settings} onSaved={reload} showToast={showToast} />
       <BankAccounts accounts={overview.bank_accounts} onSaved={reload} showToast={showToast} />
       <Services services={overview.services} onSaved={reload} showToast={showToast} />
       <div style={card}>

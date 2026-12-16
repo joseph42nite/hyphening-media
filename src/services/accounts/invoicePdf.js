@@ -6,9 +6,22 @@
  * today's details and says DRAFT across its face.
  */
 
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import PDFDocument from 'pdfkit';
 import { getSettings, getClientBilling, splitTax, invoiceLines } from './billing.js';
 import { money, bpToPercent, formatDate, formatAmount, GST_STATES } from './util.js';
+
+/** Our logo, printed at the top left of every invoice. Read once; a missing file just leaves it off. */
+const LOGO_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), 'assets', 'invoice-logo.png');
+let logo;
+function logoImage() {
+  if (logo === undefined) {
+    try { logo = fs.readFileSync(LOGO_PATH); } catch { logo = null; }
+  }
+  return logo;
+}
 
 const json = (v) => { try { return v ? JSON.parse(v) : null; } catch { return null; } };
 
@@ -147,8 +160,10 @@ export function renderInvoicePdf(model, { compress = true } = {}) {
         .text('DRAFT', 60, 360, { width: 500, align: 'center' }).restore();
     }
 
-    // Header: who it is from, and what it is.
-    doc.fillColor(dark).font('Helvetica-Bold').fontSize(16).text(model.supplier?.name || '(Our name is not set)', 50, 50, { width: W * 0.6 });
+    // Header: our logo, then who it is from; what it is on the right.
+    const img = logoImage();
+    if (img) doc.image(img, 50, 46, { height: 34 });
+    doc.fillColor(dark).font('Helvetica-Bold').fontSize(img ? 14 : 16).text(model.supplier?.name || '(Our name is not set)', 50, img ? 92 : 50, { width: W * 0.6 });
     doc.font('Helvetica').fontSize(9).fillColor(grey);
     if (model.supplier?.address) doc.text(model.supplier.address, { width: W * 0.6 });
     if (model.supplier?.tax_id) doc.text(`GSTIN: ${model.supplier.tax_id}`);
