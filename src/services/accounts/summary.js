@@ -12,6 +12,7 @@
 
 import { GST_STATES, gstinState, todayIST, financialYear, addDays } from './util.js';
 import { BILLABLE_CLIENT_SQL } from './billing.js';
+import { gstReturns } from './gst.js';
 
 const ISSUED = "i.status NOT IN ('draft', 'void')";
 
@@ -114,6 +115,8 @@ export function summary(db, today = todayIST()) {
     drafts,
     tds_receivable_paise: tdsAll.paise,
     returns,
+    // From the filing set in Setup: the returns around now, with filed state. Empty until it is set.
+    gst: gstReturns(db, settings, { today, window: 'panel' }),
     checks,
     states: GST_STATES,
   };

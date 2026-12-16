@@ -6,6 +6,8 @@
  *   PUT  /api/accounts/settings                 our details on the invoice, tax %, days to pay
  *   POST /api/accounts/bank-accounts            PUT /api/accounts/bank-accounts/:id
  *   GET  /api/accounts/summary                  revenue, received, owed, GST by month with return dates, what is missing
+ *   PUT  /api/accounts/gst-plan                 { gst_filing: monthly|quarterly|'', gst_remind_days, gstr1_day?, gstr3b_day?, pmt06_day? }
+ *   POST /api/accounts/gst-returns/filed        { return_type, period_key, filed_on?, note? }   (and /unfiled)
  *   POST /api/accounts/services                 PUT /api/accounts/services/:id   (what we sell: name, HSN/SAC, price, GST %)
  *   GET  /api/accounts/clients/:id/billing
  *   PUT  /api/accounts/clients/:id/billing      only the fields sent change: price, cycle, auto-draft, auto-send,
@@ -50,6 +52,7 @@ import { importStatement } from '../services/accounts/statements.js';
 import * as recon from '../services/accounts/reconcile.js';
 import { AccountsError, money, formatDate } from '../services/accounts/util.js';
 import { summary } from '../services/accounts/summary.js';
+import * as gst from '../services/accounts/gst.js';
 
 const router = Router();
 router.use(authenticate);
@@ -109,6 +112,24 @@ router.put('/bank-accounts/:id', handle((req) => {
 }));
 
 router.get('/summary', handle(() => summary(db)));
+
+router.put('/gst-plan', handle((req) => {
+  gst.saveGstPlan(db, req.body || {});
+  log(req, 'gst_plan_update', 'billing_settings', 1, { gst_filing: req.body?.gst_filing || null });
+  return summary(db);
+}));
+
+router.post('/gst-returns/filed', handle((req) => {
+  const r = gst.markFiled(db, { ...(req.body || {}), userId: req.user.id });
+  log(req, 'gst_return_filed', 'gst_filing', null, { return_type: r.return_type, period_key: r.period_key, filed_on: r.filed_on });
+  return summary(db);
+}));
+
+router.post('/gst-returns/unfiled', handle((req) => {
+  gst.unmarkFiled(db, req.body || {});
+  log(req, 'gst_return_unfiled', 'gst_filing', null, { return_type: req.body?.return_type, period_key: req.body?.period_key });
+  return summary(db);
+}));
 
 router.post('/services', handle((req) => {
   const s = billing.createService(db, req.body || {});

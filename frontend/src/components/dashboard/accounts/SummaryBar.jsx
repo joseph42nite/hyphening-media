@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react';
-import { card, muted, label, inr, day, overdueStyle } from './accountsShared.js';
+import { card, muted, label, inr, day, overdueStyle, post, todayISO, smallBtn, input } from './accountsShared.js';
 
 /**
  * The top of Accounts: revenue, money in, what is owed, the GST we owe and by
@@ -17,9 +17,50 @@ function Tile({ name, value, sub, warn }) {
   );
 }
 
-export default function SummaryBar({ summary: s, onOpenSetup }) {
+/** One return in the compliance panel, with Mark filed / Undo. */
+function ReturnRow({ r, onChanged, showToast }) {
+  const [marking, setMarking] = useState(false);
+  const [f, setF] = useState({ filed_on: todayISO(), note: '' });
+  const [busy, setBusy] = useState(false);
+  const act = async (path, body, ok) => {
+    setBusy(true);
+    try { onChanged(await post(path, body)); showToast?.(ok, 'success'); setMarking(false); }
+    catch (e) { showToast?.(e.message, 'error'); }
+    finally { setBusy(false); }
+  };
+  const id = { return_type: r.return_type, period_key: r.period_key };
+  return (
+    <div style={{ borderTop: '1px solid var(--border-subtle)', padding: '6px 0' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(170px, 1.2fr) minmax(150px, 1fr) minmax(200px, 1.6fr) 110px', gap: '10px', fontSize: '0.85rem', alignItems: 'center' }}>
+        <strong>{r.name} · {r.period_label}</strong>
+        <span style={r.overdue ? overdueStyle : r.filed_on ? muted : undefined}>
+          {r.filed_on ? `Filed ${day(r.filed_on)}` : r.overdue ? `Was due ${day(r.due_on)}` : `Due ${day(r.due_on)}${r.days_left <= 7 ? ` (${r.days_left === 0 ? 'today' : `${r.days_left}d`})` : ''}`}
+        </span>
+        <span style={muted}>{inr(r.gst_paise)} GST on {r.invoices} invoice{r.invoices === 1 ? '' : 's'}{r.in_progress ? ' so far' : ''}</span>
+        <span style={{ justifySelf: 'end' }}>
+          {r.filed_on
+            ? <button className="btn btn-secondary" style={smallBtn} disabled={busy} onClick={() => act('/gst-returns/unfiled', id, 'Marked not filed')}>Undo</button>
+            : !marking && !r.in_progress && <button className="btn btn-secondary" style={smallBtn} onClick={() => setMarking(true)}>Mark filed</button>}
+        </span>
+      </div>
+      {marking && (
+        <div style={{ display: 'flex', gap: '6px', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', marginTop: '6px' }}>
+          <span style={muted}>Filed on</span>
+          <input type="date" style={{ ...input, width: 'auto', padding: '5px 8px' }} value={f.filed_on} onChange={e => setF({ ...f, filed_on: e.target.value })} />
+          <input style={{ ...input, width: '180px', padding: '5px 8px' }} value={f.note} onChange={e => setF({ ...f, note: e.target.value })} placeholder="ARN or note (optional)" />
+          <button className="btn btn-primary" style={smallBtn} disabled={busy} onClick={() => act('/gst-returns/filed', { ...id, ...f }, `${r.name} marked filed`)}>Save</button>
+          <button className="btn btn-secondary" style={smallBtn} onClick={() => setMarking(false)}>Cancel</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function SummaryBar({ summary: s, onOpenSetup, onChanged, showToast }) {
   const [open, setOpen] = useState(false);
   if (!s) return null;
+  const gst = s.gst || { plan: {}, returns: [] };
+  const nextReturn = gst.returns.find(r => !r.filed_on && r.return_type !== 'gstr1') || gst.returns.find(r => !r.filed_on);
   // The return still to file soonest: last month's until its 20th, then this month's.
   const due = s.returns.find(r => !r.gstr3b_past) || s.returns[s.returns.length - 1];
   const splitText = (r) => [
@@ -37,7 +78,9 @@ export default function SummaryBar({ summary: s, onOpenSetup }) {
         <Tile name="Owed to us" value={inr(s.outstanding.paise)}
           sub={s.outstanding.overdue_paise ? `${inr(s.outstanding.overdue_paise)} overdue on ${s.outstanding.overdue_count} invoice${s.outstanding.overdue_count === 1 ? '' : 's'}` : `${s.outstanding.count} unpaid invoice${s.outstanding.count === 1 ? '' : 's'}`}
           warn={s.outstanding.overdue_paise > 0} />
-        <Tile name={`GST due ${day(due.gstr3b_due)}`} value={inr(due.gst_paise)} sub={`${due.month_name}${due.in_progress ? ' so far' : ''} · GSTR-3B`} />
+        {nextReturn
+          ? <Tile name={`GST due ${day(nextReturn.due_on)}`} value={inr(nextReturn.gst_paise)} sub={`${nextReturn.name} · ${nextReturn.period_label}${nextReturn.in_progress ? ' so far' : ''}`} warn={nextReturn.overdue} />
+          : <Tile name={`GST due ${day(due.gstr3b_due)}`} value={inr(due.gst_paise)} sub={`${due.month_name}${due.in_progress ? ' so far' : ''} · GSTR-3B${gst.plan.filing ? '' : ' · monthly dates'}`} />}
         <Tile name="TDS to claim" value={inr(s.tds_receivable_paise)} sub={`Deducted by clients, ${s.fy.label}`} />
       </div>
 
@@ -52,7 +95,17 @@ export default function SummaryBar({ summary: s, onOpenSetup }) {
         </button>
         {open && (
           <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            {s.returns.map(r => (
+            {gst.plan.filing ? (
+              <div>
+                <div style={{ ...label, color: 'var(--text-muted)', marginBottom: '2px' }}>
+                  Returns ({gst.plan.filing === 'quarterly' ? 'quarterly, QRMP' : 'monthly'}) · on Today {gst.plan.remind_days} days before
+                </div>
+                {gst.returns.length === 0 && <span style={muted}>Nothing due in the next 75 days.</span>}
+                {gst.returns.map(r => <ReturnRow key={r.key} r={r} onChanged={onChanged} showToast={showToast} />)}
+              </div>
+            ) : (
+              <>
+                {s.returns.map(r => (
               <div key={r.month} style={{ display: 'grid', gridTemplateColumns: 'minmax(140px, 1fr) minmax(160px, 1fr) minmax(160px, 1fr) minmax(220px, 2fr)', gap: '10px', fontSize: '0.85rem', alignItems: 'baseline' }}>
                 <strong>{r.month_name}{r.in_progress ? ' (so far)' : ''}</strong>
                 <span style={r.gstr1_past ? muted : undefined}>GSTR-1 by {day(r.gstr1_due)}{r.gstr1_past ? ' (date passed)' : ''}</span>
@@ -60,9 +113,14 @@ export default function SummaryBar({ summary: s, onOpenSetup }) {
                 <span style={muted}>{r.invoices} invoice{r.invoices === 1 ? '' : 's'}, {inr(r.taxable_paise)} taxable · {splitText(r)}</span>
               </div>
             ))}
+                <span style={muted}>
+                  Set how you file GST in <button onClick={onOpenSetup} style={{ all: 'unset', cursor: 'pointer', textDecoration: 'underline' }}>Setup</button> to get each return on Today before it is due, and mark it filed here.
+                </span>
+              </>
+            )}
             <span style={muted}>
-              GST counts every approved invoice in the month of its invoice date, paid or not. Dates are for monthly filers;
-              under QRMP (quarterly) they differ. Check with your CA before filing.
+              GST counts every approved invoice in the month of its invoice date, paid or not. The amount is the GST we charged;
+              what you pay is less any input tax credit. Check with your CA before filing.
             </span>
             {s.checks.length > 0 && (
               <div>

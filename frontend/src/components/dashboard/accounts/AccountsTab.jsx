@@ -42,7 +42,7 @@ export default function AccountsTab({ showToast }) {
 
   return (
     <div>
-      <SummaryBar summary={summary} onOpenSetup={() => setSection('setup')} />
+      <SummaryBar summary={summary} onOpenSetup={() => setSection('setup')} onChanged={setSummary} showToast={showToast} />
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '16px', alignItems: 'center' }}>
         {SECTIONS.map(([key, name, Icon]) => (
           <button key={key} className={`btn ${section === key ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setSection(key)}>

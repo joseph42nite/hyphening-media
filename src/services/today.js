@@ -12,6 +12,7 @@
 import db from '../../database.js';
 import { outstandingCount } from './tabNotifications.js';
 import { money, formatDate } from './accounts/util.js';
+import { gstReturns, describeReturn } from './accounts/gst.js';
 
 const ADMIN = ['admin', 'super_admin'];
 const SMM = 'ops_social_media_manager';
@@ -35,6 +36,24 @@ const due = (inv) => inv.total_paise - inv.amount_paid_paise - inv.adjusted_pais
 
 const SECTIONS = [
   // ---------------------------------------------------------------- accounts
+  {
+    // GST returns coming due, from the filing set in Accounts → Setup. Each stays until it is marked filed.
+    key: 'gst_due', title: 'GST returns due', page: 'accounts', tone: 'warning',
+    roles: [], // admin only
+    build: ({ today }) => {
+      const settings = db.prepare('SELECT * FROM billing_settings WHERE id = 1').get();
+      if (!settings) return { count: 0, items: [] };
+      const { returns } = gstReturns(db, settings, { today, window: 'today' });
+      return {
+        count: returns.length,
+        tone: returns.some(r => r.overdue) ? 'danger' : 'warning',
+        items: returns.slice(0, ROWS).map(r => {
+          const d = describeReturn(r);
+          return { id: r.key, label: d.label, detail: `${money(r.gst_paise)} GST on ${r.invoices} invoice${r.invoices === 1 ? '' : 's'}${r.in_progress ? ' so far' : ''}`, when: d.when };
+        }),
+      };
+    },
+  },
   {
     key: 'overdue_invoices', title: 'Overdue invoices', page: 'accounts', tone: 'danger',
     roles: [], // admin only
@@ -192,8 +211,8 @@ export function todayFor(user, { today = localToday() } = {}) {
   for (const s of SECTIONS) {
     if (!keys.has(s.key)) continue;
     try {
-      const { count, items } = s.build({ today, user });
-      sections.push({ key: s.key, title: s.title, page: s.page, tone: s.tone, count, items });
+      const { count, items, tone } = s.build({ today, user });
+      sections.push({ key: s.key, title: s.title, page: s.page, tone: tone || s.tone, count, items });
     } catch (err) {
       console.error(`[TODAY] ${s.key} failed:`, err.message);
     }
