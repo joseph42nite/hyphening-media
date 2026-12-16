@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Check, X, ExternalLink, Moon, MessageSquare, ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
+import { Check, X, ExternalLink, Moon, MessageSquare, ChevronDown, ChevronRight, RefreshCw, Copy } from 'lucide-react';
 import { api, card, muted, label } from './blogMonitorShared.js';
 import FixNoteBox from './FixNoteBox.jsx';
 
@@ -22,6 +22,36 @@ const notDoingStyle = { border: '1px solid rgba(239, 68, 68, 0.4)', background: 
 const inputStyle = { padding: '4px 8px', border: '1px solid rgba(223, 231, 224, 0.18)', borderRadius: '6px', fontSize: '0.75rem', background: 'rgba(5, 7, 10, 0.85)', color: 'var(--text-primary)', width: '180px' };
 const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body || {}) });
 
+/** A by-hand item as plain text, ready to paste into a ticket, a chat or a coding session. */
+function itemText(item, n) {
+  return [
+    `${n ? `${n}. ` : ''}[${item.priority}${item.fleet === 'ads' ? ' · Ads' : ''}] ${item.issue}`,
+    item.page_url && `Page: ${item.page_url}`,
+    item.campaign && `Campaign: ${item.campaign}`,
+    `What to change: ${item.steps}`,
+    item.why && `Why the bot couldn't: ${item.why}`,
+    `(Finding ${item.key}, from the ${item.card} audit)`,
+  ].filter(Boolean).join('\n');
+}
+
+async function copyText(text, showToast, what) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // Clipboard API blocked (e.g. not https): fall back to a hidden textarea.
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    if (!ok) return showToast('Could not copy: your browser blocked the clipboard', 'error');
+  }
+  showToast(`Copied ${what}`, 'success');
+}
+
 /** "Not doing" with its reason box, for an item or a whole bucket. */
 function SkipButton({ label: text, disabled, onSkip }) {
   const [open, setOpen] = useState(false);
@@ -38,7 +68,7 @@ function SkipButton({ label: text, disabled, onSkip }) {
   );
 }
 
-function Item({ item, busy, act }) {
+function Item({ item, busy, act, showToast }) {
   const [noting, setNoting] = useState(false);
   const disabled = busy === item.key;
   const canFixTonight = item.bucket !== 'by_hand';
@@ -72,6 +102,9 @@ function Item({ item, busy, act }) {
             <button className="btn btn-secondary" disabled={disabled || noting} onClick={() => setNoting(true)} title="Fix tonight, with a note on how to do it"><MessageSquare size={13} /> Add note</button>
           </>
         )}
+        {item.bucket === 'by_hand' && (
+          <button className="btn btn-secondary" onClick={() => copyText(itemText(item), showToast, 'the task')} title="Copy this task as text"><Copy size={13} /> Copy</button>
+        )}
         <button className="btn" style={doneStyle} disabled={disabled} onClick={() => act(item.key, () => post(`/api/seo-night/site-changes/${item.key}/done`), 'Marked done')}><Check size={13} /> Done</button>
         <SkipButton label="Not doing" disabled={disabled} onSkip={(reason) => act(item.key, () => post(`/api/seo-night/site-changes/${item.key}/skip`, { reason }), 'Marked not doing')} />
       </div>
@@ -82,7 +115,7 @@ function Item({ item, busy, act }) {
   );
 }
 
-function Bucket({ bucket, clientId, busy, act }) {
+function Bucket({ bucket, clientId, clientName, busy, act, showToast }) {
   const [open, setOpen] = useState(false);
   const n = bucket.items.length;
   const key = `${bucket.key}-${clientId}`;
@@ -93,6 +126,10 @@ function Bucket({ bucket, clientId, busy, act }) {
       act(key, () => post(`/api/seo-night/site-changes/${key}/done`), `Marked ${n} done`);
     }
   };
+  const copyAll = () => copyText(
+    [`Site changes to do by hand${clientName ? ` — ${clientName}` : ''} (${n})`, ...bucket.items.map((i, x) => itemText(i, x + 1))].join('\n\n'),
+    showToast, `all ${n} tasks`,
+  );
   const retryAll = () => act(key, () => post('/api/seo-night/site-changes/retry-all', { client_id: Number(clientId) }), `The night worker will retry ${n} tonight`);
 
   return (
@@ -110,6 +147,7 @@ function Bucket({ bucket, clientId, busy, act }) {
         {n > 0 && (
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
             {bucket.key === 'retry' && <button className="btn btn-secondary" disabled={disabled} onClick={retryAll}><Moon size={13} /> Retry all tonight</button>}
+            {bucket.key === 'by_hand' && <button className="btn btn-secondary" onClick={copyAll} title="Copy every task in this bucket as text"><Copy size={13} /> Copy all</button>}
             {bucket.key === 'by_hand' && <button className="btn" style={doneStyle} disabled={disabled} onClick={doneAll}><Check size={13} /> Done – all</button>}
             <SkipButton label="Not doing any" disabled={disabled} onSkip={(reason) => act(key, () => post(`/api/seo-night/site-changes/${key}/skip`, { reason }), `Marked ${n} not doing`)} />
           </div>
@@ -117,7 +155,7 @@ function Bucket({ bucket, clientId, busy, act }) {
       </div>
       {open && n > 0 && (
         <div style={{ marginTop: '8px', paddingLeft: '14px', borderLeft: `2px solid ${BUCKET_COLOR[bucket.key]}55` }}>
-          {bucket.items.map(i => <Item key={i.key} item={i} busy={busy} act={act} />)}
+          {bucket.items.map(i => <Item key={i.key} item={i} busy={busy} act={act} showToast={showToast} />)}
         </div>
       )}
     </div>
@@ -160,7 +198,7 @@ export default function SiteChangeBuckets({ showToast, clientId, clientName, onC
       </div>
       {!data && <p style={muted}>Loading…</p>}
       {data && data.total === 0 && <p style={{ ...muted, marginBottom: 0 }}>Nothing waiting. Night fixes that need you show up here.</p>}
-      {data && data.total > 0 && data.buckets.map(b => <Bucket key={b.key} bucket={b} clientId={clientId} busy={busy} act={act} />)}
+      {data && data.total > 0 && data.buckets.map(b => <Bucket key={b.key} bucket={b} clientId={clientId} clientName={clientName} busy={busy} act={act} showToast={showToast} />)}
     </div>
   );
 }
