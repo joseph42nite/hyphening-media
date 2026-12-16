@@ -232,6 +232,18 @@ const COUNTERS = {
 /** Tab ids that carry a badge, so callers can reject anything else. */
 export const BADGED_TABS = Object.keys(COUNTERS);
 
+/**
+ * Everything outstanding for a tab, ignoring when anyone last looked: the
+ * Today page lists what is waiting, not what is new. 0 if the count fails.
+ */
+export function outstandingCount(tab) {
+  try {
+    return COUNTERS[tab] ? COUNTERS[tab]('') : 0;
+  } catch {
+    return 0;
+  }
+}
+
 export function getTabNotifications(userId) {
   // Keys are the tab ids Dashboard.jsx passes to setActiveTab. The
   // client-workspaces badge is deliberately absent — it is driven by per-client

@@ -20,6 +20,8 @@ import { clientReviews, clientApproveProspect, clientRequestChanges } from '../s
 import { markdownToHtml } from '../services/markdown.js';
 import { getGoogleAccess, checkGoogleAccess, markGbpInviteSent } from '../services/googleAccess.js';
 import { BRAIN_SECTIONS, getBrain, saveBrain } from '../services/clientBrain.js';
+import { listInvoices, portalNotice, getInvoice } from '../services/accounts/billing.js';
+import { invoiceModel, renderInvoicePdf, invoiceFilename } from '../services/accounts/invoicePdf.js';
 import { getOutboundSettings, saveOutboundSettings, listSuppression, addSuppression, MAILBOX_PROVIDERS, SENDING_TOOLS, BOOKING_METHODS, DATA_SOURCES, DEFAULT_EXCLUDED } from '../services/coldOutbound.js';
 
 const router = Router();
@@ -1552,5 +1554,43 @@ router.post('/:token/comments/reply', portalAuth, async (req, res) => {
   }
 });
 
-export default router;
+/**
+ * GET /api/portal/:token/invoices
+ * This client's own invoices from Hyphening (never drafts), and a short note
+ * when one is due or overdue. Staff side: src/routes/accounts.js.
+ */
+router.get('/:token/invoices', portalAuth, (req, res) => {
+  try {
+    const clientId = req.portalClient.id;
+    const invoices = listInvoices(db, { clientId })
+      .filter(i => i.status !== 'draft')
+      .map(i => ({
+        id: i.id, invoice_no: i.invoice_no, status: i.status, description: i.description, issued_on: i.issued_on,
+        due_on: i.due_on, total_text: i.total_text, balance_text: i.balance_text, balance_paise: i.balance_paise,
+        overdue: i.overdue, days_overdue: i.days_overdue, paid_at: i.paid_at,
+      }));
+    res.json({ invoices, notice: portalNotice(db, clientId) });
+  } catch (err) {
+    console.error('[PORTAL] invoices failed:', err.message);
+    res.status(500).json({ error: 'Could not load invoices' });
+  }
+});
 
+/** GET /api/portal/:token/invoices/:id/pdf: one of this client's own invoices only. */
+router.get('/:token/invoices/:id/pdf', portalAuth, async (req, res) => {
+  try {
+    let inv;
+    try { inv = getInvoice(db, Number(req.params.id)); } catch { inv = null; }
+    if (!inv || inv.client_id !== req.portalClient.id || inv.status === 'draft') return res.status(404).json({ error: 'Not found' });
+    const pdf = await renderInvoicePdf(invoiceModel(db, inv));
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${invoiceFilename(inv, inv.client_name)}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.end(pdf);
+  } catch (err) {
+    console.error('[PORTAL] invoice pdf failed:', err.message);
+    res.status(500).json({ error: 'Could not make the PDF' });
+  }
+});
+
+export default router;

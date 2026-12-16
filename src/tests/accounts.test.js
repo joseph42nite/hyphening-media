@@ -1,0 +1,557 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import express from 'express';
+import cookieParser from 'cookie-parser';
+import jwt from 'jsonwebtoken';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+// auth.js reads the secret when it loads; tests don't load .env.
+process.env.JWT_ACCESS_SECRET ||= 'accounts-test-secret';
+const outbox = fs.mkdtempSync(path.join(os.tmpdir(), 'accounts-outbox-'));
+process.env.MAIL_OUTBOX_DIR = outbox;
+delete process.env.SMTP_HOST;
+
+const { default: db } = await import('../../database.js');
+const billing = await import('../services/accounts/billing.js');
+const recon = await import('../services/accounts/reconcile.js');
+const { importStatement, importLines, readStatement } = await import('../services/accounts/statements.js');
+const { invoiceModel, renderInvoicePdf, invoiceFilename } = await import('../services/accounts/invoicePdf.js');
+const { signedPdfPath, verifyPdfLink } = await import('../services/accounts/links.js');
+const util = await import('../services/accounts/util.js');
+const { default: accountsRouter } = await import('../routes/accounts.js');
+const { default: portalRouter } = await import('../routes/portal.js');
+const { default: publicInvoiceRouter } = await import('../routes/publicInvoices.js');
+
+// One transaction rolled back at the end, so the local database is left as it was.
+beforeAll(() => db.exec('BEGIN'));
+afterAll(() => {
+  db.exec('ROLLBACK');
+  fs.rmSync(outbox, { recursive: true, force: true });
+});
+
+const TODAY = '2026-12-16';
+let seq = 0;
+function makeClient({ price = '50000', taxId = '29BBBBB1111B1Z5', emails = 'billing@client.test', name } = {}) {
+  seq++;
+  const id = Number(db.prepare("INSERT INTO crm_clients (name, client_type, is_active) VALUES (?, 'marketing', 1)").run(name || `Accounts test client ${seq} ${Math.random()}`).lastInsertRowid);
+  billing.saveClientBilling(db, id, { price, cycle: 'monthly', emails, billing_tax_id: taxId, whatsapp: '9812345678' });
+  return id;
+}
+function setUp(overrides = {}) {
+  billing.saveSettings(db, {
+    supplier_name: 'Hyphening Media Pvt Ltd', supplier_address: 'Indiranagar, Bengaluru 560038',
+    supplier_tax_id: '29AAAAA0000A1Z5', payment_details: 'HDFC Bank, A/c 50200012345678, IFSC HDFC0000001',
+    tax_percent: '18', due_days: 7, invoice_prefix: 'HYP', ...overrides,
+  });
+}
+const issued = (clientId, opts = {}) => billing.approveInvoice(db, billing.createDraft(db, clientId, opts).id, { today: TODAY });
+let bankId;
+const bank = () => (bankId ??= billing.createBankAccount(db, { bank_name: 'Federal Bank', last_four: '4321', ifsc: 'FDRL0001234' }).id);
+let refSeq = 0;
+function credit(amount, extra = {}) {
+  const reference = `TEST-UTR-${++refSeq}-${Math.random().toString(36).slice(2, 8)}`;
+  importLines(db, bank(), [{ reference, value_date: '17/12/2026', amount, ...extra }]);
+  return db.prepare('SELECT * FROM bank_lines WHERE reference = ?').get(reference);
+}
+/** Close every open invoice so each test's suggestions see only its own. */
+function clearOpen() {
+  db.prepare("UPDATE invoices SET status = 'void' WHERE status IN ('sent', 'partially_paid')").run();
+}
+
+// ------------------------------------------------------------------ money and dates
+
+describe('money and dates', () => {
+  it('reads amounts as whole paise, never floats', () => {
+    expect(util.toPaise('1,23,456.78')).toBe(12345678);
+    expect(util.toPaise('₹ 500')).toBe(50000);
+    expect(util.toPaise('0.1')).toBe(10);
+    expect(util.toPaise(0.1 + 0.2)).toBe(30);
+    expect(util.toPaise('10.005')).toBe(1001); // half up
+    expect(util.toPaise('abc')).toBeNull();
+    expect(util.formatAmount(12345678)).toBe('1,23,456.78');
+    expect(util.money(5900000)).toBe('INR 59,000.00');
+  });
+
+  it('rounds tax to the paisa, half up', () => {
+    expect(util.applyBp(5000000, 1800)).toBe(900000);
+    expect(util.applyBp(333, 1800)).toBe(60); // 59.94 → 60
+    expect(util.applyBp(325, 1800)).toBe(59); // 58.5 → 59 (half up)
+    expect(util.applyBp(999999999999, 1800)).toBe(180000000000); // no overflow
+  });
+
+  it('reads bank dates day first', () => {
+    expect(util.parseDayFirst('05/04/2026')).toBe('2026-04-05');
+    expect(util.parseDayFirst('05-04-26')).toBe('2026-04-05');
+    expect(util.parseDayFirst('5 Apr 2026')).toBe('2026-04-05');
+    expect(util.parseDayFirst('05-Apr-2026')).toBe('2026-04-05');
+    expect(util.parseDayFirst('2026-04-05')).toBe('2026-04-05');
+    expect(util.parseDayFirst('13/13/2026')).toBeNull();
+    expect(util.parseDayFirst('31/02/2026')).toBeNull();
+    expect(util.parseDayFirst('soon')).toBeNull();
+  });
+
+  it('knows the financial year', () => {
+    expect(util.financialYear('2026-12-16')).toBe('2627');
+    expect(util.financialYear('2027-03-31')).toBe('2627');
+    expect(util.financialYear('2027-04-01')).toBe('2728');
+  });
+});
+
+// ------------------------------------------------------------------ invoices
+
+describe('invoices', () => {
+  it('a draft has no number; approval numbers it in the financial year and freezes both parties', () => {
+    setUp();
+    const clientId = makeClient();
+    const draft = billing.createDraft(db, clientId, {});
+    expect(draft.invoice_no).toBeNull();
+    expect(draft.status).toBe('draft');
+    expect(draft.subtotal_paise).toBe(5000000);
+    expect(draft.tax_paise).toBe(900000);
+    expect(draft.total_paise).toBe(5900000);
+
+    const before = db.prepare("SELECT last_no FROM invoice_counters WHERE fy = '2627'").get()?.last_no ?? 0;
+    const inv = billing.approveInvoice(db, draft.id, { today: TODAY, message: 'Thanks!' });
+    expect(inv.invoice_no).toBe(`HYP-2627-${String(before + 1).padStart(4, '0')}`);
+    expect(inv.status).toBe('sent');
+    expect(inv.issued_on).toBe(TODAY);
+    expect(inv.due_on).toBe('2026-12-23');
+    expect(inv.tax_kind).toBe('cgst_sgst'); // both GSTINs start 29
+
+    // Changing our details or theirs later does not rewrite the issued invoice.
+    setUp({ supplier_name: 'Renamed Pvt Ltd' });
+    billing.saveClientBilling(db, clientId, { price: '50000', cycle: 'monthly', billing_name: 'New Name', billing_tax_id: '27CCCCC2222C1Z5' });
+    const frozen = billing.shapeInvoice(billing.getInvoice(db, inv.id));
+    expect(frozen.supplier.name).toBe('Hyphening Media Pvt Ltd');
+    expect(frozen.bill_to.tax_id).toBe('29BBBBB1111B1Z5');
+    setUp();
+  });
+
+  it('starts a new run in April', () => {
+    setUp();
+    const inv = billing.approveInvoice(db, billing.createDraft(db, makeClient(), {}).id, { today: '2027-04-01' });
+    expect(inv.invoice_no).toMatch(/^HYP-2728-\d{4}$/);
+  });
+
+  it('IGST across states, one unsplit GST line without their GSTIN, none without a rate', () => {
+    setUp();
+    expect(billing.createDraft(db, makeClient({ taxId: '27CCCCC2222C1Z5' }), {}).tax_kind).toBe('igst');
+    expect(billing.createDraft(db, makeClient({ taxId: '' }), {}).tax_kind).toBe('gst');
+    setUp({ tax_percent: '' });
+    const none = billing.createDraft(db, makeClient(), {});
+    expect([none.tax_kind, none.tax_paise, none.total_paise]).toEqual([null, 0, 5000000]);
+    setUp();
+  });
+
+  it('refuses to approve before our details exist, and refuses anything but a draft', () => {
+    setUp({ supplier_name: '' });
+    const d = billing.createDraft(db, makeClient(), {});
+    expect(() => billing.approveInvoice(db, d.id, { today: TODAY })).toThrow(/Our details/);
+    setUp();
+    billing.approveInvoice(db, d.id, { today: TODAY });
+    expect(() => billing.approveInvoice(db, d.id, { today: TODAY })).toThrow(/Only a draft/);
+  });
+
+  it('due date, mark paid, void', () => {
+    setUp();
+    const a = issued(makeClient());
+    expect(billing.changeDueDate(db, a.id, '2027-01-10').due_on).toBe('2027-01-10');
+    const paid = billing.markPaid(db, a.id, { paidOn: '2026-12-20', note: 'Cheque 001234' });
+    expect([paid.status, paid.amount_paid_paise, paid.paid_note]).toEqual(['paid', 5900000, 'Cheque 001234']);
+    expect(() => billing.voidInvoice(db, a.id)).toThrow(/unpaid/);
+
+    const b = issued(makeClient());
+    const v = billing.voidInvoice(db, b.id);
+    expect([v.status, v.invoice_no]).toEqual(['void', b.invoice_no]); // keeps its number
+
+    const draft = billing.createDraft(db, makeClient(), {});
+    expect(billing.voidInvoice(db, draft.id)).toBeNull();
+    expect(db.prepare('SELECT 1 FROM invoices WHERE id = ?').get(draft.id)).toBeUndefined();
+  });
+
+  it('overdue is worked out from the due date, in India', () => {
+    setUp();
+    const inv = issued(makeClient());
+    const s = billing.shapeInvoice(billing.getInvoice(db, inv.id), '2026-12-30');
+    expect([s.overdue, s.days_overdue]).toEqual([true, 7]);
+    expect(billing.shapeInvoice(billing.getInvoice(db, inv.id), '2026-12-23').overdue).toBe(false);
+  });
+
+  it('auto-drafts each started cycle once, and never sends', () => {
+    setUp();
+    const clientId = makeClient();
+    billing.saveClientBilling(db, clientId, { price: '40000', cycle: 'monthly', auto_draft: true, next_invoice_on: '2026-11-01', emails: 'a@b.test' });
+    const made = billing.draftDue(db, '2026-12-16');
+    const drafts = db.prepare('SELECT * FROM invoices WHERE client_id = ? ORDER BY period_from').all(clientId);
+    expect(made).toBeGreaterThanOrEqual(2);
+    expect(drafts.map(d => [d.period_from, d.period_to, d.status, d.invoice_no, d.sent_at])).toEqual([
+      ['2026-11-01', '2026-11-30', 'draft', null, null],
+      ['2026-12-01', '2026-12-31', 'draft', null, null],
+    ]);
+    expect(billing.getClientBilling(db, clientId).next_invoice_on).toBe('2027-01-01');
+    billing.draftDue(db, '2026-12-16'); // runs again: nothing new
+    expect(db.prepare('SELECT COUNT(*) AS n FROM invoices WHERE client_id = ?').get(clientId).n).toBe(2);
+  });
+});
+
+// ------------------------------------------------------------------ PDF
+
+/** The text pdfkit wrote, read back from an uncompressed PDF. */
+function pdfText(buf) {
+  return [...buf.toString('latin1').matchAll(/\[([^\]]*)\] TJ/g)]
+    .map(([, arr]) => [...arr.matchAll(/<([0-9a-f]+)>/gi)].map(([, hex]) => Buffer.from(hex, 'hex').toString('latin1')).join(''));
+}
+
+describe('the PDF', () => {
+  it('shows exactly the figures on the invoice row', async () => {
+    setUp();
+    const inv = billing.approveInvoice(db, billing.createDraft(db, makeClient({ price: '12345.67' }), {}).id, { today: TODAY });
+    const row = billing.getInvoice(db, inv.id);
+    expect(row.subtotal_paise).toBe(1234567);
+    expect(row.tax_paise).toBe(222222); // 18% of 12,345.67 = 2,222.2206 → 2,222.22
+    expect(row.total_paise).toBe(1456789);
+
+    const model = invoiceModel(db, row);
+    expect(model.subtotal).toBe(util.money(row.subtotal_paise));
+    expect(model.total).toBe(util.money(row.total_paise));
+    // CGST and SGST add up to the tax to the paisa.
+    expect(model.tax_lines).toEqual([['CGST 9%', 'INR 1,111.11'], ['SGST 9%', 'INR 1,111.11']]);
+
+    const lines = pdfText(await renderInvoicePdf(model, { compress: false }));
+    for (const want of [row.invoice_no, 'INR 12,345.67', 'INR 14,567.89', 'CGST 9%', 'SGST 9%', 'Tax Invoice', 'Hyphening Media Pvt Ltd', '29AAAAA0000A1Z5']) {
+      expect(lines.some(l => l.includes(want)), `PDF should say "${want}"`).toBe(true);
+    }
+    expect(lines.some(l => l.includes('DRAFT'))).toBe(false);
+  });
+
+  it('a draft says DRAFT and has no number', async () => {
+    setUp();
+    const d = billing.createDraft(db, makeClient(), {});
+    const lines = pdfText(await renderInvoicePdf(invoiceModel(db, billing.getInvoice(db, d.id)), { compress: false }));
+    expect(lines.filter(l => l.includes('DRAFT')).length).toBeGreaterThanOrEqual(2);
+    expect(invoiceFilename(d, 'Janya Fertility')).toBe(`HYP-draft-${d.id}-Janya-Fertility.pdf`);
+    expect(invoiceFilename({ invoice_no: 'HYP-2627-0001' }, 'Dr. Divya Sharma Skin & Hair')).toBe('HYP-2627-0001-Dr-Divya-Sharma-Skin-Hair.pdf');
+  });
+
+  it('signed links: right invoice only, and they expire', () => {
+    const inv = { id: 42, invoice_no: 'HYP-2627-0042' };
+    const { path: p } = signedPdfPath(inv, { now: Date.parse('2026-12-16T00:00:00Z') });
+    const q = new URL(`http://x${p}`).searchParams;
+    const at = (iso) => Date.parse(iso);
+    expect(verifyPdfLink(inv, q.get('e'), q.get('s'), at('2026-12-20T00:00:00Z'))).toBe(true);
+    expect(verifyPdfLink(inv, q.get('e'), q.get('s'), at('2026-12-24T00:00:00Z'))).toBe(false); // past 7 days
+    expect(verifyPdfLink({ id: 43, invoice_no: 'HYP-2627-0043' }, q.get('e'), q.get('s'), at('2026-12-20T00:00:00Z'))).toBe(false);
+    expect(verifyPdfLink(inv, Number(q.get('e')) + 86400, q.get('s'), at('2026-12-20T00:00:00Z'))).toBe(false); // longer expiry, same signature
+  });
+});
+
+// ------------------------------------------------------------------ statements
+
+const CSV = `Account Statement,Federal Bank
+Account No,XXXXXX4321
+,
+Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balance
+05/04/2026,NEFT-JANYA FERTILITY-HYP-2627-0001,UTR0001,05/04/2026,,"59,000.00","1,59,000.00"
+06/04/2026,IMPS-RENT,UTR0002,06/04/2026,"25,000.00",,"1,34,000.00"
+07/04/2026,UPI-DENTALCHEMY,UTR0003,07/04/2026,,"1,18,000.00","2,52,000.00"
+08/04/2026,NO REFERENCE,,08/04/2026,,100.00,
+09/04/2026,ZERO,UTR0005,09/04/2026,,0.00,
+32/04/2026,BAD DATE,UTR0006,32/04/2026,,500.00,
+`;
+
+describe('statement import', () => {
+  it('reads an Indian bank CSV, skips and counts the lines it cannot trust', () => {
+    const r = importStatement(db, bank(), CSV, { filename: 'apr.csv' });
+    expect(r).toMatchObject({ format: 'csv', imported: 3, repeated: 0, skipped: 3 });
+    const rows = db.prepare("SELECT reference, value_date, amount_paise, direction FROM bank_lines WHERE reference IN ('UTR0001','UTR0002','UTR0003') ORDER BY reference").all();
+    expect(rows).toEqual([
+      { reference: 'UTR0001', value_date: '2026-04-05', amount_paise: 5900000, direction: 'credit' },
+      { reference: 'UTR0002', value_date: '2026-04-06', amount_paise: 2500000, direction: 'debit' },
+      { reference: 'UTR0003', value_date: '2026-04-07', amount_paise: 11800000, direction: 'credit' },
+    ]);
+  });
+
+  it('importing the same statement twice never counts the money twice', () => {
+    const sum = () => db.prepare("SELECT COUNT(*) AS n, SUM(amount_paise) AS s FROM bank_lines WHERE reference IN ('UTR0001','UTR0002','UTR0003')").get();
+    const before = sum();
+    const r = importStatement(db, bank(), CSV, { filename: 'apr-again.csv' });
+    expect(r).toMatchObject({ imported: 0, repeated: 3, skipped: 3 });
+    expect(sum()).toEqual(before);
+  });
+
+  it('all of it or none of it', () => {
+    const count = () => db.prepare('SELECT COUNT(*) AS n FROM bank_lines').get().n;
+    const before = count();
+    const lines = [
+      { reference: 'ALLORNONE-1', value_date: '01/05/2026', amount: '100' },
+      { reference: 'ALLORNONE-2', value_date: '02/05/2026', amount: '200' },
+      { get reference() { throw new Error('disk on fire'); } },
+    ];
+    expect(() => importLines(db, bank(), lines)).toThrow(/disk on fire/);
+    expect(count()).toBe(before);
+  });
+
+  it('reads MT940', () => {
+    const mt = [
+      ':20:STMT', ':25:FDRL/12344321', ':28C:1/1', ':60F:C261201INR100000,00',
+      ':61:2612051205C59000,00NTRFNONREF//FDRL123456789',
+      ':86:NEFT FROM JANYA FERTILITY',
+      'HYP 2627 0001',
+      ':61:261206D25000,00NTRFNONREF//FDRL123456790',
+      ':86:RENT', ':62F:C261206INR134000,00', '',
+    ].join('\n');
+    const { format, lines } = readStatement(mt);
+    expect(format).toBe('mt940');
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatchObject({ reference: 'FDRL123456789', value_date: '2026-12-05', amount: '59000.00', direction: 'credit', currency: 'INR', narration: 'NEFT FROM JANYA FERTILITY HYP 2627 0001' });
+    expect(lines[1]).toMatchObject({ direction: 'debit', amount: '25000.00' });
+  });
+
+  it('reads CAMT.053, with or without namespace prefixes', () => {
+    const camt = `<?xml version="1.0"?><Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02"><BkToCstmrStmt><Stmt>
+      <Ntry><Amt Ccy="INR">59000.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><BookgDt><Dt>2026-12-05</Dt></BookgDt><ValDt><Dt>2026-12-05</Dt></ValDt>
+        <AcctSvcrRef>CAMT-REF-1</AcctSvcrRef><NtryDtls><TxDtls><RltdPties><Dbtr><Nm>Janya Fertility &amp; IVF</Nm></Dbtr></RltdPties>
+        <RmtInf><Ustrd>HYP-2627-0001</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry>
+      <Ntry><Amt Ccy="INR">25000.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><ValDt><Dt>2026-12-06</Dt></ValDt><AcctSvcrRef>CAMT-REF-2</AcctSvcrRef></Ntry>
+    </Stmt></BkToCstmrStmt></Document>`;
+    const { format, lines } = readStatement(camt);
+    expect(format).toBe('camt053');
+    expect(lines[0]).toMatchObject({ reference: 'CAMT-REF-1', value_date: '2026-12-05', amount: '59000.00', direction: 'credit', counterparty: 'Janya Fertility & IVF', narration: 'HYP-2627-0001', currency: 'INR' });
+    expect(lines[1]).toMatchObject({ reference: 'CAMT-REF-2', direction: 'debit' });
+    const prefixed = camt.replace(/<(\/?)(\w)/g, '<$1ns2:$2').replace('<?ns2:xml', '<?xml');
+    expect(readStatement(prefixed).lines[0].reference).toBe('CAMT-REF-1');
+  });
+
+  it('refuses a file that is not a statement', () => {
+    expect(() => importStatement(db, bank(), 'hello,world\n1,2\n')).toThrow(/not a statement/);
+  });
+});
+
+// ------------------------------------------------------------------ matching
+
+describe('suggestions', () => {
+  it('high: one invoice has exactly this balance', () => {
+    setUp(); clearOpen();
+    const a = issued(makeClient({ price: '50000' }));
+    issued(makeClient({ price: '20000' }));
+    const c = recon.candidates(db, credit('59000.00'));
+    expect(c[0]).toMatchObject({ confidence: 'high', variance_paise: 0 });
+    expect(c[0].invoice.id).toBe(a.id);
+  });
+
+  it('medium: two invoices with the same balance, and the narration ranks them', () => {
+    setUp(); clearOpen();
+    const a = issued(makeClient({ price: '50000' }));
+    const b = issued(makeClient({ price: '50000' }));
+    const c = recon.candidates(db, credit('59000.00', { narration: `NEFT ${b.invoice_no.replace(/-/g, ' ')}` }));
+    expect(c.map(x => x.confidence)).toEqual(['medium', 'medium']);
+    expect(c[0].invoice.id).toBe(b.id); // named in the narration
+    expect(c[1].invoice.id).toBe(a.id);
+    expect(c[0].hints.join(' ')).toMatch(/mentions/);
+  });
+
+  it('medium: within 2%, with short by / over by', () => {
+    setUp(); clearOpen();
+    issued(makeClient({ price: '50000' })); // 59,000 with tax
+    expect(recon.candidates(db, credit('57820.00'))[0]).toMatchObject({ confidence: 'medium', variance_paise: -118000 }); // 2% short exactly
+    expect(recon.candidates(db, credit('57820.00'))[0].reason).toMatch(/Short by INR 1,180.00/);
+    expect(recon.candidates(db, credit('59500.00'))[0].reason).toMatch(/Over by INR 500.00/);
+    expect(recon.candidates(db, credit('57819.99'))).toEqual([]); // just past 2%, nothing names it
+  });
+
+  it('low: a part payment that names the client', () => {
+    setUp(); clearOpen();
+    const name = `Zephyr Orthodontics ${Math.random().toString(36).slice(2, 6)}`;
+    const a = issued(makeClient({ price: '50000', name }));
+    const c = recon.candidates(db, credit('20000.00', { counterparty: name.toUpperCase() }));
+    expect(c).toHaveLength(1);
+    expect(c[0]).toMatchObject({ confidence: 'low' });
+    expect(c[0].invoice.id).toBe(a.id);
+  });
+});
+
+describe('matching, partial and short payments', () => {
+  it('a part payment leaves it part paid; the rest pays it', () => {
+    setUp(); clearOpen();
+    const inv = issued(makeClient({ price: '50000' })); // 59,000
+    const r1 = recon.matchLine(db, credit('20000.00').id, inv.id);
+    expect([r1.status, r1.invoice.amount_paid_paise, billing.balanceOf(r1.invoice)]).toEqual(['partially_paid', 2000000, 3900000]);
+    const r2 = recon.matchLine(db, credit('39000.00').id, inv.id);
+    expect([r2.status, billing.balanceOf(r2.invoice)]).toEqual(['paid', 0]);
+  });
+
+  it('short and left short-paid: still owed, and in Differences', () => {
+    setUp(); clearOpen();
+    const inv = issued(makeClient({ price: '50000' }));
+    const line = credit('58000.00');
+    const r = recon.matchLine(db, line.id, inv.id, { resolution: 'short_paid' });
+    expect([r.status, r.shortfall_paise, r.adjustment_kind]).toEqual(['partially_paid', 100000, null]);
+    const d = recon.differences(db).find(x => x.kind === 'short' && x.invoice_id === inv.id);
+    expect(d).toMatchObject({ difference_paise: 100000, received_paise: 5800000, billed_paise: 5900000 });
+    const q = recon.draftQuery(db, { kind: 'short', invoiceId: inv.id, settings: billing.getSettings(db) });
+    expect(q.to).toEqual(['billing@client.test']);
+    expect(q.body).toContain('Balance outstanding: INR 1,000.00');
+    expect(q.body).toContain(line.reference);
+  });
+
+  it('short by TDS: counts as paid and is recorded as a TDS receivable', () => {
+    setUp(); clearOpen();
+    const inv = issued(makeClient({ price: '50000' })); // 59,000; 2% TDS on 50,000 = 1,000
+    const before = recon.tdsReceivable(db).total_paise;
+    const r = recon.matchLine(db, credit('58000.00').id, inv.id, { resolution: 'tds' });
+    expect([r.status, r.invoice.amount_paid_paise, r.invoice.adjusted_paise]).toEqual(['paid', 5800000, 100000]);
+    expect(recon.tdsReceivable(db).total_paise - before).toBe(100000);
+    expect(recon.differences(db).some(x => x.invoice_id === inv.id)).toBe(false);
+  });
+
+  it('bank charges and discount close it too', () => {
+    setUp(); clearOpen();
+    for (const resolution of ['bank_charges', 'discount']) {
+      const inv = issued(makeClient({ price: '50000' }));
+      const r = recon.matchLine(db, credit('58990.00').id, inv.id, { resolution });
+      expect([r.status, r.adjustment_kind]).toEqual(['paid', resolution]);
+    }
+  });
+
+  it('paid over shows in Differences', () => {
+    setUp(); clearOpen();
+    const inv = issued(makeClient({ price: '50000' }));
+    recon.matchLine(db, credit('59500.00').id, inv.id);
+    expect(recon.differences(db).find(x => x.kind === 'over' && x.invoice_id === inv.id)).toMatchObject({ difference_paise: 50000 });
+  });
+
+  it('money that fits no invoice is unidentified, with a draft query', () => {
+    setUp(); clearOpen();
+    const line = credit('777.00', { narration: 'MYSTERY', counterparty: 'Somebody' });
+    const d = recon.differences(db).find(x => x.kind === 'unidentified' && x.bank_line_id === line.id);
+    expect(d).toBeTruthy();
+    expect(recon.draftQuery(db, { kind: 'unidentified', bankLineId: line.id }).body).toContain('INR 777.00');
+  });
+
+  it('the same line cannot be matched twice; unmatch undoes both sides', () => {
+    setUp(); clearOpen();
+    const a = issued(makeClient({ price: '50000' }));
+    const b = issued(makeClient({ price: '50000' }));
+    const line = credit('59000.00');
+    recon.matchLine(db, line.id, a.id);
+    expect(() => recon.matchLine(db, line.id, b.id)).toThrow(/already matched/);
+    const u = recon.unmatchLine(db, line.id);
+    expect([u.invoice.status, u.invoice.amount_paid_paise, u.line.status, u.line.invoice_id]).toEqual(['sent', 0, 'unreconciled', null]);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM invoice_payments WHERE bank_line_id = ?').get(line.id).n).toBe(0);
+    expect(recon.matchLine(db, line.id, b.id).status).toBe('paid');
+  });
+
+  it('a debit or a closed invoice cannot be matched', () => {
+    setUp(); clearOpen();
+    const inv = issued(makeClient());
+    expect(() => recon.matchLine(db, credit('100', { direction: 'debit' }).id, inv.id)).toThrow(/Only money received/);
+    billing.markPaid(db, inv.id, {});
+    expect(() => recon.matchLine(db, credit('100').id, inv.id)).toThrow(/not open/);
+  });
+});
+
+// ------------------------------------------------------------------ routes: who can see what
+
+describe('routes', () => {
+  let server;
+  let base;
+  const users = {};
+  let portalA;
+  let invoiceA;
+  let invoiceB;
+  let draftA;
+
+  beforeAll(async () => {
+    const app = express();
+    app.use(express.json());
+    app.use(cookieParser());
+    app.use('/api/accounts', accountsRouter);
+    app.use('/api/portal', portalRouter);
+    app.use('/api/public/invoices', publicInvoiceRouter);
+    await new Promise(r => { server = app.listen(0, '127.0.0.1', r); });
+    base = `http://127.0.0.1:${server.address().port}`;
+
+    for (const role of ['admin', 'super_admin', 'ops_social_media_manager', 'ops_video_editor', 'cinematographer']) {
+      const id = db.prepare("INSERT INTO users (email, password_hash, name, role, is_active) VALUES (?, 'x', ?, ?, 1)")
+        .run(`accounts-test-${role}-${Math.random()}@test.localhost`, `Test ${role}`, role).lastInsertRowid;
+      users[role] = jwt.sign({ userId: Number(id) }, process.env.JWT_ACCESS_SECRET, { expiresIn: '5m' });
+    }
+    setUp();
+    const a = makeClient();
+    const b = makeClient();
+    portalA = `portal-test-${Math.random().toString(36).slice(2)}`;
+    db.prepare('UPDATE crm_clients SET portal_token = ?, portal_enabled = 1, portal_pin = NULL WHERE id = ?').run(portalA, a);
+    invoiceA = issued(a);
+    invoiceB = issued(b);
+    draftA = billing.createDraft(db, a, { amount: '1000', description: 'Unapproved draft' });
+  });
+  afterAll(() => server?.close());
+
+  const as = (role, p, opts = {}) => fetch(`${base}${p}`, {
+    ...opts,
+    headers: { ...(opts.body ? { 'Content-Type': 'application/json' } : {}), Cookie: `access_token=${users[role]}` },
+  });
+
+  it('only admins reach Accounts', async () => {
+    expect((await as('admin', '/api/accounts/overview')).status).toBe(200);
+    expect((await as('super_admin', '/api/accounts/overview')).status).toBe(200);
+    expect((await as('ops_social_media_manager', '/api/accounts/overview')).status).toBe(403);
+    expect((await as('ops_video_editor', '/api/accounts/overview')).status).toBe(403);
+    expect((await as('cinematographer', '/api/accounts/overview')).status).toBe(403);
+    expect((await as('ops_social_media_manager', `/api/accounts/invoices/${draftA.id}/approve`, { method: 'POST', body: '{}' })).status).toBe(403);
+    expect((await fetch(`${base}/api/accounts/overview`)).status).toBe(401);
+  });
+
+  it('an admin approves and sends; the PDF is attached to the mail', async () => {
+    const d = billing.createDraft(db, invoiceA.client_id, { amount: '2500', description: 'Route approve test' });
+    const res = await as('admin', `/api/accounts/invoices/${d.id}/approve`, { method: 'POST', body: JSON.stringify({ message: 'Hello from the test' }) });
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body).toMatchObject({ sent: true, sent_to: ['billing@client.test'], mail_mode: 'outbox' });
+    const row = billing.getInvoice(db, d.id);
+    expect(row.sent_at).toBeTruthy();
+    const eml = fs.readdirSync(outbox).map(f => fs.readFileSync(path.join(outbox, f), 'utf8')).find(t => t.includes(row.invoice_no));
+    expect(eml).toContain('Hello from the test');
+    expect(eml).toMatch(/Content-Type: application\/pdf/);
+    expect(eml).toContain(`filename=${row.invoice_no}-`);
+
+    const remind = await as('admin', `/api/accounts/invoices/${d.id}/remind`, { method: 'POST', body: '{}' });
+    expect(remind.status).toBe(200);
+    expect(billing.getInvoice(db, d.id).reminded_at).toBeTruthy();
+  });
+
+  it('downloads a PDF with the invoice number and client in the filename', async () => {
+    const res = await as('admin', `/api/accounts/invoices/${invoiceA.id}/pdf`);
+    expect(res.headers.get('content-type')).toBe('application/pdf');
+    expect(res.headers.get('content-disposition')).toMatch(new RegExp(`attachment; filename="${invoiceA.invoice_no}-Accounts-test-client`));
+    expect((await res.arrayBuffer()).byteLength).toBeGreaterThan(1000);
+  });
+
+  it('the WhatsApp link is signed, expires, and opens only its own invoice', async () => {
+    const s = await (await as('admin', `/api/accounts/invoices/${invoiceA.id}/share-link`, { method: 'POST', body: '{}' })).json();
+    expect(s.wa_url).toMatch(/^https:\/\/wa\.me\/919812345678\?text=/);
+    expect(decodeURIComponent(s.wa_url)).toContain(invoiceA.invoice_no);
+    const u = new URL(s.url);
+    expect(u.searchParams.get('s')).toMatch(/^[A-Za-z0-9_-]{40,}$/);
+    expect((await fetch(`${base}${u.pathname}${u.search}`)).headers.get('content-type')).toBe('application/pdf');
+    // Same signature on another invoice id, or no signature: nothing.
+    expect((await fetch(`${base}/api/public/invoices/${invoiceB.id}/pdf${u.search}`)).status).toBe(404);
+    expect((await fetch(`${base}/api/public/invoices/${invoiceA.id}/pdf`)).status).toBe(404);
+    // A draft has no share link.
+    expect((await as('admin', `/api/accounts/invoices/${draftA.id}/share-link`, { method: 'POST', body: '{}' })).status).toBe(409);
+  });
+
+  it("a client's portal shows only its own invoices, and never a draft", async () => {
+    const res = await fetch(`${base}/api/portal/${portalA}/invoices`);
+    const body = await res.json();
+    const ids = body.invoices.map(i => i.id);
+    expect(ids).toContain(invoiceA.id);
+    expect(ids).not.toContain(invoiceB.id);
+    expect(ids).not.toContain(draftA.id);
+    expect(body.notice).toMatchObject({ state: 'due' });
+    expect((await fetch(`${base}/api/portal/${portalA}/invoices/${invoiceA.id}/pdf`)).status).toBe(200);
+    expect((await fetch(`${base}/api/portal/${portalA}/invoices/${invoiceB.id}/pdf`)).status).toBe(404);
+    expect((await fetch(`${base}/api/portal/${portalA}/invoices/${draftA.id}/pdf`)).status).toBe(404);
+  });
+});

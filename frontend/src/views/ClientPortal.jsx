@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import {
   TrendingUp, BarChart2, Check, X, Send, Lock, Calendar, PlayCircle, ExternalLink,
   Share2, RefreshCw, MessageSquare, CheckCircle, Zap, Users, Bell, BellOff, UserPlus,
-  Clock, Sparkles
+  Clock, Sparkles, Receipt
 } from 'lucide-react';
 
 import { API_BASE } from '../api.js';
@@ -14,6 +14,7 @@ import PortalOutreachReviews from '../components/PortalOutreachReviews.jsx';
 import GoogleAccessCard from '../components/GoogleAccessCard.jsx';
 import BrainEditor from '../components/BrainEditor.jsx';
 import OutboundSetupForm from '../components/OutboundSetupForm.jsx';
+import PortalInvoices, { usePortalInvoices, InvoiceNotice } from '../components/PortalInvoices.jsx';
 import { formatWatchSeconds } from '../components/dashboard/contentFormHelper.js';
 
 const PRESET_REASON_OPTIONS = [
@@ -1242,6 +1243,7 @@ export default function ClientPortal({ showToast }) {
   const [pinRequired, setPinRequired] = useState(false);
   const [pin, setPin] = useState('');
   const [isVerified, setIsVerified] = useState(false);
+  const invoiceData = usePortalInvoices(token, isVerified);
   const [clientName, setClientName] = useState('');
   const [clientType, setClientType] = useState('marketing');
   const [outboundEnabled, setOutboundEnabled] = useState(false);
@@ -1493,7 +1495,7 @@ export default function ClientPortal({ showToast }) {
 
         if (data.client_type === 'artist_curation') {
           setActiveTab('bookings');
-        } else if (activeTab !== 'reports' && activeTab !== 'content' && activeTab !== 'bookings' && activeTab !== 'leads') {
+        } else if (activeTab !== 'reports' && activeTab !== 'content' && activeTab !== 'bookings' && activeTab !== 'leads' && activeTab !== 'invoices') {
           setActiveTab('overview');
         }
         
@@ -2490,6 +2492,12 @@ export default function ClientPortal({ showToast }) {
               >
                 <Sparkles size={15} /> Brand & Voice
               </button>
+              <button
+                onClick={() => setActiveTab('invoices')}
+                className={`portal-tab-btn ${activeTab === 'invoices' ? 'active' : ''}`}
+              >
+                <Receipt size={15} /> Invoices
+              </button>
             </>
           )}
 
@@ -2502,6 +2510,14 @@ export default function ClientPortal({ showToast }) {
             </button>
           )}
         </div>
+
+        {(clientType === 'marketing' || clientType === 'both') && activeTab !== 'invoices' && (
+          <InvoiceNotice notice={invoiceData?.notice} onOpen={() => setActiveTab('invoices')} />
+        )}
+
+        {activeTab === 'invoices' && (clientType === 'marketing' || clientType === 'both') && (
+          <PortalInvoices token={token} data={invoiceData} />
+        )}
 
         {/* Overview Tab */}
         {activeTab === 'overview' && (clientType === 'marketing' || clientType === 'both') && (

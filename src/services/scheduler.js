@@ -13,6 +13,7 @@ import { runMonthlyKeywords } from './keywordPlan.js';
 import { pushRunSignal } from './macConnector.js';
 import { checkHandoffPublished } from './blogRuns.js';
 import { handleQueueBlogRuns, handleQueueSeoNight, handleQueueSeoFixes } from '../webhooks/agentPipelines.js';
+import { draftDue as draftDueInvoices } from './accounts/billing.js';
 
 /**
  * The night queues, started by the server (IST). Until Nov 2026 the bots
@@ -143,6 +144,19 @@ export function initScheduler() {
       for (const p of problems) console.warn(`[SCHEDULER] Handoff check, client ${p.client_id}: ${p.error}`);
     } catch (err) {
       console.error('[SCHEDULER] Handoff check failed:', err.message);
+    }
+  }, { timezone: 'Asia/Kolkata' });
+
+  // Invoice drafts — 06:15 IST daily, for clients set to auto-draft whose next
+  // cycle has started. DRAFTS ONLY: nothing is sent until staff approve it in
+  // Accounts. One invoice per client per period, so a repeat run drafts nothing.
+  cron.schedule('15 6 * * *', () => {
+    if (process.env.NODE_APP_INSTANCE && process.env.NODE_APP_INSTANCE !== '0') return;
+    try {
+      const made = draftDueInvoices(db);
+      if (made) console.log(`[SCHEDULER] Invoice drafts made: ${made}`);
+    } catch (err) {
+      console.error('[SCHEDULER] Invoice drafts failed:', err.message);
     }
   }, { timezone: 'Asia/Kolkata' });
 

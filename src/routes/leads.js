@@ -76,11 +76,15 @@ function ensureIndustrySaved(name) {
 
 router.use(authenticate);
 
+// Leads are sales work: admins and the social media manager. The video editor
+// login has no Leads page and no access here (admins pass every check).
+const LEADS_ROLES = ['admin', 'ops_social_media_manager'];
+
 /**
  * GET /api/leads
  * List leads with optional search and filters.
  */
-router.get('/', authorize('admin', 'ops_social_media_manager', 'ops_video_editor'), (req, res) => {
+router.get('/', authorize(...LEADS_ROLES), (req, res) => {
   try {
     const { status, q, due, industry, include_spam } = req.query;
 
@@ -141,7 +145,7 @@ router.get('/', authorize('admin', 'ops_social_media_manager', 'ops_video_editor
  * GET /api/leads/industries
  * Return all saved industries.
  */
-router.get('/industries', authorize('admin', 'ops_social_media_manager', 'ops_video_editor'), (req, res) => {
+router.get('/industries', authorize(...LEADS_ROLES), (req, res) => {
   try {
     res.json({ industries: getAllIndustries() });
   } catch (err) {
@@ -154,7 +158,7 @@ router.get('/industries', authorize('admin', 'ops_social_media_manager', 'ops_vi
  * POST /api/leads/industries
  * Create/save a new industry name.
  */
-router.post('/industries', authorize('admin', 'ops_social_media_manager', 'ops_video_editor'), (req, res) => {
+router.post('/industries', authorize(...LEADS_ROLES), (req, res) => {
   try {
     const trimmed = (req.body?.name || req.body?.industry || '').trim();
     if (!trimmed) {
@@ -199,7 +203,7 @@ router.post('/industries', authorize('admin', 'ops_social_media_manager', 'ops_v
  * PATCH /api/leads/industries
  * Rename/edit a previously saved industry name and update all matching leads.
  */
-router.patch('/industries', authorize('admin', 'ops_social_media_manager', 'ops_video_editor'), (req, res) => {
+router.patch('/industries', authorize(...LEADS_ROLES), (req, res) => {
   try {
     const oldTrimmed = (req.body?.old_name || '').trim();
     const newTrimmed = (req.body?.new_name || '').trim();
@@ -265,7 +269,7 @@ router.patch('/industries', authorize('admin', 'ops_social_media_manager', 'ops_
  * DELETE /api/leads/industries
  * Delete a saved industry name and clear it from leads if present.
  */
-router.delete('/industries', authorize('admin', 'ops_social_media_manager', 'ops_video_editor'), (req, res) => {
+router.delete('/industries', authorize(...LEADS_ROLES), (req, res) => {
   try {
     const targetName = (req.body?.name || req.query?.name || '').trim();
     if (!targetName) {
@@ -305,7 +309,7 @@ router.delete('/industries', authorize('admin', 'ops_social_media_manager', 'ops
  * GET /api/leads/reminders
  * Returns count and list of active leads with follow-up due on or before today.
  */
-router.get('/reminders', authorize('admin', 'ops_social_media_manager', 'ops_video_editor'), (req, res) => {
+router.get('/reminders', authorize(...LEADS_ROLES), (req, res) => {
   try {
     const today = new Date().toLocaleDateString('en-CA');
     const query = `
@@ -331,7 +335,7 @@ router.get('/reminders', authorize('admin', 'ops_social_media_manager', 'ops_vid
  * POST /api/leads
  * Create a new lead.
  */
-router.post('/', authorize('admin', 'ops_social_media_manager', 'ops_video_editor'), (req, res) => {
+router.post('/', authorize(...LEADS_ROLES), (req, res) => {
   try {
     const {
       client_name,
@@ -422,7 +426,7 @@ router.post('/', authorize('admin', 'ops_social_media_manager', 'ops_video_edito
  * PATCH /api/leads/:id
  * Update an existing lead.
  */
-router.patch('/:id', authorize('admin', 'ops_social_media_manager', 'ops_video_editor'), (req, res) => {
+router.patch('/:id', authorize(...LEADS_ROLES), (req, res) => {
   try {
     const { id } = req.params;
     const existing = db.prepare('SELECT * FROM leads WHERE id = ?').get(id);
@@ -522,7 +526,7 @@ router.patch('/:id', authorize('admin', 'ops_social_media_manager', 'ops_video_e
  * DELETE /api/leads/:id
  * Delete a lead.
  */
-router.delete('/:id', authorize('admin', 'ops_social_media_manager', 'ops_video_editor'), (req, res) => {
+router.delete('/:id', authorize(...LEADS_ROLES), (req, res) => {
   try {
     const { id } = req.params;
     const existing = db.prepare('SELECT * FROM leads WHERE id = ?').get(id);
