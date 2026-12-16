@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import FleetModeToggle from './FleetModeToggle.jsx';
 import SiteChangesPanel, { BUSY } from './SiteChangesPanel.jsx';
+import SiteChangeBuckets from './SiteChangeBuckets.jsx';
 import PluginVersionsPanel from './PluginVersionsPanel.jsx';
 import { api, card, muted } from './blogMonitorShared.js';
 
@@ -150,6 +151,7 @@ export default function SeoNightPanel({ showToast, clientId, clientName, onSelec
       {selector}
 
       <SiteChangesPanel showToast={showToast} clientId={clientId} clientName={clientName} report={report} onChange={load} />
+      <SiteChangeBuckets showToast={showToast} clientId={clientId} clientName={clientName} onChange={load} />
     </div>
   );
 }

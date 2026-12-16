@@ -1,16 +1,16 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { RefreshCw, Check, X, ExternalLink, Moon, MessageSquare, ChevronDown, ChevronRight } from 'lucide-react';
+import { RefreshCw, Check, X, ExternalLink } from 'lucide-react';
 import { api, card, muted, label } from './blogMonitorShared.js';
 import OutreachPanel from './OutreachPanel.jsx';
 import { gapSummary } from './outreachShared.js';
-import FixNoteBox from './FixNoteBox.jsx';
 
 /**
  * Manual tasks: every open SEO and ads finding a person has to do by hand, one
  * client at a time: Outreach first (emails to send, OutreachPanel), then the
  * tasks grouped by where the work happens. Backlinks & off-site opens with which approved
  * competitors have had a backlink gap check. Shares the SEO Monitor's client
- * choice. Server side: src/routes/manualTasks.js, src/services/manualTasks.js.
+ * choice. Site changes are not here: they are in the SEO Monitor (SiteChangeBuckets).
+ * Server side: src/routes/manualTasks.js, src/services/manualTasks.js.
  */
 const CLIENT_KEY = 'seo_monitor_selected_client_id';
 const PRIORITY_COLOR = { Critical: '#f87171', High: '#fb923c', Medium: '#facc15', Low: 'var(--text-muted)' };
@@ -37,9 +37,8 @@ function GapLine({ competitors }) {
   );
 }
 
-function TaskRow({ task, isAdmin, assignees, busy, onAssign, onDone, onSkip, onFixTonight }) {
+function TaskRow({ task, isAdmin, assignees, busy, onAssign, onDone, onSkip }) {
   const [skipping, setSkipping] = useState(false);
-  const [noting, setNoting] = useState(false);
   const [reason, setReason] = useState('');
   const disabled = busy === task.key;
 
@@ -77,19 +76,7 @@ function TaskRow({ task, isAdmin, assignees, busy, onAssign, onDone, onSkip, onF
         )}
         {!skipping ? (
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-            {(task.area === 'site' || task.area === 'failed') && isAdmin && (
-              <>
-                <button className="btn btn-secondary" disabled={disabled || noting} onClick={() => onFixTonight(task, null)} title="Let the night worker make this change tonight">
-                  <Moon size={13} /> Fix tonight
-                </button>
-                <button className="btn btn-secondary" disabled={disabled || noting} onClick={() => setNoting(true)} title="Fix tonight, with a note on how the night worker should do it">
-                  <MessageSquare size={13} /> Add note
-                </button>
-              </>
-            )}
-            {task.area !== 'site' && (
-              <button className="btn" style={doneStyle} disabled={disabled} onClick={() => onDone(task)}><Check size={13} /> Done</button>
-            )}
+            <button className="btn" style={doneStyle} disabled={disabled} onClick={() => onDone(task)}><Check size={13} /> Done</button>
             <button className="btn" style={notDoingStyle} disabled={disabled} onClick={() => setSkipping(true)}><X size={13} /> Not doing</button>
           </div>
         ) : (
@@ -104,83 +91,6 @@ function TaskRow({ task, isAdmin, assignees, busy, onAssign, onDone, onSkip, onF
           </div>
         )}
       </div>
-      {noting && (
-        <FixNoteBox
-          confirmLabel="Fix tonight with note"
-          disabled={disabled}
-          onConfirm={(note) => { setNoting(false); onFixTonight(task, note); }}
-          onCancel={() => setNoting(false)}
-        />
-      )}
-    </div>
-  );
-}
-
-/**
- * A client's failed night fixes as one task: assign, Done – all and Not doing
- * act on every item; each item still has its own buttons (TaskRow).
- */
-function FailedBucket({ task, isAdmin, assignees, busy, handlers }) {
-  const [open, setOpen] = useState(false);
-  const [skipping, setSkipping] = useState(false);
-  const [reason, setReason] = useState('');
-  const disabled = busy === task.key;
-  const n = task.items.length;
-  const doneAll = () => {
-    if (window.confirm(`Mark all ${n} failed fixes as done? Only do this once every change is live on the site.`)) handlers.onDone(task);
-  };
-
-  return (
-    <div style={{ borderTop: '1px solid var(--border-color)', padding: '12px 0' }}>
-      <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'space-between' }}>
-        <div style={{ flex: '1 1 380px', minWidth: 0 }}>
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'baseline', flexWrap: 'wrap' }}>
-            <span style={{ ...label, color: PRIORITY_COLOR[task.priority] }}>{task.priority}</span>
-            <strong style={{ fontSize: '0.9rem' }}>{task.issue}</strong>
-          </div>
-          <div style={{ fontSize: '0.85rem', marginTop: '4px' }}>{task.steps}</div>
-          <div style={{ ...muted, marginTop: '4px' }}>
-            {['Critical', 'High', 'Medium', 'Low'].map(p => [p, task.items.filter(t => t.priority === p).length]).filter(([, c]) => c).map(([p, c]) => `${c} ${p}`).join(' · ')}
-            {' · from '}{task.cards.join(', ')}
-          </div>
-          <button className="btn btn-secondary" style={{ marginTop: '8px' }} onClick={() => setOpen(o => !o)}>
-            {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />} {open ? 'Hide' : 'Show'} the {n} change{n === 1 ? '' : 's'}
-          </button>
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', alignItems: 'flex-end', flex: '0 0 auto' }}>
-          {isAdmin ? (
-            <select style={selectStyle} value={task.assigned_to || ''} disabled={disabled} onChange={e => handlers.onAssign(task, e.target.value || null)}>
-              <option value="">{task.items.some(t => t.assigned_to) ? 'Mixed / unassigned' : 'Unassigned'}</option>
-              {assignees.map(a => <option key={a} value={a}>{shortName(a)}</option>)}
-            </select>
-          ) : (
-            <span style={muted}>{shortName(task.assigned_to)}</span>
-          )}
-          {!skipping ? (
-            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-              <button className="btn" style={doneStyle} disabled={disabled} onClick={doneAll}><Check size={13} /> Done – all</button>
-              <button className="btn" style={notDoingStyle} disabled={disabled} onClick={() => setSkipping(true)}><X size={13} /> Not doing any</button>
-            </div>
-          ) : (
-            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-              <input
-                autoFocus value={reason} onChange={e => setReason(e.target.value)} placeholder="Why not?"
-                onKeyDown={e => { if (e.key === 'Enter' && reason.trim()) handlers.onSkip(task, reason); if (e.key === 'Escape') setSkipping(false); }}
-                style={{ ...selectStyle, width: '180px' }}
-              />
-              <button className="btn btn-secondary" disabled={disabled || !reason.trim()} onClick={() => handlers.onSkip(task, reason)}>Save</button>
-              <button className="btn btn-secondary" onClick={() => setSkipping(false)}>Cancel</button>
-            </div>
-          )}
-        </div>
-      </div>
-      {open && (
-        <div style={{ marginTop: '8px', paddingLeft: '14px', borderLeft: '2px solid rgba(251, 146, 60, 0.35)' }}>
-          {task.items.map(t => (
-            <TaskRow key={t.key} task={t} isAdmin={isAdmin} assignees={assignees} busy={busy} {...handlers} />
-          ))}
-        </div>
-      )}
     </div>
   );
 }
@@ -228,14 +138,9 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
     onAssign: (t, to) => act(t, () => post(`/api/manual-tasks/${t.key}/assign`, { assigned_to: to }), to ? `Assigned to ${shortName(to)}` : 'Unassigned'),
     onDone: (t) => act(t, () => post(`/api/manual-tasks/${t.key}/done`), 'Marked done'),
     onSkip: (t, reason) => act(t, () => post(`/api/manual-tasks/${t.key}/skip`, { reason }), 'Marked not doing'),
-    onFixTonight: (t, note) => act(t, () => post(`/api/seo-night/recommendations/${t.key}/fix-tonight`, { note: note || null }), note ? 'The night worker will make this change tonight, with your note' : 'The night worker will make this change tonight'),
   };
 
-  const mine = (t) => who === 'all' || (who === 'none' ? !t.assigned_to : t.assigned_to === who);
-  // A bucket shows when any of its items match, with just those items.
-  const visible = (tasks) => tasks
-    .map(t => (t.bucket && who !== 'all' ? { ...t, items: t.items.filter(mine) } : t))
-    .filter(t => (t.bucket ? t.items.length > 0 : mine(t)));
+  const visible = (tasks) => tasks.filter(t => who === 'all' || (who === 'none' ? !t.assigned_to : t.assigned_to === who));
   const areas = (data?.areas || []).map(a => ({ ...a, tasks: visible(a.tasks) })).filter(a => a.tasks.length);
 
   return (
@@ -244,7 +149,7 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
           <div style={{ minWidth: 0 }}>
             <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, textTransform: 'uppercase' }}>Manual tasks</h3>
-            <span style={muted}>Work a person has to do outside our code: Business Profile, directories and backlinks, GA4 and Search Console settings, ad accounts, the client's team. Plus site changes waiting for your OK, and the night fixes that failed, to do by hand. Code changes go to the night fixes, new articles to the Keywords panel, and re-checks run on their own.</span>
+            <span style={muted}>Work a person has to do outside our code: Business Profile, directories and backlinks, GA4 and Search Console settings, ad accounts, the client's team. Site changes are in the SEO Monitor. Code changes go to the night fixes, new articles to the Keywords panel, and re-checks run on their own.</span>
           </div>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <select className="form-control" style={{ ...selectStyle, minWidth: '180px', fontSize: '0.85rem', fontWeight: 600 }} value={clientId} onChange={e => pickClient(e.target.value)}>
@@ -283,9 +188,8 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
         <div key={area.key} style={card}>
           <h3 style={areaTitle}>{area.label} ({area.tasks.length})</h3>
           {area.key === 'offsite' && <GapLine competitors={data.backlink_gap} />}
-          {area.tasks.map(t => (t.bucket
-            ? <FailedBucket key={t.key} task={t} isAdmin={isAdmin} assignees={data.assignees} busy={busy} handlers={handlers} />
-            : <TaskRow key={t.key} task={t} isAdmin={isAdmin} assignees={data.assignees} busy={busy} {...handlers} />
+          {area.tasks.map(t => (
+            <TaskRow key={t.key} task={t} isAdmin={isAdmin} assignees={data.assignees} busy={busy} {...handlers} />
           ))}
         </div>
       ))}
