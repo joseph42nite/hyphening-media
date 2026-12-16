@@ -17,6 +17,7 @@ import { Router } from 'express';
 import crypto from 'crypto';
 import db from '../../database.js';
 import { manualSummaryLines } from '../services/manualTasks.js';
+import { siteChangeSummaryLines } from '../services/siteChanges.js';
 import { webhookLimiter } from '../middleware/rateLimit.js';
 import { logAction } from '../services/auditLogger.js';
 import {
@@ -295,9 +296,11 @@ export function executeEvent(eventType, payload) {
       case 'seo_night_summary': {
         // Manual tasks ride along so the morning brief shows the hand work waiting too.
         const manual = manualSummaryLines();
+        const site = siteChangeSummaryLines();
         const plugins = pluginSummaryLines();
         const outbound = outboundSummaryLines();
-        const text = [nightSummaryText(), ...(manual.length ? ['Manual tasks (SEO and ads, Manual tasks tab):', ...manual] : []),
+        const text = [nightSummaryText(), ...(site.length ? ['Site changes (SEO Monitor):', ...site] : []),
+          ...(manual.length ? ['Manual tasks (SEO and ads, Manual tasks tab):', ...manual] : []),
           ...(plugins.length ? ['Plugins behind (Update & test in the SEO or Ads Monitor, or Script Tracker for the Reel Lab skills):', ...plugins] : []),
           ...(outbound.length ? ['Cold outbound (Outbound tab):', ...outbound] : [])].join('\n');
         return { success: true, summary: text, data: { text } };
