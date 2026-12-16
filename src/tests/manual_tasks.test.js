@@ -205,3 +205,77 @@ describe('actions', () => {
     expect(manual.manualSummaryLines().some(l => l.includes('2 manual task(s), 1 High'))).toBe(true);
   });
 });
+
+describe('failed fixes bucket', () => {
+  const failed = (clientId, auditId, priority, error) => {
+    const id = seoRec(clientId, auditId, { priority, status: 'fix_failed', triage: 'safe' });
+    db.prepare('UPDATE seo_recommendations SET fix_error = ? WHERE id = ?').run(error, id);
+    return id;
+  };
+  const adsFailed = (clientId, auditId) => {
+    const id = adsRec(clientId, auditId, { status: 'fix_failed' });
+    db.prepare("UPDATE ads_recommendations SET fix_error = 'build broke' WHERE id = ?").run(id);
+    return id;
+  };
+  const bucketOf = (list) => list.areas.find(a => a.key === 'failed')?.tasks[0];
+
+  it('shows every failed fix of a client as one task, with why each failed', () => {
+    const id = makeClient();
+    const a = seoAudit(id, 'schema');
+    const r1 = failed(id, a, 'Medium', 'No change made: src/lib/clinic-schema.ts is outside the editable files');
+    const r2 = failed(id, seoAudit(id, 'local'), 'Critical', 'Edited files it may not touch: x.cjs');
+    const r3 = adsFailed(id, adsAudit(id, 'google'));
+    seoRec(id, a, { triage: 'not_code' }); // an ordinary task stays its own
+
+    const list = manual.listManualTasks(id);
+    expect(list.total).toBe(2);
+    expect(list.findings).toBe(4);
+    const bucket = bucketOf(list);
+    expect(bucket).toMatchObject({ key: `failed-${id}`, bucket: true, priority: 'Critical' });
+    expect(bucket.issue).toBe("3 site changes the night worker couldn't make");
+    expect(bucket.items.map(t => t.key)).toEqual(expect.arrayContaining([String(r1), String(r2), `ads-${r3}`]));
+    expect(bucket.items[0].key).toBe(String(r2)); // most urgent first
+    expect(bucket.items).toHaveLength(3);
+    expect(bucket.items.find(t => t.key === String(r1)).why_manual).toContain('clinic-schema.ts');
+    expect(manual.countManualTasks(id)).toEqual({ total: 2, high: 2 });
+  });
+
+  it('leaves out failed fixes a newer audit replaced', () => {
+    const id = makeClient();
+    const a = seoAudit(id, 'schema');
+    const r = failed(id, a, 'High', 'x');
+    db.prepare('UPDATE seo_recommendations SET superseded_by_audit_id = ? WHERE id = ?').run(a, r);
+    expect(manual.listManualTasks(id).total).toBe(0);
+  });
+
+  it('closes one item, or the whole bucket', () => {
+    const id = makeClient();
+    const a = seoAudit(id, 'schema');
+    const r1 = failed(id, a, 'High', 'x');
+    const r2 = failed(id, a, 'Low', 'y');
+    const r3 = adsFailed(id, adsAudit(id, 'google'));
+    const user = { email: 'omkar@hypheningmedia.com' };
+
+    expect(manual.closeManualTask(String(r1), 'done', { user }).status).toBe(200);
+    expect(bucketOf(manual.listManualTasks(id)).items).toHaveLength(2);
+
+    expect(manual.closeManualTask(`failed-${id}`, 'skip', { user }).status).toBe(400);
+    expect(manual.closeManualTask(`failed-${id}`, 'done', { user })).toEqual({ status: 200, closed: 2 });
+    expect(db.prepare('SELECT status FROM seo_recommendations WHERE id = ?').get(r2).status).toBe('completed');
+    expect(db.prepare('SELECT status FROM ads_recommendations WHERE id = ?').get(r3).status).toBe('completed');
+    expect(manual.listManualTasks(id).total).toBe(0);
+    expect(manual.closeManualTask(`failed-${id}`, 'done', { user }).status).toBe(409);
+  });
+
+  it('assigns the whole bucket', () => {
+    const id = makeClient();
+    const a = seoAudit(id, 'schema');
+    failed(id, a, 'High', 'x');
+    failed(id, a, 'Low', 'y');
+    const [first] = manual.assignees();
+    expect(manual.assignManualTask(`failed-${id}`, first).status).toBe(200);
+    const bucket = bucketOf(manual.listManualTasks(id));
+    expect(bucket.assigned_to).toBe(first);
+    expect(bucket.items.every(t => t.assigned_to === first)).toBe(true);
+  });
+});
