@@ -5,10 +5,15 @@
  *   GET  /api/accounts/overview                 settings, our bank accounts, client billing, mail status
  *   PUT  /api/accounts/settings                 our details on the invoice, tax %, days to pay
  *   POST /api/accounts/bank-accounts            PUT /api/accounts/bank-accounts/:id
- *   PUT  /api/accounts/clients/:id/billing      price, cycle, auto-draft, who is billed, emails, WhatsApp
+ *   GET  /api/accounts/summary                  revenue, received, owed, GST by month with return dates, what is missing
+ *   POST /api/accounts/services                 PUT /api/accounts/services/:id   (what we sell: name, HSN/SAC, price, GST %)
+ *   GET  /api/accounts/clients/:id/billing
+ *   PUT  /api/accounts/clients/:id/billing      only the fields sent change: price, cycle, auto-draft, auto-send,
+ *                                               who is billed, GSTIN, state, TDS %, emails, WhatsApp
+ *   PUT  /api/accounts/clients/:id/lines        { lines }: the monthly services each cycle's invoice repeats
  *
  *   GET  /api/accounts/invoices?client_id=&status=
- *   POST /api/accounts/invoices                 a draft (never sent)
+ *   POST /api/accounts/invoices                 a draft (never sent) { client_id, kind?, lines?, amount?, period_*, discount_percent?, tds_percent? }
  *   PUT  /api/accounts/invoices/:id             edit a draft
  *   POST /api/accounts/invoices/:id/approve     number it, freeze it, email the PDF { message?, due_on? }
  *   POST /api/accounts/invoices/:id/send        send again after a failed send { message? }
@@ -36,13 +41,15 @@ import multer from 'multer';
 import db from '../../database.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { logAction } from '../services/auditLogger.js';
-import { sendMail, mailMode, mailFrom } from '../services/mailer.js';
+import { mailMode, mailFrom } from '../services/mailer.js';
+import { mailInvoice } from '../services/accounts/send.js';
 import * as billing from '../services/accounts/billing.js';
 import { invoiceModel, renderInvoicePdf, invoiceFilename } from '../services/accounts/invoicePdf.js';
 import { signedPdfPath, LINK_DAYS } from '../services/accounts/links.js';
 import { importStatement } from '../services/accounts/statements.js';
 import * as recon from '../services/accounts/reconcile.js';
 import { AccountsError, money, formatDate } from '../services/accounts/util.js';
+import { summary } from '../services/accounts/summary.js';
 
 const router = Router();
 router.use(authenticate);
@@ -79,6 +86,7 @@ router.get('/overview', handle(() => ({
   settings: billing.getSettings(db),
   bank_accounts: billing.listBankAccounts(db),
   clients: billing.listClientBilling(db),
+  services: billing.listServices(db),
   mail: { mode: mailMode(), from: mailFrom() },
 })));
 
@@ -100,6 +108,28 @@ router.put('/bank-accounts/:id', handle((req) => {
   return a;
 }));
 
+router.get('/summary', handle(() => summary(db)));
+
+router.post('/services', handle((req) => {
+  const s = billing.createService(db, req.body || {});
+  log(req, 'billing_service_create', 'billing_service', s.id, { name: s.name });
+  return s;
+}));
+
+router.put('/services/:id', handle((req) => {
+  const s = billing.updateService(db, id(req.params.id), req.body || {});
+  log(req, 'billing_service_update', 'billing_service', s.id);
+  return s;
+}));
+
+router.get('/clients/:id/billing', handle((req) => billing.getClientBilling(db, id(req.params.id))));
+
+router.put('/clients/:id/lines', handle((req) => {
+  const b = billing.saveClientLines(db, id(req.params.id), req.body?.lines ?? []);
+  log(req, 'client_billing_lines_update', 'client', b.client_id, { lines: b.lines.length });
+  return b;
+}));
+
 router.put('/clients/:id/billing', handle((req) => {
   const b = billing.saveClientBilling(db, id(req.params.id), req.body || {});
   log(req, 'client_billing_update', 'client', b.client_id);
@@ -118,51 +148,25 @@ router.get('/invoices/:id', handle((req) => {
     SELECT p.*, l.reference, l.narration FROM invoice_payments p LEFT JOIN bank_lines l ON l.id = p.bank_line_id
     WHERE p.invoice_id = ? ORDER BY p.paid_on, p.id
   `).all(inv.id);
-  return { invoice: billing.shapeInvoice(inv), payments, recipients: billing.recipientsFor(db, inv) };
+  return { invoice: billing.shapeInvoice(inv, undefined, billing.invoiceLines(db, inv.id)), payments, recipients: billing.recipientsFor(db, inv) };
 }));
 
 router.post('/invoices', handle((req) => {
   const b = req.body || {};
   const inv = billing.createDraft(db, id(b.client_id), {
-    amount: b.amount, description: b.description, periodFrom: b.period_from || null, periodTo: b.period_to || null, userId: req.user.id,
+    lines: Array.isArray(b.lines) ? b.lines : null, amount: b.amount, description: b.description, kind: b.kind || null,
+    periodFrom: b.period_from || null, periodTo: b.period_to || null,
+    discountPercent: b.discount_percent ?? null, tdsPercent: b.tds_percent === undefined ? undefined : b.tds_percent, userId: req.user.id,
   });
   log(req, 'invoice_draft', 'invoice', inv.id, { client_id: inv.client_id, total_paise: inv.total_paise });
   return shaped(inv);
 }));
 
-router.put('/invoices/:id', handle((req) => shaped(billing.updateDraft(db, id(req.params.id), req.body || {}))));
-
-/** The invoice's mail: the staff member's own words first, then the figures. The PDF is attached. */
-async function mailInvoice(inv, { reminder = false, message = null } = {}) {
-  const to = billing.recipientsFor(db, inv);
-  if (!to.length) throw new AccountsError("This client has no billing email address. Add one in Setup, or download the PDF and send it yourself.");
-  const pdf = await renderInvoicePdf(invoiceModel(db, inv));
-  const s = JSON.parse(inv.supplier || '{}');
-  const balance = billing.balanceOf(inv);
-  const amount = money(reminder ? balance : inv.total_paise, inv.currency);
-  const own = (message ?? (reminder ? null : inv.message) ?? '').trim();
-  const overdue = billing.isOverdue(inv);
-  const subject = reminder
-    ? `Reminder: invoice ${inv.invoice_no} for ${amount}${overdue ? ` was due on ${formatDate(inv.due_on)}` : ` is due on ${formatDate(inv.due_on)}`}`
-    : `Invoice ${inv.invoice_no} from ${s.name || 'Hyphening Media'}: ${amount}, due ${formatDate(inv.due_on)}`;
-  const text = [
-    own || null,
-    own ? '' : null,
-    reminder
-      ? `This is a reminder that invoice ${inv.invoice_no} for ${amount} ${overdue ? `was due on ${formatDate(inv.due_on)} and is still unpaid` : `is due on ${formatDate(inv.due_on)}`}.`
-      : `Please find attached invoice ${inv.invoice_no} for ${amount}, for ${inv.description}. It is due on ${formatDate(inv.due_on)}.`,
-    s.payment_details ? `\nHow to pay:\n${s.payment_details}` : null,
-    reminder ? '\nIf you have already paid, thank you, and please ignore this reminder.' : null,
-    `\n${s.name || 'Hyphening Media'}`,
-  ].filter(l => l !== null).join('\n');
-  const esc = (t) => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const html = `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5;color:#111">${esc(text).replace(/\n/g, '<br>')}</div>`;
-  const result = await sendMail({
-    to, subject, text, html,
-    attachments: [{ filename: invoiceFilename(inv, inv.client_name), content: pdf, contentType: 'application/pdf' }],
-  });
-  return { to, ...result };
-}
+router.put('/invoices/:id', handle((req) => {
+  const inv = billing.updateDraft(db, id(req.params.id), req.body || {});
+  if (req.body?.save_as_monthly) log(req, 'client_billing_lines_update', 'client', inv.client_id, { from_invoice: inv.id });
+  return shaped(inv);
+}));
 
 /** Approve, then send. A failed send leaves the invoice approved and says why, so it can be sent again or shared by hand. */
 router.post('/invoices/:id/approve', handle(async (req) => {
@@ -171,7 +175,7 @@ router.post('/invoices/:id/approve', handle(async (req) => {
   log(req, 'invoice_approve', 'invoice', inv.id, { invoice_no: inv.invoice_no, total_paise: inv.total_paise });
   let mail;
   try {
-    mail = await mailInvoice(inv);
+    mail = await mailInvoice(db, inv);
     billing.recordSent(db, inv.id, { to: mail.to });
     log(req, 'invoice_send', 'invoice', inv.id, { to: mail.to, mode: mail.mode });
   } catch (err) {
@@ -185,7 +189,7 @@ router.post('/invoices/:id/send', handle(async (req) => {
   const inv = billing.getInvoice(db, id(req.params.id));
   if (!billing.OPEN_STATUSES.includes(inv.status)) throw new AccountsError('Only an approved, unpaid invoice can be sent.', 409);
   try {
-    const mail = await mailInvoice(inv, { message: req.body?.message ?? null });
+    const mail = await mailInvoice(db, inv, { message: req.body?.message ?? null });
     billing.recordSent(db, inv.id, { to: mail.to });
     log(req, 'invoice_send', 'invoice', inv.id, { to: mail.to, mode: mail.mode });
     return { invoice: shaped(inv), sent: true, sent_to: mail.to, mail_mode: mail.mode };
@@ -200,7 +204,7 @@ router.post('/invoices/:id/remind', handle(async (req) => {
   const inv = billing.getInvoice(db, id(req.params.id));
   if (!billing.OPEN_STATUSES.includes(inv.status)) throw new AccountsError('Only an approved, unpaid invoice can be chased.', 409);
   try {
-    const mail = await mailInvoice(inv, { reminder: true, message: req.body?.message ?? null });
+    const mail = await mailInvoice(db, inv, { reminder: true, message: req.body?.message ?? null });
     billing.recordSent(db, inv.id, { to: mail.to, reminder: true });
     log(req, 'invoice_remind', 'invoice', inv.id, { to: mail.to, mode: mail.mode });
     return { invoice: shaped(inv), sent: true, sent_to: mail.to, mail_mode: mail.mode };

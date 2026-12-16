@@ -156,6 +156,41 @@ export function daysBetween(from, to) {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
 }
 
+// ---------------------------------------------------------------- GST
+
+/** GST state codes: the first two digits of a GSTIN, and the place of supply on an invoice. */
+export const GST_STATES = {
+  '01': 'Jammu and Kashmir', '02': 'Himachal Pradesh', '03': 'Punjab', '04': 'Chandigarh', '05': 'Uttarakhand',
+  '06': 'Haryana', '07': 'Delhi', '08': 'Rajasthan', '09': 'Uttar Pradesh', '10': 'Bihar', '11': 'Sikkim',
+  '12': 'Arunachal Pradesh', '13': 'Nagaland', '14': 'Manipur', '15': 'Mizoram', '16': 'Tripura', '17': 'Meghalaya',
+  '18': 'Assam', '19': 'West Bengal', '20': 'Jharkhand', '21': 'Odisha', '22': 'Chhattisgarh', '23': 'Madhya Pradesh',
+  '24': 'Gujarat', '26': 'Dadra and Nagar Haveli and Daman and Diu', '27': 'Maharashtra', '29': 'Karnataka',
+  '30': 'Goa', '31': 'Lakshadweep', '32': 'Kerala', '33': 'Tamil Nadu', '34': 'Puducherry',
+  '35': 'Andaman and Nicobar Islands', '36': 'Telangana', '37': 'Andhra Pradesh', '38': 'Ladakh',
+  '96': 'Outside India', '97': 'Other Territory',
+};
+
+/** The shape of a GSTIN: 2-digit state, PAN, entity number, Z, check character. */
+export const GSTIN_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+
+/** A GSTIN's state code when it is a real state, else null. */
+export function gstinState(gstin) {
+  const s = String(gstin || '').trim().toUpperCase().slice(0, 2);
+  return GST_STATES[s] ? s : null;
+}
+
+/** "1.5" → 150 hundredths, "2" → 200; null when not a positive quantity with at most 2 decimals. */
+export function qtyToX100(value) {
+  if (value === null || value === undefined || String(value).trim() === '') return null;
+  const s = String(value).trim();
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
+  const n = toPaise(s);
+  return n && n > 0 ? n : null;
+}
+
+/** 150 → "1.5" */
+export const x100ToQty = (n) => bpToPercent(n);
+
 export class AccountsError extends Error {
   constructor(message, status = 422) {
     super(message);

@@ -2,8 +2,9 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Plus, Send, Download, Bell, Check, X, CalendarClock, RefreshCw, MessageCircle, FileText } from 'lucide-react';
 import {
   api, post, put, card, muted, label, pill, input, smallBtn, overdueStyle, inr, day, todayISO, paiseToInput,
-  STATUS_LABEL, STATUS_COLOR, download, isPhone,
+  STATUS_LABEL, STATUS_COLOR, download, isPhone, gstinState, lineToForm, emptyLine,
 } from './accountsShared.js';
+import LinesEditor from './LinesEditor.jsx';
 import { API_BASE } from '../../../api.js';
 
 /**
@@ -14,53 +15,88 @@ import { API_BASE } from '../../../api.js';
 
 const FILTERS = [['', 'All'], ['draft', 'Drafts'], ['open', 'Unpaid'], ['overdue', 'Overdue'], ['paid', 'Paid'], ['void', 'Void']];
 
-function NewDraft({ clients, onMade, showToast }) {
+/** First and last day of the month a date is in. */
+function monthOf(date) {
+  const [y, m] = date.split('-').map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const mm = String(m).padStart(2, '0');
+  return [`${y}-${mm}-01`, `${y}-${mm}-${last}`];
+}
+
+function NewDraft({ overview, onMade, showToast }) {
+  const clients = overview?.clients || [];
+  const settings = overview?.settings || {};
+  const services = overview?.services || [];
+  const gst = settings.tax_percent ?? '18';
+  const [from, to] = monthOf(todayISO());
+  const blank = { client_id: '', kind: 'recurring', period_from: from, period_to: to, description: '', discount_percent: '', tds_percent: '' };
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ client_id: '', amount: '', description: '', period_from: '', period_to: '' });
+  const [f, setF] = useState(blank);
+  const [lines, setLines] = useState([emptyLine(gst)]);
   const [busy, setBusy] = useState(false);
   const client = clients.find(c => String(c.client_id) === String(f.client_id));
+
+  /** A monthly invoice starts from the client's monthly services; a one-off from an empty line. */
+  const startLines = (c, kind) => {
+    if (kind === 'recurring' && c?.lines?.length) return c.lines.map(lineToForm);
+    if (kind === 'recurring' && c?.price_paise) return [{ ...emptyLine(gst), name: 'Hyphening Media services', rate: paiseToInput(c.price_paise) }];
+    return [emptyLine(gst)];
+  };
+  const chooseClient = (id) => {
+    const c = clients.find(x => String(x.client_id) === id);
+    setF({ ...f, client_id: id, tds_percent: c?.tds_percent ?? '' });
+    setLines(startLines(c, f.kind));
+  };
+  const chooseKind = (kind) => { setF({ ...f, kind }); setLines(startLines(client, kind)); };
+
   const make = async () => {
     setBusy(true);
     try {
-      const inv = await post('/invoices', f);
+      const body = {
+        client_id: f.client_id, kind: f.kind, lines, description: f.description,
+        discount_percent: f.discount_percent, tds_percent: f.tds_percent,
+        ...(f.kind === 'recurring' ? { period_from: f.period_from, period_to: f.period_to } : {}),
+      };
+      const inv = await post('/invoices', body);
       showToast?.('Draft made. Nothing has been sent.', 'success');
-      setOpen(false); setF({ client_id: '', amount: '', description: '', period_from: '', period_to: '' });
+      setOpen(false); setF(blank); setLines([emptyLine(gst)]);
       onMade(inv.id);
     } catch (e) { showToast?.(e.message, 'error'); }
     finally { setBusy(false); }
   };
-  if (!open) return <button className="btn btn-primary" onClick={() => setOpen(true)}><Plus size={14} /> New draft</button>;
+  if (!open) return <button className="btn btn-primary" onClick={() => setOpen(true)}><Plus size={14} /> New invoice</button>;
+  const field = { display: 'flex', flexDirection: 'column', gap: '4px' };
   return (
-    <div style={{ ...card, borderColor: 'var(--border-hover)' }}>
-      <h3 style={{ margin: '0 0 12px' }}>New draft invoice</h3>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+    <div style={{ ...card, borderColor: 'var(--border-hover)', width: '100%' }}>
+      <h3 style={{ margin: '0 0 12px' }}>New invoice</h3>
+      <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
+        <button className={`btn ${f.kind === 'recurring' ? 'btn-primary' : 'btn-secondary'}`} style={smallBtn} onClick={() => chooseKind('recurring')}>Monthly</button>
+        <button className={`btn ${f.kind === 'one_off' ? 'btn-primary' : 'btn-secondary'}`} style={smallBtn} onClick={() => chooseKind('one_off')}>One-off (e.g. web development)</button>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px', marginBottom: '12px' }}>
+        <label style={field}>
           <span style={label}>Client</span>
-          <select style={input} value={f.client_id} onChange={e => {
-            const c = clients.find(x => String(x.client_id) === e.target.value);
-            setF({ ...f, client_id: e.target.value, amount: c?.price_paise ? paiseToInput(c.price_paise) : '' });
-          }}>
+          <select style={input} value={f.client_id} onChange={e => chooseClient(e.target.value)}>
             <option value="">Choose…</option>
             {clients.map(c => <option key={c.client_id} value={c.client_id}>{c.client_name}</option>)}
           </select>
         </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-          <span style={label}>Amount before tax</span>
-          <input style={input} inputMode="decimal" value={f.amount} onChange={e => setF({ ...f, amount: e.target.value })} placeholder={client?.price_paise ? paiseToInput(client.price_paise) : '50000'} />
-        </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-          <span style={label}>Period from (optional)</span>
-          <input style={input} type="date" value={f.period_from} onChange={e => setF({ ...f, period_from: e.target.value })} />
-        </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-          <span style={label}>Period to</span>
-          <input style={input} type="date" value={f.period_to} onChange={e => setF({ ...f, period_to: e.target.value })} />
-        </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', gridColumn: '1 / -1' }}>
-          <span style={label}>Description (optional)</span>
-          <input style={input} value={f.description} onChange={e => setF({ ...f, description: e.target.value })} placeholder="Hyphening Media services, 1 Dec 2026 to 31 Dec 2026" />
-        </label>
+        {f.kind === 'recurring' && <>
+          <label style={field}><span style={label}>Period from</span><input style={input} type="date" value={f.period_from} onChange={e => setF({ ...f, period_from: e.target.value })} /></label>
+          <label style={field}><span style={label}>Period to</span><input style={input} type="date" value={f.period_to} onChange={e => setF({ ...f, period_to: e.target.value })} /></label>
+        </>}
+        <label style={field}><span style={label}>Discount % (optional)</span><input style={input} inputMode="decimal" value={f.discount_percent} onChange={e => setF({ ...f, discount_percent: e.target.value })} /></label>
+        <label style={field}><span style={label}>TDS % (if they deduct)</span><input style={input} inputMode="decimal" value={f.tds_percent} onChange={e => setF({ ...f, tds_percent: e.target.value })} /></label>
       </div>
+      {client && !client.billing_tax_id && !client.state_code && <p style={{ ...muted, color: '#fbbf24', margin: '0 0 8px' }}>{client.client_name} has no GSTIN or state yet: GST will not be split. Add them in Setup or onboarding.</p>}
+      {client && f.kind === 'recurring' && !client.lines.length && <p style={{ ...muted, margin: '0 0 8px' }}>{client.client_name} has no monthly services yet. Add them in Setup so next month fills itself in.</p>}
+      <LinesEditor lines={lines} onChange={setLines} services={services} defaultGst={gst} currency={client?.currency || 'INR'}
+        supplierState={gstinState(settings.supplier_tax_id)} clientState={client?.state_code || null}
+        discountPercent={f.discount_percent} tdsPercent={f.tds_percent} />
+      <label style={{ ...field, marginTop: '12px' }}>
+        <span style={label}>Invoice title (optional)</span>
+        <input style={input} value={f.description} onChange={e => setF({ ...f, description: e.target.value })} placeholder="Empty: the services' names and the period" />
+      </label>
       <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
         <button className="btn btn-primary" disabled={busy || !f.client_id} onClick={make}>Make draft</button>
         <button className="btn btn-secondary" onClick={() => setOpen(false)}>Cancel</button>
@@ -118,7 +154,7 @@ function WhatsAppShare({ inv, showToast }) {
   return <button className="btn btn-secondary" style={smallBtn} disabled={busy} onClick={share}><MessageCircle size={13} /> Share on WhatsApp</button>;
 }
 
-function InvoiceDetail({ invoiceId, onChanged, onClose, showToast, mail }) {
+function InvoiceDetail({ invoiceId, onChanged, onClose, showToast, mail, overview }) {
   const [data, setData] = useState(null);
   const [mode, setMode] = useState(null); // 'approve' | 'remind' | 'due' | 'paid' | 'edit'
   const [f, setF] = useState({});
@@ -157,14 +193,40 @@ function InvoiceDetail({ invoiceId, onChanged, onClose, showToast, mail }) {
             <span style={pill(STATUS_COLOR[inv.status])}>{STATUS_LABEL[inv.status]}</span>
             {inv.overdue && <span style={overdueStyle}>Overdue by {inv.days_overdue} day{inv.days_overdue === 1 ? '' : 's'}</span>}
           </div>
-          <div style={{ marginTop: '4px' }}>{inv.client_name} · {inv.description}</div>
+          <div style={{ marginTop: '4px' }}>{inv.client_name} · {inv.description}{inv.kind === 'one_off' ? <span style={{ ...muted, marginLeft: '6px' }}>(one-off)</span> : null}</div>
         </div>
         <button className="btn btn-secondary" style={smallBtn} onClick={onClose}><X size={13} /> Close</button>
       </div>
 
+      {inv.lines?.length > 0 && mode !== 'edit' && (
+        <div style={{ overflowX: 'auto', margin: '14px 0 0' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', minWidth: '620px' }}>
+            <thead><tr style={{ color: 'var(--text-muted)', textAlign: 'right' }}>
+              {['Service', 'HSN/SAC', 'Qty', 'Rate', 'Taxable', 'GST', 'Total'].map((h, i) => <th key={h} style={{ ...label, padding: '4px 6px', textAlign: i < 2 ? 'left' : 'right' }}>{h}</th>)}
+            </tr></thead>
+            <tbody>{inv.lines.map(l => (
+              <tr key={l.id} style={{ borderTop: '1px solid var(--border-subtle)' }}>
+                <td style={{ padding: '6px' }}><strong>{l.name}</strong>{l.description && <div style={muted}>{l.description}</div>}</td>
+                <td style={{ padding: '6px' }}>{l.sac_code || <span style={{ color: '#fbbf24' }}>missing</span>}</td>
+                <td style={{ padding: '6px', textAlign: 'right' }}>{l.qty}</td>
+                <td style={{ padding: '6px', textAlign: 'right' }}>{inr(l.rate_paise, inv.currency)}</td>
+                <td style={{ padding: '6px', textAlign: 'right' }}>{inr(l.taxable_paise, inv.currency)}</td>
+                <td style={{ padding: '6px', textAlign: 'right' }}>{inr(l.cgst_paise + l.sgst_paise + l.igst_paise + (inv.tax_kind === 'gst' ? l.total_paise - l.taxable_paise : 0), inv.currency)} <span style={muted}>{l.gst_percent}%</span></td>
+                <td style={{ padding: '6px', textAlign: 'right' }}>{inr(l.total_paise, inv.currency)}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '10px', margin: '14px 0' }}>
-        <div><div style={label}>Subtotal</div>{inr(inv.subtotal_paise, inv.currency)}</div>
-        <div><div style={label}>Tax{inv.tax_percent ? ` ${inv.tax_percent}%` : ''}</div>{inr(inv.tax_paise, inv.currency)}</div>
+        {inv.discount_paise > 0 && <div><div style={label}>Discount {inv.discount_percent}%</div>−{inr(inv.discount_paise, inv.currency)}</div>}
+        <div><div style={label}>Before tax</div>{inr(inv.subtotal_paise, inv.currency)}</div>
+        {inv.tax_kind === 'cgst_sgst' && <div><div style={label}>CGST + SGST</div>{inr(inv.cgst_paise, inv.currency)} + {inr(inv.sgst_paise, inv.currency)}</div>}
+        {inv.tax_kind === 'igst' && <div><div style={label}>IGST</div>{inr(inv.igst_paise, inv.currency)}</div>}
+        {(inv.tax_kind === 'gst' || (!inv.lines?.length && inv.tax_kind && !inv.cgst_paise && !inv.igst_paise)) && <div><div style={label}>{inv.tax_kind === 'gst' ? 'GST (not split)' : `Tax${inv.tax_percent ? ` ${inv.tax_percent}%` : ''}`}</div>{inr(inv.tax_paise, inv.currency)}</div>}
+        {inv.tds_paise > 0 && <div><div style={label}>TDS {inv.tds_percent}% · they transfer</div>{inr(inv.net_payable_paise, inv.currency)}</div>}
+        {inv.place_of_supply_name && <div><div style={label}>Place of supply</div>{inv.place_of_supply_name}</div>}
         <div><div style={label}>Total</div><strong>{inr(inv.total_paise, inv.currency)}</strong></div>
         {inv.status !== 'draft' && <div><div style={label}>Balance</div>{inr(inv.balance_paise, inv.currency)}</div>}
         {inv.issued_on && <div><div style={label}>Issued</div>{day(inv.issued_on)}</div>}
@@ -189,7 +251,13 @@ function InvoiceDetail({ invoiceId, onChanged, onClose, showToast, mail }) {
         </button>
         {inv.status === 'draft' && <>
           <button className="btn btn-primary" style={smallBtn} onClick={() => { setMode('approve'); setF({ message: '', due_on: '' }); }}><Send size={13} /> Approve and send</button>
-          <button className="btn btn-secondary" style={smallBtn} onClick={() => { setMode('edit'); setF({ amount: paiseToInput(inv.subtotal_paise), description: inv.description }); }}><FileText size={13} /> Edit</button>
+          <button className="btn btn-secondary" style={smallBtn} onClick={() => {
+            setMode('edit');
+            setF({
+              description: inv.description, discount_percent: inv.discount_percent ?? '', tds_percent: inv.tds_percent ?? '', save_as_monthly: false,
+              lines: inv.lines?.length ? inv.lines.map(lineToForm) : [{ ...emptyLine(inv.tax_percent ?? ''), name: inv.description, rate: paiseToInput(inv.subtotal_paise) }],
+            });
+          }}><FileText size={13} /> Edit</button>
           <button className="btn btn-secondary" style={smallBtn} disabled={busy} onClick={() => window.confirm('Delete this draft?') && act(() => post(`/invoices/${inv.id}/void`), 'Draft deleted')}><X size={13} /> Delete draft</button>
         </>}
         {inv.status !== 'draft' && inv.status !== 'void' && <WhatsAppShare inv={inv} showToast={showToast} />}
@@ -218,13 +286,31 @@ function InvoiceDetail({ invoiceId, onChanged, onClose, showToast, mail }) {
           </div>
         </div>
       )}
-      {mode === 'edit' && (
-        <div style={{ marginTop: '14px', display: 'grid', gridTemplateColumns: '1fr 2fr auto', gap: '8px', alignItems: 'end' }}>
-          <input style={input} inputMode="decimal" value={f.amount} onChange={e => setF({ ...f, amount: e.target.value })} />
-          <input style={input} value={f.description} onChange={e => setF({ ...f, description: e.target.value })} />
-          <button className="btn btn-primary" disabled={busy} onClick={() => act(() => put(`/invoices/${inv.id}`, f), 'Draft saved')}>Save</button>
-        </div>
-      )}
+      {mode === 'edit' && (() => {
+        const client = overview?.clients?.find(c => c.client_id === inv.client_id);
+        return (
+          <div style={{ marginTop: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <LinesEditor lines={f.lines} onChange={(lines) => setF({ ...f, lines })} services={overview?.services || []} defaultGst={overview?.settings?.tax_percent ?? '18'}
+              currency={inv.currency} supplierState={gstinState(overview?.settings?.supplier_tax_id)} clientState={client?.state_code || null}
+              discountPercent={f.discount_percent} tdsPercent={f.tds_percent} />
+            <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: '8px' }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}><span style={label}>Invoice title</span><input style={input} value={f.description} onChange={e => setF({ ...f, description: e.target.value })} /></label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}><span style={label}>Discount %</span><input style={input} inputMode="decimal" value={f.discount_percent} onChange={e => setF({ ...f, discount_percent: e.target.value })} /></label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}><span style={label}>TDS %</span><input style={input} inputMode="decimal" value={f.tds_percent} onChange={e => setF({ ...f, tds_percent: e.target.value })} /></label>
+            </div>
+            {inv.kind === 'recurring' && (
+              <label style={{ display: 'flex', gap: '8px', alignItems: 'center', fontSize: '0.85rem' }}>
+                <input type="checkbox" checked={f.save_as_monthly} onChange={e => setF({ ...f, save_as_monthly: e.target.checked })} />
+                Use these lines every month from now on (saves them as {inv.client_name}'s monthly services)
+              </label>
+            )}
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button className="btn btn-primary" disabled={busy} onClick={() => act(() => put(`/invoices/${inv.id}`, f), 'Draft saved')}>Save draft</button>
+              <button className="btn btn-secondary" onClick={() => setMode(null)}>Cancel</button>
+            </div>
+          </div>
+        );
+      })()}
       {mode === 'remind' && (
         <div style={{ marginTop: '14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <textarea style={{ ...input, minHeight: '60px' }} value={f.message} onChange={e => setF({ ...f, message: e.target.value })} placeholder="A personal line for the reminder (optional)" />
@@ -253,7 +339,7 @@ function InvoiceDetail({ invoiceId, onChanged, onClose, showToast, mail }) {
   );
 }
 
-export default function InvoicesPanel({ overview, showToast }) {
+export default function InvoicesPanel({ overview, showToast, onChanged }) {
   const [filter, setFilter] = useState('');
   const [clientId, setClientId] = useState('');
   const [invoices, setInvoices] = useState([]);
@@ -278,7 +364,7 @@ export default function InvoicesPanel({ overview, showToast }) {
   return (
     <div>
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', marginBottom: '12px' }}>
-        <NewDraft clients={clients} onMade={(id) => { setFilter(''); setSelected(id); load(); }} showToast={showToast} />
+        <NewDraft overview={overview} onMade={(id) => { setFilter(''); setSelected(id); load(); onChanged?.(); }} showToast={showToast} />
         <select style={{ ...input, width: 'auto' }} value={clientId} onChange={e => setClientId(e.target.value)}>
           <option value="">All clients</option>
           {clients.map(c => <option key={c.client_id} value={c.client_id}>{c.client_name}</option>)}
@@ -290,7 +376,7 @@ export default function InvoicesPanel({ overview, showToast }) {
         {outstanding > 0 && <span style={{ ...muted, marginLeft: 'auto' }}>Unpaid in this list: <strong style={{ color: 'var(--text-primary)' }}>{inr(outstanding)}</strong></span>}
       </div>
 
-      {selected && <InvoiceDetail invoiceId={selected} onChanged={load} onClose={() => setSelected(null)} showToast={showToast} mail={overview?.mail || {}} />}
+      {selected && <InvoiceDetail invoiceId={selected} onChanged={() => { load(); onChanged?.(); }} onClose={() => setSelected(null)} showToast={showToast} mail={overview?.mail || {}} overview={overview} />}
 
       <div style={card}>
         {loading && <span style={muted}>Loading…</span>}

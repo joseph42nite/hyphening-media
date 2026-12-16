@@ -15,7 +15,11 @@
 import {
   AccountsError, applyBp, toPaise, percentToBp, bpToPercent, money, todayIST, addDays,
   addMonthsNoOverflow, financialYear, formatDate, parseIsoDate, daysBetween,
+  GST_STATES, GSTIN_RE, gstinState, qtyToX100, x100ToQty,
 } from './util.js';
+import { computeInvoice, taxKindFor, splitTax } from './lines.js';
+
+export { splitTax };
 
 /** Clients that can be billed: active marketing clients. Artist curation lives on Muse-ing now. */
 export const BILLABLE_CLIENT_SQL = "c.is_active = 1 AND c.client_type IN ('marketing', 'both')";
@@ -44,12 +48,14 @@ export function saveSettings(db, input) {
   const dueDays = Number(input.due_days);
   if (!Number.isInteger(dueDays) || dueDays < 0 || dueDays > 365) throw new AccountsError('Days to pay must be a whole number from 0 to 365.');
   const prefix = clean(input.invoice_prefix, 8) || 'HYP';
+  const taxId = clean(input.supplier_tax_id, 30)?.toUpperCase() ?? null;
+  if (taxId && !GSTIN_RE.test(taxId)) throw new AccountsError('Our GSTIN does not look right: 15 characters, like 29ABCDE1234F1Z5.');
   if (!/^[A-Z0-9]{2,8}$/.test(prefix)) throw new AccountsError('The invoice prefix is 2 to 8 capital letters or digits, like HYP.');
   getSettings(db);
   db.prepare(`
     UPDATE billing_settings SET supplier_name = ?, supplier_address = ?, supplier_tax_id = ?, payment_details = ?,
       tax_percent_bp = ?, due_days = ?, invoice_prefix = ?, updated_at = datetime('now') WHERE id = 1
-  `).run(clean(input.supplier_name, 150), clean(input.supplier_address, 1000), clean(input.supplier_tax_id, 30)?.toUpperCase() ?? null,
+  `).run(clean(input.supplier_name, 150), clean(input.supplier_address, 1000), taxId,
     clean(input.payment_details, 1000), bp, dueDays, prefix);
   return getSettings(db);
 }
@@ -91,9 +97,111 @@ export function updateBankAccount(db, id, input) {
   return db.prepare('SELECT * FROM our_bank_accounts WHERE id = ?').get(id);
 }
 
+// ---------------------------------------------------------------- services we sell
+
+function serviceShape(row) {
+  return { ...row, is_active: Boolean(row.is_active), gst_percent: bpToPercent(row.gst_bp) };
+}
+
+export function listServices(db, { activeOnly = false } = {}) {
+  return db.prepare(`SELECT * FROM billing_services ${activeOnly ? 'WHERE is_active = 1' : ''} ORDER BY is_active DESC, name, id`)
+    .all().map(serviceShape);
+}
+
+export function getService(db, id) {
+  const row = db.prepare('SELECT * FROM billing_services WHERE id = ?').get(id);
+  if (!row) throw new AccountsError('Service not found.', 404);
+  return serviceShape(row);
+}
+
+const SAC_RE = /^\d{4,8}$/;
+
+function serviceFields(input) {
+  const name = clean(input.name, 120);
+  if (!name) throw new AccountsError('The service needs a name.');
+  const sac = clean(input.sac_code, 8);
+  if (sac && !SAC_RE.test(sac)) throw new AccountsError('HSN/SAC is 4 to 8 digits, like 998361.');
+  let rate = null;
+  if (input.rate !== undefined && input.rate !== null && String(input.rate).trim() !== '') {
+    rate = toPaise(input.rate);
+    if (rate === null || rate < 0) throw new AccountsError('Price must be an amount like 25000 or 25,000.00.');
+  }
+  const gst = percentToBp(input.gst_percent);
+  if (gst === null || gst === undefined) throw new AccountsError('GST % is a number from 0 to 100, like 18.');
+  return { name, description: clean(input.description, 500), sac, rate, gst };
+}
+
+export function createService(db, input) {
+  const f = serviceFields(input);
+  const id = db.prepare('INSERT INTO billing_services (name, description, sac_code, rate_paise, gst_bp) VALUES (?, ?, ?, ?, ?)')
+    .run(f.name, f.description, f.sac, f.rate, f.gst).lastInsertRowid;
+  return getService(db, id);
+}
+
+export function updateService(db, id, input) {
+  getService(db, id);
+  const f = serviceFields(input);
+  db.prepare(`UPDATE billing_services SET name = ?, description = ?, sac_code = ?, rate_paise = ?, gst_bp = ?, is_active = ?, updated_at = datetime('now') WHERE id = ?`)
+    .run(f.name, f.description, f.sac, f.rate, f.gst, input.is_active === false || input.is_active === 0 ? 0 : 1, id);
+  return getService(db, id);
+}
+
+// ---------------------------------------------------------------- lines as typed
+
+/**
+ * One line as staff typed it: a service picked from the list fills in what is
+ * left empty. The GST rate is the service's, else the usual rate in Setup,
+ * else none.
+ */
+function lineInput(db, raw, settings) {
+  let svc = null;
+  if (raw.service_id) {
+    svc = db.prepare('SELECT * FROM billing_services WHERE id = ?').get(Number(raw.service_id));
+    if (!svc) throw new AccountsError('A line names a service that no longer exists.');
+  }
+  const has = (k) => raw[k] !== undefined && raw[k] !== null && String(raw[k]).trim() !== '';
+  const name = clean(raw.name, 120) || svc?.name;
+  if (!name) throw new AccountsError('Every line needs a service or a name.');
+  const sac = has('sac_code') ? clean(raw.sac_code, 8) : svc?.sac_code ?? null;
+  if (sac && !SAC_RE.test(sac)) throw new AccountsError(`${name}: HSN/SAC is 4 to 8 digits, like 998361.`);
+  const qty = has('qty') ? qtyToX100(raw.qty) : 100;
+  if (!qty) throw new AccountsError(`${name}: quantity is a number above zero, with at most 2 decimals.`);
+  let rate;
+  if (has('rate')) rate = toPaise(raw.rate);
+  else if (raw.rate_paise !== undefined && raw.rate_paise !== null) rate = Number(raw.rate_paise);
+  else rate = svc?.rate_paise ?? null;
+  if (rate === null || !Number.isInteger(rate) || rate < 0) throw new AccountsError(`${name}: type the rate, like 25000.`);
+  let gst;
+  if (has('gst_percent')) gst = percentToBp(raw.gst_percent);
+  else if (raw.gst_bp !== undefined && raw.gst_bp !== null) gst = Number(raw.gst_bp);
+  else gst = svc?.gst_bp ?? settings.tax_percent_bp ?? 0;
+  if (gst === null || gst === undefined || !Number.isInteger(gst) || gst < 0 || gst > 10000) throw new AccountsError(`${name}: GST % is a number from 0 to 100.`);
+  return {
+    service_id: svc?.id ?? null, name,
+    description: has('description') ? clean(raw.description, 500) : raw.description === '' ? null : svc?.description ?? null,
+    sac_code: sac, qty_x100: qty, rate_paise: rate, gst_bp: gst,
+  };
+}
+
+function linesInput(db, raw, settings) {
+  if (!Array.isArray(raw)) throw new AccountsError('Lines must be a list.');
+  if (raw.length > 50) throw new AccountsError('At most 50 lines on one invoice.');
+  return raw.map(l => lineInput(db, l || {}, settings));
+}
+
+const lineShape = (l) => ({ ...l, qty: x100ToQty(l.qty_x100), gst_percent: bpToPercent(l.gst_bp) });
+
 // ---------------------------------------------------------------- client billing
 
-function accountShape(row, client) {
+function clientLines(db, clientId) {
+  return db.prepare('SELECT * FROM client_billing_lines WHERE client_id = ? ORDER BY position, id').all(clientId).map(lineShape);
+}
+
+/** The client's state for GST: what was typed, else their GSTIN's. */
+const stateOf = (acc) => acc?.state_code || gstinState(acc?.billing_tax_id);
+
+function accountShape(row, client, lines = []) {
+  const monthly = lines.reduce((s, l) => s + Math.round(l.rate_paise * l.qty_x100 / 100), 0);
   return {
     client_id: client.id,
     client_name: client.name,
@@ -101,13 +209,21 @@ function accountShape(row, client) {
     currency: row?.currency || 'INR',
     cycle: row?.cycle || 'monthly',
     auto_draft: Boolean(row?.auto_draft),
+    auto_send: Boolean(row?.auto_send),
     next_invoice_on: row?.next_invoice_on ?? null,
     billing_name: row?.billing_name ?? null,
     billing_address: row?.billing_address ?? null,
     billing_tax_id: row?.billing_tax_id ?? null,
+    state_code: stateOf(row) ?? null,
+    state_name: GST_STATES[stateOf(row)] ?? null,
+    tds_percent: bpToPercent(row?.tds_bp ?? null),
+    tds_bp: row?.tds_bp ?? null,
     emails: json(row?.emails, []),
     whatsapp: row?.whatsapp ?? null,
     due_days: row?.due_days ?? null,
+    lines,
+    // Before tax, per cycle: the monthly services, else the single price.
+    cycle_paise: lines.length ? monthly : row?.price_paise ?? null,
     saved: Boolean(row),
   };
 }
@@ -120,81 +236,141 @@ export function getClient(db, clientId) {
 
 export function getClientBilling(db, clientId) {
   const client = getClient(db, clientId);
-  return accountShape(db.prepare('SELECT * FROM client_billing WHERE client_id = ?').get(clientId), client);
+  return accountShape(db.prepare('SELECT * FROM client_billing WHERE client_id = ?').get(clientId), client, clientLines(db, clientId));
 }
 
 export function listClientBilling(db) {
   const clients = db.prepare(`SELECT c.id, c.name FROM crm_clients c WHERE ${BILLABLE_CLIENT_SQL} ORDER BY c.name`).all();
   const rows = new Map(db.prepare('SELECT * FROM client_billing').all().map(r => [r.client_id, r]));
-  return clients.map(c => accountShape(rows.get(c.id), c));
+  const lines = new Map();
+  for (const l of db.prepare('SELECT * FROM client_billing_lines ORDER BY position, id').all()) {
+    if (!lines.has(l.client_id)) lines.set(l.client_id, []);
+    lines.get(l.client_id).push(lineShape(l));
+  }
+  return clients.map(c => accountShape(rows.get(c.id), c, lines.get(c.id) || []));
 }
 
+/**
+ * Save a client's billing. Only the fields sent change, so onboarding can save
+ * the name, GSTIN and address without touching the price or the cycle.
+ */
 export function saveClientBilling(db, clientId, input) {
   getClient(db, clientId);
-  let price = null;
-  if (input.price !== undefined && input.price !== null && String(input.price).trim() !== '') {
-    price = toPaise(input.price);
-    if (price === null || price < 0) throw new AccountsError('Price must be an amount like 50000 or 50,000.00.');
+  const cur = db.prepare('SELECT * FROM client_billing WHERE client_id = ?').get(clientId) || {};
+  const has = (k) => Object.prototype.hasOwnProperty.call(input, k) && input[k] !== undefined;
+
+  let price = cur.price_paise ?? null;
+  if (has('price')) {
+    price = null;
+    if (input.price !== null && String(input.price).trim() !== '') {
+      price = toPaise(input.price);
+      if (price === null || price < 0) throw new AccountsError('Price must be an amount like 50000 or 50,000.00.');
+    }
   }
-  const cycle = input.cycle || 'monthly';
+  const cycle = has('cycle') ? input.cycle || 'monthly' : cur.cycle || 'monthly';
   if (!(cycle in CYCLE_MONTHS)) throw new AccountsError('Billing cycle is monthly, quarterly or one-off.');
-  const autoDraft = Boolean(input.auto_draft) && cycle !== 'one_off';
-  let next = null;
-  if (input.next_invoice_on) {
-    next = parseIsoDate(input.next_invoice_on);
-    if (!next) throw new AccountsError('The next invoice date is not a date.');
+  const autoDraft = (has('auto_draft') ? Boolean(input.auto_draft) : Boolean(cur.auto_draft)) && cycle !== 'one_off';
+  const autoSend = autoDraft && (has('auto_send') ? Boolean(input.auto_send) : Boolean(cur.auto_send));
+  let next = cur.next_invoice_on ?? null;
+  if (has('next_invoice_on')) {
+    next = null;
+    if (input.next_invoice_on) {
+      next = parseIsoDate(input.next_invoice_on);
+      if (!next) throw new AccountsError('The next invoice date is not a date.');
+    }
   }
-  if (autoDraft && (!price || !next)) throw new AccountsError('To draft automatically, set a price and the date the next cycle starts.');
-  const raw = Array.isArray(input.emails) ? input.emails : String(input.emails ?? '').split(/[\s,;]+/);
-  const emails = [...new Set(raw.map(e => String(e).trim().toLowerCase()).filter(Boolean))];
-  const bad = emails.find(e => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
-  if (bad) throw new AccountsError(`"${bad}" is not an email address.`);
-  let whatsapp = String(input.whatsapp ?? '').replace(/[^\d]/g, '');
-  if (whatsapp && whatsapp.length === 10) whatsapp = `91${whatsapp}`; // a 10-digit Indian mobile
-  if (whatsapp && (whatsapp.length < 11 || whatsapp.length > 15)) throw new AccountsError('WhatsApp number: the full number with country code, like 91 98123 45678.');
-  let dueDays = null;
-  if (input.due_days !== undefined && input.due_days !== null && String(input.due_days).trim() !== '') {
-    dueDays = Number(input.due_days);
-    if (!Number.isInteger(dueDays) || dueDays < 0 || dueDays > 365) throw new AccountsError('Days to pay must be a whole number from 0 to 365, or empty for the usual.');
+  const hasLines = Boolean(db.prepare('SELECT 1 FROM client_billing_lines WHERE client_id = ?').get(clientId));
+  if (autoDraft && (!(price || hasLines) || !next)) throw new AccountsError('To draft automatically, add monthly services (or a price) and the date the next cycle starts.');
+
+  let emails = json(cur.emails, []);
+  if (has('emails')) {
+    const raw = Array.isArray(input.emails) ? input.emails : String(input.emails ?? '').split(/[\s,;]+/);
+    emails = [...new Set(raw.map(e => String(e).trim().toLowerCase()).filter(Boolean))];
+    const bad = emails.find(e => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
+    if (bad) throw new AccountsError(`"${bad}" is not an email address.`);
   }
-  const currency = (clean(input.currency, 3) || 'INR').toUpperCase();
+  if (autoSend && !emails.length) throw new AccountsError('To send automatically, add at least one invoice email.');
+  let whatsapp = cur.whatsapp ?? null;
+  if (has('whatsapp')) {
+    whatsapp = String(input.whatsapp ?? '').replace(/[^\d]/g, '');
+    if (whatsapp && whatsapp.length === 10) whatsapp = `91${whatsapp}`; // a 10-digit Indian mobile
+    if (whatsapp && (whatsapp.length < 11 || whatsapp.length > 15)) throw new AccountsError('WhatsApp number: the full number with country code, like 91 98123 45678.');
+    whatsapp = whatsapp || null;
+  }
+  let dueDays = cur.due_days ?? null;
+  if (has('due_days')) {
+    dueDays = null;
+    if (input.due_days !== null && String(input.due_days).trim() !== '') {
+      dueDays = Number(input.due_days);
+      if (!Number.isInteger(dueDays) || dueDays < 0 || dueDays > 365) throw new AccountsError('Days to pay must be a whole number from 0 to 365, or empty for the usual.');
+    }
+  }
+  const currency = has('currency') ? (clean(input.currency, 3) || 'INR').toUpperCase() : cur.currency || 'INR';
+  const taxId = has('billing_tax_id') ? clean(input.billing_tax_id, 30)?.toUpperCase() ?? null : cur.billing_tax_id ?? null;
+  if (has('billing_tax_id') && taxId && currency === 'INR' && !GSTIN_RE.test(taxId)) {
+    throw new AccountsError(`The client's GSTIN "${taxId}" does not look right: 15 characters, like 29ABCDE1234F1Z5.`);
+  }
+  // A registered client's place of supply is the state in their GSTIN.
+  let state = gstinState(taxId);
+  if (!state) {
+    if (has('state_code')) {
+      state = clean(input.state_code, 2);
+      if (state && !GST_STATES[state]) throw new AccountsError('Choose the state from the list.');
+    } else state = cur.state_code ?? null;
+  }
+  let tdsBp = cur.tds_bp ?? null;
+  if (has('tds_percent')) {
+    tdsBp = percentToBp(input.tds_percent);
+    if (tdsBp === undefined) throw new AccountsError('TDS % is a number from 0 to 100, or empty for none.');
+    tdsBp = tdsBp || null;
+  }
+  const text = (k, max) => (has(k) ? clean(input[k], max) : cur[k] ?? null);
+
   db.prepare(`
-    INSERT INTO client_billing (client_id, price_paise, currency, cycle, auto_draft, next_invoice_on, billing_name,
-      billing_address, billing_tax_id, emails, whatsapp, due_days, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+    INSERT INTO client_billing (client_id, price_paise, currency, cycle, auto_draft, auto_send, next_invoice_on, billing_name,
+      billing_address, billing_tax_id, state_code, tds_bp, emails, whatsapp, due_days, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
     ON CONFLICT(client_id) DO UPDATE SET price_paise = excluded.price_paise, currency = excluded.currency,
-      cycle = excluded.cycle, auto_draft = excluded.auto_draft, next_invoice_on = excluded.next_invoice_on,
+      cycle = excluded.cycle, auto_draft = excluded.auto_draft, auto_send = excluded.auto_send, next_invoice_on = excluded.next_invoice_on,
       billing_name = excluded.billing_name, billing_address = excluded.billing_address,
-      billing_tax_id = excluded.billing_tax_id, emails = excluded.emails, whatsapp = excluded.whatsapp,
-      due_days = excluded.due_days, updated_at = datetime('now')
-  `).run(clientId, price, currency, cycle, autoDraft ? 1 : 0, next, clean(input.billing_name, 150), clean(input.billing_address, 1000),
-    clean(input.billing_tax_id, 30)?.toUpperCase() ?? null, JSON.stringify(emails), whatsapp || null, dueDays);
+      billing_tax_id = excluded.billing_tax_id, state_code = excluded.state_code, tds_bp = excluded.tds_bp,
+      emails = excluded.emails, whatsapp = excluded.whatsapp, due_days = excluded.due_days, updated_at = datetime('now')
+  `).run(clientId, price, currency, cycle, autoDraft ? 1 : 0, autoSend ? 1 : 0, next, text('billing_name', 150), text('billing_address', 1000),
+    taxId, state, tdsBp, JSON.stringify(emails), whatsapp, dueDays);
+  return getClientBilling(db, clientId);
+}
+
+/** Replace a client's monthly services. Every cycle's invoice copies these. */
+export function saveClientLines(db, clientId, rawLines) {
+  getClient(db, clientId);
+  const lines = linesInput(db, rawLines, getSettings(db));
+  db.transaction(() => {
+    db.prepare('INSERT OR IGNORE INTO client_billing (client_id) VALUES (?)').run(clientId);
+    db.prepare('DELETE FROM client_billing_lines WHERE client_id = ?').run(clientId);
+    const ins = db.prepare(`INSERT INTO client_billing_lines (client_id, position, service_id, name, description, sac_code, qty_x100, rate_paise, gst_bp)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    lines.forEach((l, i) => ins.run(clientId, i, l.service_id, l.name, l.description, l.sac_code, l.qty_x100, l.rate_paise, l.gst_bp));
+    if (!lines.length) {
+      // Nothing left to bill each month and no price: stop drafting.
+      db.prepare('UPDATE client_billing SET auto_draft = 0, auto_send = 0 WHERE client_id = ? AND (price_paise IS NULL OR price_paise = 0)').run(clientId);
+    }
+  })();
   return getClientBilling(db, clientId);
 }
 
 // ---------------------------------------------------------------- tax
 
 /**
- * The tax on a subtotal. None until staff type a rate. In India: CGST + SGST
- * when both GSTINs start with the same state code, IGST when they differ, and
- * one unsplit GST line while either GSTIN is missing.
+ * The tax on a single amount, as before lines existed. In India: CGST + SGST
+ * when both sides are in the same state, IGST when they differ, and one
+ * unsplit GST line while either state is unknown.
  */
 export function taxFor(settings, billTaxId, subtotalPaise) {
   const bp = settings.tax_percent_bp;
-  if (bp === null || bp === undefined || bp <= 0) {
-    return { tax_percent_bp: null, tax_kind: null, tax_paise: 0, total_paise: subtotalPaise };
-  }
-  const ours = String(settings.supplier_tax_id || '').trim().toUpperCase();
-  const theirs = String(billTaxId || '').trim().toUpperCase();
-  const kind = !ours || !theirs ? 'gst' : ours.slice(0, 2) === theirs.slice(0, 2) ? 'cgst_sgst' : 'igst';
-  const tax = applyBp(subtotalPaise, bp);
-  return { tax_percent_bp: bp, tax_kind: kind, tax_paise: tax, total_paise: subtotalPaise + tax };
-}
-
-/** CGST and SGST are the two halves of the tax; an odd paisa goes on SGST so they add up to it. */
-export function splitTax(taxPaise) {
-  const first = Math.floor(taxPaise / 2);
-  return [first, taxPaise - first];
+  const c = computeInvoice([{ qty_x100: 100, rate_paise: subtotalPaise, gst_bp: bp || 0 }], {
+    taxKind: taxKindFor({ supplierState: gstinState(settings.supplier_tax_id), clientState: gstinState(billTaxId), lines: [{ gst_bp: bp || 0 }] }),
+  });
+  return { tax_percent_bp: c.tax_percent_bp, tax_kind: c.tax_kind, tax_paise: c.tax_paise, total_paise: c.total_paise };
 }
 
 // ---------------------------------------------------------------- invoices
@@ -204,7 +380,7 @@ function supplierOf(settings) {
 }
 function billToOf(db, clientId) {
   const acc = getClientBilling(db, clientId);
-  return { name: acc.billing_name || acc.client_name, address: acc.billing_address, tax_id: acc.billing_tax_id };
+  return { name: acc.billing_name || acc.client_name, address: acc.billing_address, tax_id: acc.billing_tax_id, state_code: acc.state_code, state_name: acc.state_name };
 }
 
 /** Balance still owed: total less what was received and what was written off (TDS, charges, discount). */
@@ -214,8 +390,12 @@ export function isOverdue(inv, today = todayIST()) {
   return OPEN_STATUSES.includes(inv.status) && Boolean(inv.due_on) && inv.due_on < today && balanceOf(inv) > 0;
 }
 
+export function invoiceLines(db, invoiceId) {
+  return db.prepare('SELECT * FROM invoice_lines WHERE invoice_id = ? ORDER BY position, id').all(invoiceId).map(lineShape);
+}
+
 /** An invoice row as the API shows it. */
-export function shapeInvoice(inv, today = todayIST()) {
+export function shapeInvoice(inv, today = todayIST(), lines = undefined) {
   if (!inv) return null;
   const overdue = isOverdue(inv, today);
   return {
@@ -224,11 +404,17 @@ export function shapeInvoice(inv, today = todayIST()) {
     bill_to: json(inv.bill_to, null),
     sent_to: json(inv.sent_to, []),
     tax_percent: bpToPercent(inv.tax_percent_bp),
+    discount_percent: bpToPercent(inv.discount_bp ?? null),
+    tds_percent: bpToPercent(inv.tds_bp ?? null),
+    // What the client actually transfers: the total less the TDS they deduct.
+    net_payable_paise: inv.total_paise - (inv.tds_paise || 0),
+    place_of_supply_name: GST_STATES[inv.place_of_supply] ?? null,
     balance_paise: balanceOf(inv),
     overdue,
     days_overdue: overdue ? daysBetween(inv.due_on, today) : 0,
     total_text: money(inv.total_paise, inv.currency),
     balance_text: money(balanceOf(inv), inv.currency),
+    ...(lines ? { lines } : {}),
   };
 }
 
@@ -257,41 +443,131 @@ export function listInvoices(db, { clientId = null, status = null } = {}) {
   return rows.map(r => shapeInvoice(r, today));
 }
 
-/** A draft. With no amount it is the client's price; with no period, a one-off. */
-export function createDraft(db, clientId, { amount = null, description = null, periodFrom = null, periodTo = null, userId = null } = {}) {
+/**
+ * Work out every figure from the lines and write them, lines and invoice, in
+ * one go. The tax kind follows today's states: ours from our GSTIN, theirs
+ * from theirs (or the state typed for a client without one).
+ */
+function writeFigures(db, invoiceId, lines, { discountBp, tdsBp, settings, account }) {
+  const clientState = account.state_code;
+  const taxKind = taxKindFor({ supplierState: gstinState(settings.supplier_tax_id), clientState, lines });
+  const c = computeInvoice(lines, { taxKind, discountBp, tdsBp });
+  if (c.subtotal_paise <= 0) throw new AccountsError('The invoice comes to nothing: add a line with an amount.');
+  db.prepare('DELETE FROM invoice_lines WHERE invoice_id = ?').run(invoiceId);
+  const ins = db.prepare(`INSERT INTO invoice_lines (invoice_id, position, service_id, name, description, sac_code, qty_x100, rate_paise, gst_bp,
+    gross_paise, discount_paise, taxable_paise, cgst_paise, sgst_paise, igst_paise, total_paise)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  for (const l of c.lines) {
+    ins.run(invoiceId, l.position, l.service_id ?? null, l.name, l.description ?? null, l.sac_code ?? null, l.qty_x100, l.rate_paise, l.gst_bp,
+      l.gross_paise, l.discount_paise, l.taxable_paise, l.cgst_paise, l.sgst_paise, l.igst_paise, l.total_paise);
+  }
+  db.prepare(`UPDATE invoices SET gross_paise = ?, discount_bp = ?, discount_paise = ?, subtotal_paise = ?, tax_percent_bp = ?, tax_kind = ?,
+    tax_paise = ?, cgst_paise = ?, sgst_paise = ?, igst_paise = ?, total_paise = ?, tds_bp = ?, tds_paise = ?, place_of_supply = ?,
+    updated_at = datetime('now') WHERE id = ?`)
+    .run(c.gross_paise, c.discount_bp, c.discount_paise, c.subtotal_paise, c.tax_percent_bp, c.tax_kind, c.tax_paise,
+      c.cgst_paise, c.sgst_paise, c.igst_paise, c.total_paise, c.tds_bp, c.tds_paise, clientState ?? null, invoiceId);
+  return c;
+}
+
+/** A percentage box: empty is none; anything else must be 0 to 100. */
+function optionalBp(value, what) {
+  const bp = percentToBp(value);
+  if (bp === undefined) throw new AccountsError(`${what} is a number from 0 to 100, or empty for none.`);
+  return bp || null;
+}
+
+const summaryOf = (lines) => {
+  const names = [...new Set(lines.map(l => l.name))];
+  return names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', ');
+};
+
+/**
+ * A draft. Its lines are, in order of preference: the lines typed; one line
+ * for a typed amount; the client's monthly services (not for a one-off); one
+ * line for the client's price. With no period it is a one-off.
+ */
+export function createDraft(db, clientId, {
+  lines = null, amount = null, description = null, periodFrom = null, periodTo = null, kind = null,
+  discountPercent = null, tdsPercent = undefined, userId = null,
+} = {}) {
   const account = getClientBilling(db, clientId);
-  const subtotal = amount === null || amount === undefined || String(amount).trim() === '' ? account.price_paise : toPaise(amount);
-  if (!subtotal || subtotal <= 0) throw new AccountsError('Set a price for this client first, or type the amount.');
+  const settings = getSettings(db);
   const from = periodFrom ? parseIsoDate(periodFrom) : null;
   const to = periodTo ? parseIsoDate(periodTo) : null;
   if ((periodFrom && !from) || (periodTo && !to)) throw new AccountsError('The period dates are not dates.');
   if (from && to && to < from) throw new AccountsError('The period ends before it starts.');
+  const invKind = kind === 'one_off' || kind === 'recurring' ? kind : from ? 'recurring' : 'one_off';
   if (from && db.prepare("SELECT 1 FROM invoices WHERE client_id = ? AND period_from = ? AND status != 'void'").get(clientId, from)) {
     throw new AccountsError(`There is already an invoice for the period starting ${formatDate(from)}.`, 409);
   }
-  const desc = clean(description, 255) || `Hyphening Media services${from && to ? `, ${formatDate(from)} to ${formatDate(to)}` : ''}`;
-  const settings = getSettings(db);
-  const tax = taxFor(settings, account.billing_tax_id, subtotal);
-  const id = db.prepare(`
-    INSERT INTO invoices (client_id, status, period_from, period_to, description, currency, subtotal_paise,
-      tax_percent_bp, tax_kind, tax_paise, total_paise, created_by)
-    VALUES (?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(clientId, from, to, desc, account.currency, subtotal, tax.tax_percent_bp, tax.tax_kind, tax.tax_paise, tax.total_paise, userId).lastInsertRowid;
-  return getInvoice(db, id);
+
+  let rows;
+  let fromServices = false;
+  const typedAmount = amount !== null && amount !== undefined && String(amount).trim() !== '';
+  if (Array.isArray(lines) && lines.length) rows = linesInput(db, lines, settings);
+  else if (typedAmount) {
+    const p = toPaise(amount);
+    if (!p || p <= 0) throw new AccountsError('The amount must be more than zero.');
+    rows = linesInput(db, [{ name: clean(description, 120) || 'Hyphening Media services', rate_paise: p }], settings);
+  } else if (invKind === 'recurring' && account.lines.length) {
+    rows = account.lines.map(({ service_id, name, description: d, sac_code, qty_x100, rate_paise, gst_bp }) => ({ service_id, name, description: d, sac_code, qty_x100, rate_paise, gst_bp }));
+    fromServices = true;
+  } else if (account.price_paise > 0) {
+    rows = linesInput(db, [{ name: 'Hyphening Media services', rate_paise: account.price_paise }], settings);
+  } else {
+    throw new AccountsError('Add monthly services or a price for this client first, or add a line.');
+  }
+
+  const periodText = from && to ? `, ${formatDate(from)} to ${formatDate(to)}` : '';
+  const desc = clean(description, 255)
+    || (fromServices || (Array.isArray(lines) && lines.length) ? `${summaryOf(rows)}${periodText}` : `Hyphening Media services${periodText}`);
+  const discountBp = optionalBp(discountPercent, 'Discount %');
+  const tdsBp = tdsPercent === undefined ? account.tds_bp ?? null : optionalBp(tdsPercent, 'TDS %');
+
+  const run = db.transaction(() => {
+    const id = db.prepare(`
+      INSERT INTO invoices (client_id, status, kind, period_from, period_to, description, currency, subtotal_paise, total_paise, created_by)
+      VALUES (?, 'draft', ?, ?, ?, ?, ?, 1, 1, ?)
+    `).run(clientId, invKind, from, to, desc, account.currency, userId).lastInsertRowid;
+    writeFigures(db, id, rows, { discountBp, tdsBp, settings, account });
+    return getInvoice(db, id);
+  });
+  return run();
 }
 
-/** Change a draft's amount, description or period. Approved invoices are frozen. */
+/**
+ * Change a draft: its lines, discount, TDS, description; or, from the old
+ * single-amount form, its amount. With save_as_monthly the lines become the
+ * client's monthly services, so the next cycle repeats them.
+ */
 export function updateDraft(db, id, input) {
   const inv = getInvoice(db, id);
   if (inv.status !== 'draft') throw new AccountsError('Only a draft can be edited.', 409);
-  const subtotal = input.amount !== undefined ? toPaise(input.amount) : inv.subtotal_paise;
-  if (!subtotal || subtotal <= 0) throw new AccountsError('The amount must be more than zero.');
+  const settings = getSettings(db);
+  const account = getClientBilling(db, inv.client_id);
+  const current = invoiceLines(db, id);
+  let rows;
+  if (Array.isArray(input.lines)) {
+    if (!input.lines.length) throw new AccountsError('An invoice needs at least one line.');
+    rows = linesInput(db, input.lines, settings);
+  } else if (input.amount !== undefined) {
+    const p = toPaise(input.amount);
+    if (!p || p <= 0) throw new AccountsError('The amount must be more than zero.');
+    if (current.length > 1) throw new AccountsError('This draft has several lines: change them one by one.');
+    const base = current[0] || { name: 'Hyphening Media services', qty_x100: 100, gst_bp: settings.tax_percent_bp ?? 0 };
+    rows = [{ ...base, qty_x100: 100, rate_paise: p }];
+  } else {
+    rows = current.length ? current : [{ name: inv.description.slice(0, 120), qty_x100: 100, rate_paise: inv.subtotal_paise, gst_bp: inv.tax_percent_bp ?? 0 }];
+  }
   const desc = input.description !== undefined ? clean(input.description, 255) : inv.description;
   if (!desc) throw new AccountsError('The description cannot be empty.');
-  const account = getClientBilling(db, inv.client_id);
-  const tax = taxFor(getSettings(db), account.billing_tax_id, subtotal);
-  db.prepare(`UPDATE invoices SET subtotal_paise = ?, description = ?, tax_percent_bp = ?, tax_kind = ?, tax_paise = ?, total_paise = ?, updated_at = datetime('now') WHERE id = ?`)
-    .run(subtotal, desc, tax.tax_percent_bp, tax.tax_kind, tax.tax_paise, tax.total_paise, id);
+  const discountBp = input.discount_percent !== undefined ? optionalBp(input.discount_percent, 'Discount %') : inv.discount_bp ?? null;
+  const tdsBp = input.tds_percent !== undefined ? optionalBp(input.tds_percent, 'TDS %') : inv.tds_bp ?? null;
+  db.transaction(() => {
+    db.prepare("UPDATE invoices SET description = ?, updated_at = datetime('now') WHERE id = ?").run(desc, id);
+    writeFigures(db, id, rows, { discountBp, tdsBp, settings, account });
+    if (input.save_as_monthly) saveClientLines(db, inv.client_id, rows);
+  })();
   return getInvoice(db, id);
 }
 
@@ -311,7 +587,10 @@ export function approveInvoice(db, id, { userId = null, message = null, dueOn = 
     let due = dueOn ? parseIsoDate(dueOn) : addDays(today, account.due_days ?? settings.due_days);
     if (!due) throw new AccountsError('The due date is not a date.');
     if (due < today) throw new AccountsError('The due date is before today.');
-    const tax = taxFor(settings, account.billing_tax_id, inv.subtotal_paise);
+    // The figures again, with today's states, so a GSTIN added since the draft splits the tax right.
+    const lines = invoiceLines(db, id);
+    const rows = lines.length ? lines : [{ name: inv.description.slice(0, 120), qty_x100: 100, rate_paise: inv.subtotal_paise, gst_bp: settings.tax_percent_bp ?? 0 }];
+    const c = writeFigures(db, id, rows, { discountBp: inv.discount_bp, tdsBp: inv.tds_bp, settings, account });
     const fy = financialYear(today);
     const { last_no: n } = db.prepare(`
       INSERT INTO invoice_counters (fy, last_no) VALUES (?, 1)
@@ -321,12 +600,11 @@ export function approveInvoice(db, id, { userId = null, message = null, dueOn = 
     const invoiceNo = `${settings.invoice_prefix}-${fy}-${String(n).padStart(4, '0')}`;
     const changed = db.prepare(`
       UPDATE invoices SET invoice_no = ?, status = 'sent', issued_on = ?, due_on = ?, message = ?,
-        tax_percent_bp = ?, tax_kind = ?, tax_paise = ?, total_paise = ?,
         supplier = ?, bill_to = ?, approved_by = ?, updated_at = datetime('now')
       WHERE id = ? AND status = 'draft'
-    `).run(invoiceNo, today, due, clean(message, 2000), tax.tax_percent_bp, tax.tax_kind, tax.tax_paise, tax.total_paise,
+    `).run(invoiceNo, today, due, clean(message, 2000),
       JSON.stringify(supplierOf(settings)), JSON.stringify(billToOf(db, inv.client_id)), userId, id).changes;
-    if (changed !== 1) throw new AccountsError('Only a draft can be approved.', 409);
+    if (changed !== 1 || !c) throw new AccountsError('Only a draft can be approved.', 409);
     return getInvoice(db, id);
   });
   return run.immediate();
@@ -406,7 +684,8 @@ export function draftDue(db, today = todayIST()) {
   let made = 0;
   const accounts = db.prepare(`
     SELECT b.* FROM client_billing b JOIN crm_clients c ON c.id = b.client_id
-    WHERE ${BILLABLE_CLIENT_SQL} AND b.auto_draft = 1 AND b.price_paise > 0 AND b.cycle != 'one_off'
+    WHERE ${BILLABLE_CLIENT_SQL} AND b.auto_draft = 1 AND b.cycle != 'one_off'
+      AND (b.price_paise > 0 OR EXISTS (SELECT 1 FROM client_billing_lines l WHERE l.client_id = b.client_id))
       AND b.next_invoice_on IS NOT NULL AND b.next_invoice_on <= ?
   `).all(today);
   for (const acc of accounts) {

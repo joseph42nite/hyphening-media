@@ -5,6 +5,7 @@ import ClientBlogPipelineSection from './ClientBlogPipelineSection.jsx';
 import GoogleAccessCard from '../GoogleAccessCard.jsx';
 import BrainEditor from '../BrainEditor.jsx';
 import OutboundSetupForm from '../OutboundSetupForm.jsx';
+import ClientBillingCard from './ClientBillingCard.jsx';
 
 const EMPTY_ONBOARDING_FIELDS = {
   brand_audience_primary: '', brand_audience_secondary: '', brand_audience_expertise: '',
@@ -862,6 +863,10 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
                 <textarea className="form-control" rows="2" placeholder={'e.g. "Let\'s talk honestly", "Here\'s what I tell every patient"'} value={onboardingForm.ig_signature_phrases} onChange={e => setOnboardingForm({ ...onboardingForm, ig_signature_phrases: e.target.value })} />
               </div>
             </div>
+
+            {['marketing', 'both'].includes(onboardingClient.client_type) && (
+              <ClientBillingCard clientId={onboardingClient.id} showToast={showToast} />
+            )}
 
             <GoogleAccessCard basePath={`/api/clients/${onboardingClient.id}/google-access`} variant="admin" showToast={showToast} />
 
