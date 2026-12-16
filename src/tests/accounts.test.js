@@ -555,3 +555,149 @@ describe('routes', () => {
     expect((await fetch(`${base}/api/portal/${portalA}/invoices/${draftA.id}/pdf`)).status).toBe(404);
   });
 });
+
+// ------------------------------------------------------------------ GST invoices with lines
+
+describe('GST invoices with lines', () => {
+  let seo;
+  let web;
+  beforeAll(() => {
+    setUp();
+    seo = billing.createService(db, { name: 'SEO retainer', description: 'On-page and content', sac_code: '998361', rate: '30000', gst_percent: '18' });
+    web = billing.createService(db, { name: 'Website development', sac_code: '998314', gst_percent: '18' });
+  });
+
+  it('services need a name, a GST rate, and a real HSN/SAC', () => {
+    expect(seo).toMatchObject({ name: 'SEO retainer', sac_code: '998361', rate_paise: 3000000, gst_bp: 1800, gst_percent: '18' });
+    expect(web.rate_paise).toBeNull();
+    expect(() => billing.createService(db, { name: 'X', sac_code: '99A', gst_percent: '18' })).toThrow(/HSN\/SAC/);
+    expect(() => billing.createService(db, { name: 'X', gst_percent: '' })).toThrow(/GST %/);
+    expect(() => billing.createService(db, { gst_percent: '18' })).toThrow(/name/);
+  });
+
+  it('same state: CGST + SGST 9% each on every line, adding up to the paisa', () => {
+    const c = makeClient(); // 29, as we are
+    const d = billing.createDraft(db, c, { lines: [
+      { service_id: seo.id }, // the service's price
+      { service_id: web.id, rate: '12345.67', qty: '1.5', description: 'Landing pages' },
+    ] });
+    const lines = billing.invoiceLines(db, d.id);
+    expect(lines.map(l => [l.name, l.sac_code, l.qty, l.taxable_paise, l.cgst_paise, l.sgst_paise, l.igst_paise])).toEqual([
+      ['SEO retainer', '998361', '1', 3000000, 270000, 270000, 0],
+      ['Website development', '998314', '1.5', 1851851, 166666, 166667, 0], // 1.5 × 12,345.67 = 18,518.505 → 18,518.51
+    ]);
+    expect(lines[1].description).toBe('Landing pages');
+    expect(d).toMatchObject({ tax_kind: 'cgst_sgst', subtotal_paise: 4851851, tax_paise: 873333, cgst_paise: 436666, sgst_paise: 436667, total_paise: 5725184, kind: 'one_off', place_of_supply: '29' });
+    expect(d.description).toBe('SEO retainer, Website development');
+  });
+
+  it('other state: IGST 18%; a client with no GSTIN is split by the state typed for them', () => {
+    const other = makeClient({ taxId: '27CCCCC2222C1Z5' });
+    expect(billing.getClientBilling(db, other).state_code).toBe('27');
+    const d = billing.createDraft(db, other, { lines: [{ service_id: seo.id }] });
+    expect([d.tax_kind, d.igst_paise, d.cgst_paise]).toEqual(['igst', 540000, 0]);
+
+    const unregistered = makeClient({ taxId: '' });
+    expect(billing.createDraft(db, unregistered, { lines: [{ service_id: seo.id }] }).tax_kind).toBe('gst');
+    billing.saveClientBilling(db, unregistered, { state_code: '29' });
+    expect(billing.createDraft(db, unregistered, { lines: [{ service_id: seo.id }] }).tax_kind).toBe('cgst_sgst');
+    expect(() => billing.saveClientBilling(db, unregistered, { state_code: '99' })).toThrow(/state/);
+  });
+
+  it('discount comes off before tax; TDS is on the taxable value and leaves the total alone', () => {
+    const d = billing.createDraft(db, makeClient(), { lines: [{ service_id: seo.id, qty: '2' }], discountPercent: '10', tdsPercent: '10' });
+    // 60,000 − 10% = 54,000 taxable; GST 9,720; total 63,720; TDS 5,400; they transfer 58,320.
+    expect(d).toMatchObject({ gross_paise: 6000000, discount_paise: 600000, subtotal_paise: 5400000, tax_paise: 972000, total_paise: 6372000, tds_paise: 540000 });
+    expect(billing.shapeInvoice(d).net_payable_paise).toBe(5832000);
+    const changed = billing.updateDraft(db, d.id, { discount_percent: '', tds_percent: '2' });
+    expect([changed.discount_paise, changed.subtotal_paise, changed.tds_paise]).toEqual([0, 6000000, 120000]);
+    expect(() => billing.updateDraft(db, d.id, { tds_percent: '120' })).toThrow(/TDS %/);
+  });
+
+  it("monthly services repeat each cycle; editing a draft can carry the change to next month", () => {
+    const c = makeClient({ price: '' });
+    billing.saveClientLines(db, c, [{ service_id: seo.id }, { name: 'Social media management', sac_code: '998365', rate: '20000' }]);
+    billing.saveClientBilling(db, c, { auto_draft: true, next_invoice_on: '2026-11-01' });
+    billing.draftDue(db, '2026-11-05');
+    const nov = db.prepare('SELECT * FROM invoices WHERE client_id = ? AND period_from = ?').get(c, '2026-11-01');
+    expect(billing.invoiceLines(db, nov.id).map(l => [l.name, l.rate_paise])).toEqual([['SEO retainer', 3000000], ['Social media management', 2000000]]);
+    expect(nov.subtotal_paise).toBe(5000000);
+    expect(nov.kind).toBe('recurring');
+
+    // November gets a website add-on, saved as monthly: December repeats it.
+    const lines = billing.invoiceLines(db, nov.id);
+    billing.updateDraft(db, nov.id, { lines: [...lines, { service_id: web.id, rate: '5000', description: 'Hosting and care' }], save_as_monthly: true });
+    billing.draftDue(db, '2026-12-05');
+    const dec = db.prepare('SELECT * FROM invoices WHERE client_id = ? AND period_from = ?').get(c, '2026-12-01');
+    expect(billing.invoiceLines(db, dec.id).map(l => l.name)).toEqual(['SEO retainer', 'Social media management', 'Website development']);
+    expect(dec.subtotal_paise).toBe(5500000);
+
+    // A one-off for web development leaves the monthly services alone.
+    const one = billing.createDraft(db, c, { kind: 'one_off', lines: [{ service_id: web.id, rate: '150000' }] });
+    expect([one.kind, one.period_from, one.subtotal_paise]).toEqual(['one_off', null, 15000000]);
+    expect(billing.getClientBilling(db, c).lines).toHaveLength(3);
+  });
+
+  it('onboarding saves name, GSTIN and address without touching the price; GSTINs are checked', () => {
+    const c = makeClient({ price: '45000' });
+    const after = billing.saveClientBilling(db, c, { billing_name: 'Janya Fertility LLP', billing_tax_id: '32abcde1234f1z5', billing_address: 'MG Road, Kochi' });
+    expect(after).toMatchObject({ price_paise: 4500000, billing_name: 'Janya Fertility LLP', billing_tax_id: '32ABCDE1234F1Z5', state_code: '32', state_name: 'Kerala', emails: ['billing@client.test'] });
+    expect(() => billing.saveClientBilling(db, c, { billing_tax_id: 'NOT-A-GSTIN' })).toThrow(/GSTIN/);
+    expect(() => billing.saveSettings(db, { supplier_tax_id: '12345', due_days: 7 })).toThrow(/GSTIN/);
+  });
+
+  it('sends automatically only for clients switched on, and only this cycle', async () => {
+    const { autoSendDue } = await import('../services/accounts/send.js');
+    const on = makeClient({ emails: 'auto@client.test' });
+    const off = makeClient();
+    billing.saveClientBilling(db, on, { auto_draft: true, auto_send: true, next_invoice_on: '2026-06-01' });
+    billing.saveClientBilling(db, off, { auto_draft: true, next_invoice_on: '2026-12-01' });
+    billing.draftDue(db, '2026-12-16'); // on: June to December; off: December
+    const out = await autoSendDue(db, '2026-12-16');
+    const onRows = db.prepare('SELECT period_from, status, sent_at FROM invoices WHERE client_id = ? ORDER BY period_from').all(on);
+    // Only a cycle that started in the last 45 days goes out; the June to November backlog stays as drafts.
+    expect(onRows.filter(r => r.status === 'sent').map(r => r.period_from)).toEqual(['2026-12-01']);
+    expect(onRows.filter(r => r.status === 'draft')).toHaveLength(6);
+    expect(onRows.filter(r => r.status === 'sent').every(r => r.sent_at)).toBe(true);
+    expect(out.sent).toHaveLength(1);
+    expect(db.prepare("SELECT status FROM invoices WHERE client_id = ?").all(off).map(r => r.status)).toEqual(['draft']);
+    // Auto-send needs auto-draft and an email.
+    expect(billing.saveClientBilling(db, off, { auto_draft: false, auto_send: true }).auto_send).toBe(false);
+    expect(() => billing.saveClientBilling(db, makeClient({ emails: '' }), { auto_draft: true, auto_send: true, next_invoice_on: '2027-01-01' })).toThrow(/email/);
+  });
+
+  it('the summary: revenue, GST owed by month with return dates, and what is missing', async () => {
+    const { summary } = await import('../services/accounts/summary.js');
+    const before = summary(db, '2031-05-15');
+    const a = billing.createDraft(db, makeClient(), { lines: [{ service_id: seo.id }] });
+    billing.approveInvoice(db, a.id, { today: '2031-05-10' });
+    const b = billing.createDraft(db, makeClient({ taxId: '27CCCCC2222C1Z5' }), { lines: [{ service_id: seo.id }], tdsPercent: '10' });
+    billing.approveInvoice(db, b.id, { today: '2031-05-12' });
+    billing.createDraft(db, makeClient(), { lines: [{ service_id: seo.id }] }); // a draft owes no GST
+    const s = summary(db, '2031-05-15');
+    expect(s.month.revenue_paise - before.month.revenue_paise).toBe(6000000);
+    expect(s.month.gst_paise - before.month.gst_paise).toBe(1080000);
+    expect([s.month.cgst_paise, s.month.sgst_paise, s.month.igst_paise].map((v, i) => v - [before.month.cgst_paise, before.month.sgst_paise, before.month.igst_paise][i])).toEqual([270000, 270000, 540000]);
+    expect(s.month.tds_expected_paise - before.month.tds_expected_paise).toBe(300000);
+    const may = s.returns.find(r => r.month === '2031-05');
+    expect(may).toMatchObject({ in_progress: true, gstr1_due: '2031-06-11', gstr3b_due: '2031-06-20' });
+    expect(s.returns[0]).toMatchObject({ month: '2031-04', gstr3b_due: '2031-05-20', gstr3b_past: false });
+    expect(s.fy.label).toBe('FY 31-32');
+    const bare = makeClient({ taxId: '' });
+    expect(summary(db, '2031-05-15').checks.some(c => c.client_id === bare && /GSTIN/.test(c.text))).toBe(true);
+  });
+
+  it('the PDF is a GST tax invoice: HSN/SAC, place of supply, tax per line, words, TDS', async () => {
+    const d = billing.createDraft(db, makeClient(), { lines: [{ service_id: seo.id }, { service_id: web.id, rate: '20000' }], discountPercent: '5', tdsPercent: '10' });
+    const inv = billing.approveInvoice(db, d.id, { today: TODAY });
+    const model = invoiceModel(db, billing.getInvoice(db, inv.id));
+    expect(model.lines.map(l => [l.sac, l.taxable, l.gst])).toEqual([['998361', '28,500.00', '18%'], ['998314', '19,000.00', '18%']]);
+    expect(model.place_of_supply).toBe('Karnataka (29)');
+    expect(model.discount).toEqual(['Discount 5%', '-INR 2,500.00']);
+    expect(model.tds.net).toBe(util.money(inv.total_paise - inv.tds_paise));
+    const text = pdfText(await renderInvoicePdf(model, { compress: false })).join(' ');
+    for (const want of ['998361', '998314', 'Place of supply: Karnataka (29)', 'CGST 9%', 'Net payable', 'Rupees Fifty Six Thousand Fifty Only', 'Authorised signatory']) {
+      expect(text, `PDF should say "${want}"`).toContain(want);
+    }
+  });
+});

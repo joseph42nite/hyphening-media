@@ -14,6 +14,7 @@ import { pushRunSignal } from './macConnector.js';
 import { checkHandoffPublished } from './blogRuns.js';
 import { handleQueueBlogRuns, handleQueueSeoNight, handleQueueSeoFixes } from '../webhooks/agentPipelines.js';
 import { draftDue as draftDueInvoices } from './accounts/billing.js';
+import { autoSendDue as autoSendInvoices } from './accounts/send.js';
 
 /**
  * The night queues, started by the server (IST). Until Nov 2026 the bots
@@ -148,15 +149,24 @@ export function initScheduler() {
   }, { timezone: 'Asia/Kolkata' });
 
   // Invoice drafts — 06:15 IST daily, for clients set to auto-draft whose next
-  // cycle has started. DRAFTS ONLY: nothing is sent until staff approve it in
-  // Accounts. One invoice per client per period, so a repeat run drafts nothing.
-  cron.schedule('15 6 * * *', () => {
+  // cycle has started. One invoice per client per period, so a repeat run
+  // drafts nothing. A draft waits for staff to approve it in Accounts, unless
+  // the client is switched to "Send automatically": then it is approved and
+  // emailed here (only this cycle's; an old backlog stays as drafts).
+  cron.schedule('15 6 * * *', async () => {
     if (process.env.NODE_APP_INSTANCE && process.env.NODE_APP_INSTANCE !== '0') return;
     try {
       const made = draftDueInvoices(db);
       if (made) console.log(`[SCHEDULER] Invoice drafts made: ${made}`);
     } catch (err) {
       console.error('[SCHEDULER] Invoice drafts failed:', err.message);
+    }
+    try {
+      const { sent, failed } = await autoSendInvoices(db);
+      if (sent.length) console.log(`[SCHEDULER] Invoices sent automatically: ${sent.join(', ')}`);
+      for (const f of failed) console.warn(`[SCHEDULER] Invoice ${f.invoice_no || `draft #${f.id}`} not sent automatically: ${f.error}`);
+    } catch (err) {
+      console.error('[SCHEDULER] Automatic invoice sending failed:', err.message);
     }
   }, { timezone: 'Asia/Kolkata' });
 

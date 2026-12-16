@@ -71,3 +71,66 @@ export async function download(url) {
 /** A phone or tablet, where the share sheet can hand the PDF to WhatsApp. */
 export const isPhone = () => typeof navigator !== 'undefined'
   && (navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)));
+
+// ---------------------------------------------------------------- GST
+
+/** GST state codes (as on the server, src/services/accounts/util.js). */
+export const GST_STATES = {
+  '01': 'Jammu and Kashmir', '02': 'Himachal Pradesh', '03': 'Punjab', '04': 'Chandigarh', '05': 'Uttarakhand',
+  '06': 'Haryana', '07': 'Delhi', '08': 'Rajasthan', '09': 'Uttar Pradesh', '10': 'Bihar', '11': 'Sikkim',
+  '12': 'Arunachal Pradesh', '13': 'Nagaland', '14': 'Manipur', '15': 'Mizoram', '16': 'Tripura', '17': 'Meghalaya',
+  '18': 'Assam', '19': 'West Bengal', '20': 'Jharkhand', '21': 'Odisha', '22': 'Chhattisgarh', '23': 'Madhya Pradesh',
+  '24': 'Gujarat', '26': 'Dadra and Nagar Haveli and Daman and Diu', '27': 'Maharashtra', '29': 'Karnataka',
+  '30': 'Goa', '31': 'Lakshadweep', '32': 'Kerala', '33': 'Tamil Nadu', '34': 'Puducherry',
+  '35': 'Andaman and Nicobar Islands', '36': 'Telangana', '37': 'Andhra Pradesh', '38': 'Ladakh',
+  '96': 'Outside India', '97': 'Other Territory',
+};
+export const gstinState = (gstin) => {
+  const s = String(gstin || '').trim().slice(0, 2);
+  return GST_STATES[s] ? s : null;
+};
+
+/** Text typed in an amount or percent box as hundredths (paise, basis points, qty × 100); null if not a number. */
+export function toHundredths(value) {
+  const s = String(value ?? '').trim().replace(/[,\s₹]/g, '');
+  if (!/^\d*(\.\d*)?$/.test(s) || s === '' || s === '.') return null;
+  const [w, f = ''] = s.split('.');
+  const frac = f.padEnd(3, '0');
+  let n = Number(w || 0) * 100 + Number(frac.slice(0, 2));
+  if (Number(frac[2]) >= 5) n += 1;
+  return n;
+}
+/** paise × bp / 10000, half up (the server's applyBp; amounts here are small enough for doubles). */
+const applyBp = (paise, bp) => Math.floor((paise * bp * 2 + 10000) / 20000);
+
+/**
+ * The invoice's figures as the server will work them out, for the live preview
+ * while typing. The server's figures are the ones that count.
+ */
+export function previewInvoice(lines, { supplierState, clientState, discountPercent, tdsPercent }) {
+  const disc = toHundredths(discountPercent) || 0;
+  const tds = toHundredths(tdsPercent) || 0;
+  const rows = lines.map(l => ({ qty: toHundredths(l.qty || '1') || 0, rate: toHundredths(l.rate) || 0, gst: toHundredths(l.gst_percent) || 0 }));
+  const anyGst = rows.some(r => r.gst > 0);
+  const kind = !anyGst ? null : !supplierState || !clientState ? 'gst' : supplierState === clientState ? 'cgst_sgst' : 'igst';
+  let gross = 0, discount = 0, taxable = 0, cgst = 0, sgst = 0, igst = 0, tax = 0;
+  const out = rows.map(r => {
+    const g = applyBp(r.rate, r.qty * 100);
+    const d = disc ? applyBp(g, disc) : 0;
+    const t = g - d;
+    const x = kind ? applyBp(t, r.gst) : 0;
+    gross += g; discount += d; taxable += t; tax += x;
+    if (kind === 'cgst_sgst') { cgst += Math.floor(x / 2); sgst += x - Math.floor(x / 2); }
+    if (kind === 'igst') igst += x;
+    return { taxable: t, tax: x, total: t + x };
+  });
+  return { lines: out, kind, gross, discount, taxable, cgst, sgst, igst, tax, total: taxable + tax, tds: tds ? applyBp(taxable, tds) : 0 };
+}
+
+/** A line from the server (paise, hundredths) as the editor's text boxes. */
+export const lineToForm = (l) => ({
+  service_id: l.service_id ? String(l.service_id) : '', name: l.name || '', description: l.description || '', sac_code: l.sac_code || '',
+  qty: l.qty ?? '1', rate: paiseToInput(l.rate_paise), gst_percent: l.gst_percent ?? '',
+});
+export const emptyLine = (gst = '18') => ({ service_id: '', name: '', description: '', sac_code: '', qty: '1', rate: '', gst_percent: gst });
+export const KIND_LABEL = { cgst_sgst: 'CGST + SGST', igst: 'IGST', gst: 'GST (state not known, not split)' };
