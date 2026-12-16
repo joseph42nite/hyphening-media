@@ -47,6 +47,7 @@ import adsRoutes, { queueRouter as adsQueueRoutes } from './src/routes/ads.js';
 import approvalRoutes from './src/routes/approval.js';
 import usageRoutes from './src/routes/usage.js';
 import notificationRoutes from './src/routes/notifications.js';
+import todayRoutes from './src/routes/today.js';
 import sitemapRoutes from './src/routes/sitemap.js';
 import statusRoutes from './src/routes/status.js';
 import automationRoutes from './src/routes/automation.js';
@@ -59,6 +60,8 @@ import reelLabRoutes from './src/routes/reelLab.js';
 import growthRoutes from './src/routes/growth.js';
 import outboundEventRoutes from './src/routes/outboundEvents.js';
 import macConnectorRoutes from './src/routes/macConnector.js';
+import accountsRoutes from './src/routes/accounts.js';
+import publicInvoiceRoutes from './src/routes/publicInvoices.js';
 import { DUPLICATE_POST_REDIRECTS } from './src/data/blogDuplicateRedirects.js';
 
 // Import services
@@ -313,6 +316,12 @@ app.use('/api/portal', portalRoutes);
 // Public website enquiry forms (no auth; bot-checked + rate limited)
 app.use('/api/public/leads', publicLeadRoutes);
 
+// Invoice PDFs behind a signed, expiring link (the WhatsApp share fallback)
+app.use('/api/public/invoices', publicInvoiceRoutes);
+
+// Accounts: invoices, bank statements, matching (admins only)
+app.use('/api/accounts', accountsRoutes);
+
 // Signed webhook for automation clients and agent workers
 app.use('/api/webhooks', webhookRoutes);
 app.use('/api/openclaw', webhookRoutes); // Old path; remove once no worker calls it
@@ -338,6 +347,7 @@ app.use('/api/mac-connector', macConnectorRoutes); // the Mac's night job report
 app.use('/api/approval', approvalRoutes);
 app.use('/api/usage', usageRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/today', todayRoutes); // the Today page, by role
 
 // Blog (public + admin)
 app.use('/api/blog', blogRoutes);

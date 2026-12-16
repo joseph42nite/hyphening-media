@@ -1,0 +1,141 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
+import { authFetch } from '../../api.js';
+
+/**
+ * GET /api/today, reloaded every two minutes. The shell holds it so the
+ * sidebar's Today badge and the page read the same numbers.
+ */
+export function useToday() {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const reload = useCallback(async () => {
+    try {
+      const res = await authFetch('/api/today');
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || 'Could not load today');
+      setData(body);
+      setError('');
+    } catch (err) {
+      setError(err.message);
+    }
+  }, []);
+  useEffect(() => {
+    reload();
+    const t = setInterval(reload, 120000);
+    return () => clearInterval(t);
+  }, [reload]);
+  return { data, error, reload };
+}
+
+const longDate = (iso) => {
+  if (!iso) return '';
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+};
+
+/**
+ * What is waiting for the signed-in person today, one card per kind of work.
+ * A card's button opens the page where that work is done.
+ *
+ *   today     the useToday() result
+ *   onOpen    (pageId) => void
+ *   pageName  (pageId) => label shown on the button
+ */
+export default function TodayPage({ auth, today, onOpen, pageName }) {
+  const { data, error, reload } = today;
+  const [busy, setBusy] = useState(false);
+  const refresh = async () => { setBusy(true); await reload(); setBusy(false); };
+
+  const firstName = (auth?.name || '').split(' ')[0];
+  const head = (
+    <div className="today-head">
+      <div>
+        <h1 className="today-title">Today</h1>
+        <div className="today-sub">
+          {longDate(data?.date)}
+          {data && data.sections.length > 0 && (
+            <> · {data.total ? `${data.total} thing${data.total === 1 ? '' : 's'} waiting` : 'nothing waiting'}</>
+          )}
+        </div>
+      </div>
+      <button type="button" className="btn btn-secondary today-refresh" onClick={refresh} disabled={busy}>
+        <RefreshCw size={14} className={busy ? 'spin' : undefined} /> Refresh
+      </button>
+    </div>
+  );
+
+  if (!data) {
+    return (
+      <div>
+        {head}
+        <div className="today-empty">{error ? `Could not load today: ${error}` : 'Loading…'}</div>
+      </div>
+    );
+  }
+
+  if (data.sections.length === 0) {
+    return (
+      <div>
+        {head}
+        <div className="today-empty">
+          <h2>Nothing to do here</h2>
+          There is no daily work for this login.
+        </div>
+      </div>
+    );
+  }
+
+  const open = data.sections.filter(s => s.count > 0);
+  const clear = data.sections.filter(s => s.count === 0);
+
+  return (
+    <div>
+      {head}
+      {error && <div className="today-clear" style={{ color: 'var(--warning)', marginTop: 0, marginBottom: 12 }}>Showing the last load: {error}</div>}
+
+      {open.length === 0 ? (
+        <div className="today-empty">
+          <h2>All clear{firstName ? `, ${firstName}` : ''}</h2>
+          Nothing is waiting for you today.
+        </div>
+      ) : (
+        <div className="today-grid">
+          {open.map(s => (
+            <section key={s.key} className="today-card" data-tone={s.tone} aria-label={s.title}>
+              <div className="today-card-head">
+                <h2 className="today-card-title">{s.title}</h2>
+                <span className="today-count">{s.count}</span>
+              </div>
+              {s.items.length > 0 && (
+                <ul className="today-rows">
+                  {s.items.map(it => (
+                    <li key={it.id} className="today-row">
+                      <div className="today-row-main">
+                        <div className="today-row-label" title={it.label}>{it.label}</div>
+                        {it.detail && <div className="today-row-detail" title={it.detail}>{it.detail}</div>}
+                      </div>
+                      {it.when && <span className="today-row-when">{it.when}</span>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {s.count > s.items.length && s.items.length > 0 && (
+                <div className="today-more">and {s.count - s.items.length} more</div>
+              )}
+              <button type="button" className="today-open" onClick={() => onOpen(s.page)}>
+                Open {pageName(s.page)} →
+              </button>
+            </section>
+          ))}
+        </div>
+      )}
+
+      {clear.length > 0 && (
+        <div className="today-clear">
+          <strong>Clear:</strong> {clear.map(s => s.title).join(' · ')}
+        </div>
+      )}
+    </div>
+  );
+}

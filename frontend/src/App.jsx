@@ -19,7 +19,16 @@ const Terms = React.lazy(() => import('./views/Terms.jsx'));
 const Router = isNative ? HashRouter : BrowserRouter;
 
 function App() {
-  const [auth, setAuth] = useState(null);
+  // Read the saved user on the first render, not in an effect: starting at null
+  // sent /dashboard?page=… through the /login redirect, which lost the page.
+  // verifySession() below still checks it with the server.
+  const [auth, setAuth] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('user')) || null;
+    } catch {
+      return null;
+    }
+  });
   const [toasts, setToasts] = useState([]);
 
   // Stable on purpose: panels load inside useCallback([showToast]). A new

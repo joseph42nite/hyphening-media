@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { API_BASE, authFetch } from '../api.js';
-import logoImg from '../assets/logo.png';
 import {
-  Users, Folder, Calendar, Shield, LogOut, FileSpreadsheet,
-  X, MessageSquare, FileText, Bell, BellOff, Cpu, Megaphone, Menu, UserPlus, Award, ClipboardCheck,
-  ClipboardList, Send } from 'lucide-react';
+  Folder, Calendar, Shield, FileSpreadsheet,
+  MessageSquare, FileText, Bell, BellOff, Cpu, Megaphone, UserPlus, Award, ClipboardCheck,
+  ClipboardList, Send, Landmark, Sun, PenLine } from 'lucide-react';
+import OpsShell, { roleLabelOf } from '../components/ops/OpsShell.jsx';
+import TodayPage, { useToday } from '../components/ops/TodayPage.jsx';
 
 import LeadsTab from '../components/dashboard/LeadsTab.jsx';
 import TasksTab from '../components/dashboard/TasksTab.jsx';
@@ -22,6 +23,7 @@ import SeoMonitorTab from '../components/dashboard/SeoMonitorTab.jsx';
 import AdsMonitorTab from '../components/dashboard/AdsMonitorTab.jsx';
 import OutboundTab from '../components/dashboard/OutboundTab.jsx';
 import ManualTasksTab from '../components/dashboard/ManualTasksTab.jsx';
+import AccountsTab from '../components/dashboard/accounts/AccountsTab.jsx';
 import { CONTENT_FORM_DEFAULTS, buildContentPayload, buildContentFormState } from '../components/dashboard/contentFormHelper.js';
 
 
@@ -89,8 +91,10 @@ export default function Dashboard({ auth, setAuth, showToast }) {
   // Manual tasks and Outreach: everyone but the video editor login (OUTREACH_ROLES on the server).
   const canManual = isAdmin || isSMM || userRole === 'cinematographer';
   
-  // Tab states
-  const [activeTab, setActiveTab] = useState('calendar');
+  // Tab states. The open page is kept in the URL (?page=seo) so a reload stays
+  // on it; Today is the first page after sign-in.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState(() => searchParams.get('page') || 'today');
   const [leadRemindersCount, setLeadRemindersCount] = useState(0);
   const [leadRemindersDismissed, setLeadRemindersDismissed] = useState(false);
   
@@ -127,6 +131,7 @@ export default function Dashboard({ auth, setAuth, showToast }) {
   const [tabCounts, setTabCounts] = useState({});
 
   const fetchLeadReminders = async () => {
+    if (!isAdmin && !isSMM) return; // the video editor has no Leads page
     try {
       const res = await authFetch('/api/leads/reminders');
       if (!res.ok) return;
@@ -202,8 +207,6 @@ export default function Dashboard({ auth, setAuth, showToast }) {
   // SSE State
   const [sseConnected, setSseConnected] = useState(false);
 
-  // Search/Filters
-  const [mobileHeaderMenuOpen, setMobileHeaderMenuOpen] = useState(false);
 
   // Calendar states
   const [calendarClientFilter, setCalendarClientFilter] = useState('');
@@ -229,6 +232,8 @@ export default function Dashboard({ auth, setAuth, showToast }) {
   selectedChatClientRef.current = selectedChatClient;
 
   const activeTabRef = useRef(activeTab);
+  const navIdsRef = useRef([]);
+  const prevTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
 
   const clientsRef = useRef(clients);
@@ -252,6 +257,23 @@ export default function Dashboard({ auth, setAuth, showToast }) {
       fetchLeadReminders();
     }, 120000);
     return () => { clearInterval(t); };
+  }, [activeTab]);
+
+  // Keep ?page= in step with the open page, and send a page this role can't
+  // open (an old link, a hand-typed URL) back to Today.
+  useEffect(() => {
+    if (!navIdsRef.current.includes(activeTab)) {
+      setActiveTab('today');
+      return;
+    }
+    // Coming back to Today shows fresh numbers (the first load is useToday's own).
+    if (activeTab === 'today' && prevTabRef.current !== 'today') today.reload();
+    prevTabRef.current = activeTab;
+    if (searchParams.get('page') !== activeTab) {
+      const next = new URLSearchParams(searchParams);
+      next.set('page', activeTab);
+      setSearchParams(next, { replace: true });
+    }
   }, [activeTab]);
 
   useEffect(() => {
@@ -778,267 +800,89 @@ export default function Dashboard({ auth, setAuth, showToast }) {
     return list;
   }, [clients, clientRecencyOrder]);
 
+  // ---- Sidebar: the pages this role can open, in groups. Badge rules are the
+  // ones the old tab row used.
+  const today = useToday();
+  const workspaceUnseen = Object.values(unseenCounts).reduce((a, c) => a + (c || 0), 0);
+  // Logins outside the ops team (the API-only login) get Today alone.
+  const isStaff = isAdmin || isSMM || isVideoEditor;
+  const page = (show, id, label, icon, badge, title) => (show ? { id, label, icon, badge, title } : null);
+  const nav = [
+    { group: null, items: [page(true, 'today', 'Today', Sun, activeTab === 'today' ? 0 : today.data?.total, 'What is waiting for you today')] },
+    { group: 'Work', items: [
+      page(isStaff, 'calendar', 'Calendar', Calendar),
+      page(isStaff, 'client-workspaces', 'Client Workspace', MessageSquare, getTabBadgeCount('client-workspaces', workspaceUnseen)),
+      page(isAdmin || isSMM, 'leads', 'Leads', UserPlus, leadRemindersDismissed ? 0 : leadRemindersCount, leadRemindersCount ? `${leadRemindersCount} lead follow-up reminder(s)` : undefined),
+      page(isAdmin || isSMM || isVideoEditor, 'scripts', 'Scripts', FileText, getTabBadgeCount('scripts', tabCounts.scripts), tabCounts.scripts ? `${tabCounts.scripts} script change(s) pending review` : undefined),
+    ] },
+    { group: 'Marketing', items: [
+      page(isAdmin || isSMM || isVideoEditor, 'reports', 'Marketing Data', FileSpreadsheet),
+      page(isAdmin || isSMM, 'seo', 'SEO Monitor', Cpu, getTabBadgeCount('seo', tabCounts.seo), tabCounts.seo ? `${tabCounts.seo} audit(s) due` : undefined),
+      page(isAdmin || isSMM, 'ads', 'Ads Monitor', Megaphone, getTabBadgeCount('ads', tabCounts.ads), tabCounts.ads ? `${tabCounts.ads} ads action(s) waiting` : undefined),
+      page(isAdmin || isSMM, 'outbound', 'Outbound', Send),
+      page(canManual, 'manual', 'Manual tasks', ClipboardList, getTabBadgeCount('manual', tabCounts.manual), tabCounts.manual ? `${tabCounts.manual} manual task(s) open` : undefined),
+    ] },
+    { group: 'Content', items: [
+      page(isAdmin, 'blogmonitor', 'Blog Monitor', ClipboardCheck, getTabBadgeCount('blogmonitor', tabCounts.blogmonitor), tabCounts.blogmonitor ? `${tabCounts.blogmonitor} post(s) waiting for you` : undefined),
+      page(isAdmin, 'blog', 'Blogs', PenLine, getTabBadgeCount('blog', tabCounts.blog), tabCounts.blog ? `${tabCounts.blog} draft post(s)` : undefined),
+      page(isAdmin, 'casestudies', 'Case Studies', Award),
+    ] },
+    { group: 'Admin', items: [
+      page(isAdmin, 'clients', 'Clients', Folder),
+      page(isAdmin, 'accounts', 'Accounts', Landmark),
+      page(isAdmin, 'audit', 'Audit Log', Shield),
+    ] },
+  ].map(g => ({ ...g, items: g.items.filter(Boolean) })).filter(g => g.items.length);
+  const navIds = nav.flatMap(g => g.items.map(i => i.id));
+  navIdsRef.current = navIds;
+  const pageName = (id) => nav.flatMap(g => g.items).find(i => i.id === id)?.label || 'page';
+
+  const alertsButton = (
+    <button
+      onClick={notificationPermission === 'default' ? handleRequestPermission : toggleSound}
+      className={`btn ${soundEnabled && notificationPermission === 'granted' ? 'btn-primary' : 'btn-secondary'}`}
+      style={{ padding: '8px 14px', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '0.82rem' }}
+      title={notificationPermission === 'default' ? 'Enable Browser Notifications' : (soundEnabled ? 'Mute Chat Sound' : 'Unmute Chat Sound')}
+    >
+      {notificationPermission === 'default' ? (
+        <><Bell size={16} /><span>Enable Alerts</span></>
+      ) : soundEnabled ? (
+        <><Bell size={16} style={{ color: 'var(--success)' }} /><span>Alerts On</span></>
+      ) : (
+        <><BellOff size={16} style={{ color: 'var(--text-muted)' }} /><span>Alerts Muted</span></>
+      )}
+    </button>
+  );
+
+  const liveSync = (
+    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.75rem', color: 'var(--text-secondary)', flexShrink: 0 }}>
+      <span style={{
+        width: '8px',
+        height: '8px',
+        borderRadius: '50%',
+        background: sseConnected ? 'var(--success)' : 'var(--danger)',
+        boxShadow: sseConnected ? '0 0 10px rgba(16, 185, 129, 0.7)' : '0 0 10px rgba(224, 35, 28, 0.7)'
+      }} />
+      <span className="ops-live-label" style={{ fontWeight: 700, letterSpacing: '0.04em' }}>{sseConnected ? 'LIVE SYNC' : 'OFFLINE'}</span>
+    </div>
+  );
+
   return (
-    <div className="dashboard-wrapper">
-      {/* Kyoto Ambient Atmospheric Layers */}
-      <div className="dashboard-ambient-glow" />
-      <div className="dashboard-vignette" />
+    <OpsShell
+      auth={auth}
+      roleLabel={roleLabelOf(userRole)}
+      nav={nav}
+      active={activeTab}
+      onSelect={handleTabClick}
+      onLogout={handleLogout}
+      status={liveSync}
+      actions={alertsButton}
+    >
+      {/* TODAY */}
+      {activeTab === 'today' && (
+        <TodayPage auth={auth} today={today} onOpen={handleTabClick} pageName={pageName} />
+      )}
 
-      {/* Top Navbar */}
-      <header className="dashboard-header">
-        <div className="dashboard-header-main">
-          <div className="dashboard-header-left">
-            <span
-              onClick={() => navigate('/dashboard')}
-              style={{ display: 'flex', alignItems: 'center', height: '40px', cursor: 'pointer' }}
-            >
-              <img src={logoImg} alt="Hyphening Media" style={{ height: '80px', width: 'auto' }} />
-            </span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-              <span style={{ 
-                width: '8px', 
-                height: '8px', 
-                borderRadius: '50%', 
-                background: sseConnected ? 'var(--success)' : 'var(--danger)',
-                boxShadow: sseConnected ? '0 0 10px rgba(16, 185, 129, 0.7)' : '0 0 10px rgba(224, 35, 28, 0.7)'
-              }} />
-              <span style={{ fontWeight: 700, letterSpacing: '0.04em' }}>{sseConnected ? 'LIVE SYNC' : 'OFFLINE'}</span>
-            </div>
-          </div>
-
-          {/* Desktop Header Actions */}
-          <div className="dashboard-header-right dashboard-header-desktop-right">
-            <button 
-              onClick={notificationPermission === 'default' ? handleRequestPermission : toggleSound}
-              className={`btn ${soundEnabled && notificationPermission === 'granted' ? 'btn-primary' : 'btn-secondary'}`}
-              style={{ 
-                padding: '8px 14px', 
-                display: 'flex', 
-                alignItems: 'center', 
-                gap: '6px', 
-                cursor: 'pointer',
-                fontSize: '0.82rem'
-              }}
-              title={
-                notificationPermission === 'default' 
-                  ? 'Enable Browser Notifications' 
-                  : (soundEnabled ? 'Mute Chat Sound' : 'Unmute Chat Sound')
-              }
-            >
-              {notificationPermission === 'default' ? (
-                <>
-                  <Bell size={16} />
-                  <span>Enable Alerts</span>
-                </>
-              ) : soundEnabled ? (
-                <>
-                  <Bell size={16} style={{ color: 'var(--success)' }} />
-                  <span>Alerts On</span>
-                </>
-              ) : (
-                <>
-                  <BellOff size={16} style={{ color: 'var(--text-muted)' }} />
-                  <span>Alerts Muted</span>
-                </>
-              )}
-            </button>
-
-            <div className="dashboard-user-info">
-              <div className="dashboard-user-name">{auth?.name}</div>
-              <div className="dashboard-user-role">
-                {userRole.replace('ops_', '').replace('_', ' ')}
-              </div>
-            </div>
-            <button onClick={handleLogout} className="btn btn-secondary btn-logout">
-              <LogOut size={16} /> <span>Logout</span>
-            </button>
-          </div>
-
-          {/* Mobile Hamburger Toggle Button */}
-          <button 
-            className="dashboard-mobile-menu-toggle"
-            onClick={() => setMobileHeaderMenuOpen(!mobileHeaderMenuOpen)}
-            aria-label="Toggle user menu"
-          >
-            {mobileHeaderMenuOpen ? <X size={20} strokeWidth={3} /> : <Menu size={20} strokeWidth={3} />}
-          </button>
-        </div>
-
-        {/* Mobile Drawer Dropdown Menu */}
-        {mobileHeaderMenuOpen && (
-          <div className="dashboard-mobile-drawer">
-            <div className="dashboard-mobile-drawer-user">
-              <div>
-                <div className="dashboard-mobile-drawer-name">{auth?.name}</div>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{auth?.email}</div>
-              </div>
-              <span className="dashboard-mobile-drawer-role">
-                {userRole.replace('ops_', '').replace('_', ' ')}
-              </span>
-            </div>
-
-            <button 
-              onClick={() => {
-                if (notificationPermission === 'default') handleRequestPermission();
-                else toggleSound();
-              }}
-              className={`btn ${soundEnabled && notificationPermission === 'granted' ? 'btn-primary' : 'btn-secondary'}`}
-              style={{ 
-                padding: '10px 14px', 
-                display: 'flex', 
-                alignItems: 'center', 
-                justifyContent: 'center',
-                gap: '8px', 
-                width: '100%',
-                fontSize: '0.85rem'
-              }}
-            >
-              {notificationPermission === 'default' ? (
-                <>
-                  <Bell size={16} />
-                  <span>Enable Alerts</span>
-                </>
-              ) : soundEnabled ? (
-                <>
-                  <Bell size={16} style={{ color: 'var(--success)' }} />
-                  <span>Alerts On</span>
-                </>
-              ) : (
-                <>
-                  <BellOff size={16} style={{ color: 'var(--text-muted)' }} />
-                  <span>Alerts Muted</span>
-                </>
-              )}
-            </button>
-
-            <button 
-              onClick={handleLogout} 
-              className="btn btn-secondary" 
-              style={{ width: '100%', justifyContent: 'center', background: 'rgba(224, 35, 28, 0.15)', color: '#ff6b6b', borderColor: 'rgba(224, 35, 28, 0.4)', fontWeight: 'bold', height: '40px' }}
-            >
-              <LogOut size={16} /> Logout
-            </button>
-          </div>
-        )}
-      </header>
-
-      {/* Tabs Menu */}
-      <div className="dashboard-tabs">
-        {/* 1. Calendar */}
-        <button onClick={() => handleTabClick('calendar')} className={`btn ${activeTab === 'calendar' ? 'btn-primary' : 'btn-secondary'}`}>
-          <Calendar size={16} /> Calendar
-        </button>
-
-        {/* 2. Client Workspace */}
-        <button 
-          onClick={() => handleTabClick('client-workspaces')} 
-          className={`btn ${activeTab === 'client-workspaces' ? 'btn-primary' : 'btn-secondary'}`}
-          style={{ position: 'relative', overflow: 'visible' }}
-        >
-          <MessageSquare size={16} /> Client Workspace
-          <TabBadge count={getTabBadgeCount('client-workspaces', Object.values(unseenCounts).reduce((a, c) => a + (c || 0), 0))} />
-        </button>
-
-        {/* 3. Marketing Data */}
-        {(isAdmin || isSMM || isVideoEditor) && (
-          <button onClick={() => handleTabClick('reports')} className={`btn ${activeTab === 'reports' ? 'btn-primary' : 'btn-secondary'}`}>
-            <FileSpreadsheet size={16} /> Marketing Data
-          </button>
-        )}
-
-        {/* SEO Monitor */}
-        {(isAdmin || isSMM) && (
-          <button onClick={() => handleTabClick('seo')} className={`btn ${activeTab === 'seo' ? 'btn-primary' : 'btn-secondary'}`} style={{ position: 'relative', overflow: 'visible' }} title={tabCounts.seo ? `${tabCounts.seo} audit(s) due` : undefined}>
-            <Cpu size={16} /> SEO Monitor
-            <TabBadge count={getTabBadgeCount('seo', tabCounts.seo)} />
-          </button>
-        )}
-
-        {/* Ads Monitor */}
-        {(isAdmin || isSMM) && (
-          <button onClick={() => handleTabClick('ads')} className={`btn ${activeTab === 'ads' ? 'btn-primary' : 'btn-secondary'}`} style={{ position: 'relative', overflow: 'visible' }} title={tabCounts.ads ? `${tabCounts.ads} ads action(s) waiting` : undefined}>
-            <Megaphone size={16} /> Ads Monitor
-            <TabBadge count={getTabBadgeCount('ads', tabCounts.ads)} />
-          </button>
-        )}
-
-        {/* Outbound — Client Brain and cold outbound for marketing clients */}
-        {(isAdmin || isSMM) && (
-          <button onClick={() => handleTabClick('outbound')} className={`btn ${activeTab === 'outbound' ? 'btn-primary' : 'btn-secondary'}`}>
-            <Send size={16} /> Outbound
-          </button>
-        )}
-
-        {/* Manual tasks — SEO and ads findings a person has to do */}
-        {canManual && (
-          <button onClick={() => handleTabClick('manual')} className={`btn ${activeTab === 'manual' ? 'btn-primary' : 'btn-secondary'}`} style={{ position: 'relative', overflow: 'visible' }} title={tabCounts.manual ? `${tabCounts.manual} manual task(s) open` : undefined}>
-            <ClipboardList size={16} /> Manual tasks
-            <TabBadge count={getTabBadgeCount('manual', tabCounts.manual)} />
-          </button>
-        )}
-
-        {/* Blog Monitor — the night pipeline for every client */}
-        {isAdmin && (
-          <button onClick={() => handleTabClick('blogmonitor')} className={`btn ${activeTab === 'blogmonitor' ? 'btn-primary' : 'btn-secondary'}`} style={{ position: 'relative', overflow: 'visible' }} title={tabCounts.blogmonitor ? `${tabCounts.blogmonitor} post(s) waiting for you` : undefined}>
-            <ClipboardCheck size={16} /> Blog Monitor
-            <TabBadge count={getTabBadgeCount('blogmonitor', tabCounts.blogmonitor)} />
-          </button>
-        )}
-
-        {/* 4. Scripts (read-only for the video editor) */}
-        {(isAdmin || isSMM || isVideoEditor) && (
-          <button onClick={() => handleTabClick('scripts')} className={`btn ${activeTab === 'scripts' ? 'btn-primary' : 'btn-secondary'}`} style={{ position: 'relative', overflow: 'visible' }} title={tabCounts.scripts ? `${tabCounts.scripts} script change(s) pending review` : undefined}>
-            <FileText size={16} /> Scripts
-            <TabBadge count={getTabBadgeCount('scripts', tabCounts.scripts)} />
-          </button>
-        )}
-
-        {/* 6. Leads */}
-        <button 
-          onClick={() => {
-            handleTabClick('leads');
-            setLeadRemindersDismissed(true);
-          }} 
-          className={`btn ${activeTab === 'leads' ? 'btn-primary' : 'btn-secondary'}`} 
-          style={{ position: 'relative', overflow: 'visible' }} 
-          title={!leadRemindersDismissed && leadRemindersCount ? `${leadRemindersCount} lead follow-up reminder(s)` : undefined}
-        >
-          <UserPlus size={16} /> Leads
-          <TabBadge count={leadRemindersDismissed ? 0 : leadRemindersCount} />
-        </button>
-
-        {/* 7. Blogs */}
-        {isAdmin && (
-          <button onClick={() => handleTabClick('blog')} className={`btn ${activeTab === 'blog' ? 'btn-primary' : 'btn-secondary'}`} style={{ position: 'relative', overflow: 'visible' }} title={tabCounts.blog ? `${tabCounts.blog} draft post(s)` : undefined}>
-            <FileText size={16} /> Blogs
-            <TabBadge count={getTabBadgeCount('blog', tabCounts.blog)} />
-          </button>
-        )}
-
-        {/* 7b. Case Studies */}
-        {isAdmin && (
-          <button onClick={() => handleTabClick('casestudies')} className={`btn ${activeTab === 'casestudies' ? 'btn-primary' : 'btn-secondary'}`} style={{ position: 'relative', overflow: 'visible' }}>
-            <Award size={16} /> Case Studies
-          </button>
-        )}
-
-        {/* 8. Clients */}
-        {isAdmin && (
-          <button onClick={() => handleTabClick('clients')} className={`btn ${activeTab === 'clients' ? 'btn-primary' : 'btn-secondary'}`}>
-            <Folder size={16} /> Clients
-          </button>
-        )}
-
-        {/* 10. Audit Log */}
-        {isAdmin && (
-          <button onClick={() => handleTabClick('audit')} className={`btn ${activeTab === 'audit' ? 'btn-primary' : 'btn-secondary'}`}>
-            <Shield size={16} /> Audit Log
-          </button>
-        )}
-      </div>
-
-      {/* Main Workspace Container */}
-      <main className="container" style={{ flexGrow: 1, paddingBottom: '40px' }}>
         {/* CLIENT WORKSPACES TAB */}
         {activeTab === 'client-workspaces' && (
           <ChatTab
@@ -1058,7 +902,7 @@ export default function Dashboard({ auth, setAuth, showToast }) {
           />
         )}
 
-        {activeTab === 'leads' && (
+        {activeTab === 'leads' && (isAdmin || isSMM) && (
           <LeadsTab
             auth={auth}
             showToast={showToast}
@@ -1087,6 +931,10 @@ export default function Dashboard({ auth, setAuth, showToast }) {
         )}
 
         {/* CLIENTS TAB (Admin Only) */}
+        {activeTab === 'accounts' && isAdmin && (
+          <AccountsTab showToast={showToast} />
+        )}
+
         {activeTab === 'clients' && isAdmin && (
           <ClientsTab
             auth={auth}
@@ -1192,7 +1040,6 @@ export default function Dashboard({ auth, setAuth, showToast }) {
         )}
 
 
-      </main>
 
       {showContentModal && (
         <ContentModal
@@ -1210,6 +1057,6 @@ export default function Dashboard({ auth, setAuth, showToast }) {
       )}
 
 
-    </div>
+    </OpsShell>
   );
 }
