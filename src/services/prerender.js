@@ -143,7 +143,7 @@ function capability(slug) {
   if (!p) return null;
   const list = (rows, fmt) => (rows?.length ? rows.map(fmt).join('\n') : '');
   return wrap(`<article>
-<h1>${escapeHtml(p.title)}: ${escapeHtml(p.tagline)}</h1>
+${p.seo ? `<h1>${escapeHtml(p.seo.h1)}</h1>\n<p>${escapeHtml(p.tagline)}</p>` : `<h1>${escapeHtml(p.title)}: ${escapeHtml(p.tagline)}</h1>`}
 <p>${escapeHtml(p.summary)}</p>
 <h2>What We Deliver</h2>
 <ul>\n${list(p.deliverables, (d) => `<li><strong>${escapeHtml(d.title)}.</strong> ${escapeHtml(d.desc)}</li>`)}\n</ul>
@@ -252,7 +252,7 @@ function pageMeta(pathname) {
   // Same title/description/image the React views pass to SEOHead.
   if (m[1] === 'capabilities') {
     const p = PILLARS_BY_SLUG[slug];
-    return p && { title: `${p.title} — Hyphening Media Capabilities`, description: p.summary, image: p.image, type: 'article' };
+    return p && { title: p.seo?.title || `${p.title} — Hyphening Media Capabilities`, description: p.seo?.description || p.summary, image: p.image, type: 'article' };
   }
   if (m[1] === 'blog') {
     const p = safeQuery(() => db.prepare(

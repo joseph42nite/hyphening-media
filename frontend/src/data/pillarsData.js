@@ -81,6 +81,13 @@ By standardizing this architecture across every asset, our partners transform er
   },
   {
     slug: 'video-production',
+    // Search title, H1 and meta description (Bengaluru keyword research, Dec 2026).
+    // `title` stays the short pillar name used on cards, menus and schema.
+    seo: {
+      title: 'Video Production Company in Bengaluru | Hyphening Media',
+      h1: 'Video Production Company in Bengaluru',
+      description: 'Short-form and long-form video, from storyboard and on-site direction to colour grading, sound design and motion graphics. Hyphening Media, Bengaluru.',
+    },
     number: '02',
     kanji: '映像',
     kanjiRomaji: 'EIZO',
@@ -161,6 +168,13 @@ This relentless visual momentum creates a hypnotic viewing experience that locks
   },
   {
     slug: 'social-media-ops',
+    // Search title, H1 and meta description (Bengaluru keyword research, Dec 2026).
+    // `title` stays the short pillar name used on cards, menus and schema.
+    seo: {
+      title: 'Social Media Marketing Agency in Bengaluru | Hyphening Media',
+      h1: 'Social Media Marketing Agency in Bengaluru',
+      description: 'Daily posting, community management and weekly reporting across Instagram, YouTube and LinkedIn, from Hyphening Media in Bengaluru.',
+    },
     number: '03',
     kanji: '運用',
     kanjiRomaji: 'UNYO',
@@ -235,6 +249,13 @@ Follower count is an ego metric; qualified conversations are enterprise revenue.
   },
   {
     slug: 'web-development',
+    // Search title, H1 and meta description (Bengaluru keyword research, Dec 2026).
+    // `title` stays the short pillar name used on cards, menus and schema.
+    seo: {
+      title: 'Website Development Company in Bengaluru | Hyphening Media',
+      h1: 'Website Development Company in Bengaluru',
+      description: 'Custom websites, web apps and high-converting storefronts built with React, Next.js and headless CMS, by Hyphening Media in Bengaluru.',
+    },
     number: '04',
     kanji: '開発',
     kanjiRomaji: 'KAIHATSU',
@@ -309,6 +330,13 @@ Search engines and prospective clients have zero patience. Every 100 millisecond
   },
   {
     slug: 'app-development',
+    // Search title, H1 and meta description (Bengaluru keyword research, Dec 2026).
+    // `title` stays the short pillar name used on cards, menus and schema.
+    seo: {
+      title: 'App Development Company in Bengaluru | Hyphening Media',
+      h1: 'App Development Company in Bengaluru',
+      description: 'Native iOS, Android and cross-platform apps with push notifications, offline sync and scalable backends, built by Hyphening Media in Bengaluru.',
+    },
     number: '05',
     kanji: '応用',
     kanjiRomaji: 'OYO',
@@ -531,6 +559,13 @@ We combine high-volume cinema-grade video production with rigorous quantitative 
   },
   {
     slug: 'brand-development',
+    // Search title, H1 and meta description (Bengaluru keyword research, Dec 2026).
+    // `title` stays the short pillar name used on cards, menus and schema.
+    seo: {
+      title: 'Branding Agency in Bengaluru | Hyphening Media',
+      h1: 'Branding Agency in Bengaluru',
+      description: 'Positioning, visual identity, typography, colour and tone-of-voice guides in one brand book, from Hyphening Media, a branding agency in Bengaluru.',
+    },
     number: '08',
     kanji: '確立',
     kanjiRomaji: 'KAKURITSU',
@@ -605,6 +640,13 @@ Trends fade rapidly; timeless design principles endure. Our brand development pr
   },
   {
     slug: 'news-media-pr',
+    // Search title, H1 and meta description (Bengaluru keyword research, Dec 2026).
+    // `title` stays the short pillar name used on cards, menus and schema.
+    seo: {
+      title: 'PR Agency in Bengaluru | Hyphening Media',
+      h1: 'PR Agency in Bengaluru',
+      description: 'Press coverage, founder profiles, podcast placements and industry recognition for brands, from Hyphening Media, a PR agency in Bengaluru.',
+    },
     number: '09',
     kanji: '広報',
     kanjiRomaji: 'KOHO',
