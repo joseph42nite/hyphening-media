@@ -45,7 +45,7 @@ function NewDraft({ overview, onMade, showToast }) {
   };
   const chooseClient = (id) => {
     const c = clients.find(x => String(x.client_id) === id);
-    setF({ ...f, client_id: id, tds_percent: c?.tds_percent ?? '' });
+    setF({ ...f, client_id: id, tds_percent: c?.tds_percent ?? '', discount_percent: c?.discount_percent ?? '' });
     setLines(startLines(c, f.kind));
   };
   const chooseKind = (kind) => { setF({ ...f, kind }); setLines(startLines(client, kind)); };

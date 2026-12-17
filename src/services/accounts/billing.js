@@ -312,6 +312,8 @@ function accountShape(row, client, lines = []) {
     state_name: GST_STATES[stateOf(row)] ?? null,
     tds_percent: bpToPercent(row?.tds_bp ?? null),
     tds_bp: row?.tds_bp ?? null,
+    discount_percent: bpToPercent(row?.discount_bp ?? null),
+    discount_bp: row?.discount_bp ?? null,
     emails: json(row?.emails, []),
     whatsapp: row?.whatsapp ?? null,
     due_days: row?.due_days ?? null,
@@ -418,19 +420,25 @@ export function saveClientBilling(db, clientId, input) {
     if (tdsBp === undefined) throw new AccountsError('TDS % is a number from 0 to 100, or empty for none.');
     tdsBp = tdsBp || null;
   }
+  let discountBp = cur.discount_bp ?? null;
+  if (has('discount_percent')) {
+    discountBp = percentToBp(input.discount_percent);
+    if (discountBp === undefined) throw new AccountsError('Discount % is a number from 0 to 100, or empty for none.');
+    discountBp = discountBp || null;
+  }
   const text = (k, max) => (has(k) ? clean(input[k], max) : cur[k] ?? null);
 
   db.prepare(`
     INSERT INTO client_billing (client_id, price_paise, currency, cycle, auto_draft, auto_send, next_invoice_on, billing_name,
-      billing_address, billing_tax_id, state_code, tds_bp, emails, whatsapp, due_days, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+      billing_address, billing_tax_id, state_code, tds_bp, discount_bp, emails, whatsapp, due_days, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
     ON CONFLICT(client_id) DO UPDATE SET price_paise = excluded.price_paise, currency = excluded.currency,
       cycle = excluded.cycle, auto_draft = excluded.auto_draft, auto_send = excluded.auto_send, next_invoice_on = excluded.next_invoice_on,
       billing_name = excluded.billing_name, billing_address = excluded.billing_address,
-      billing_tax_id = excluded.billing_tax_id, state_code = excluded.state_code, tds_bp = excluded.tds_bp,
+      billing_tax_id = excluded.billing_tax_id, state_code = excluded.state_code, tds_bp = excluded.tds_bp, discount_bp = excluded.discount_bp,
       emails = excluded.emails, whatsapp = excluded.whatsapp, due_days = excluded.due_days, updated_at = datetime('now')
   `).run(clientId, price, currency, cycle, autoDraft ? 1 : 0, autoSend ? 1 : 0, next, text('billing_name', 150), text('billing_address', 1000),
-    taxId, state, tdsBp, JSON.stringify(emails), whatsapp, dueDays);
+    taxId, state, tdsBp, discountBp, JSON.stringify(emails), whatsapp, dueDays);
   return getClientBilling(db, clientId);
 }
 
@@ -584,7 +592,7 @@ const summaryOf = (lines) => {
  */
 export function createDraft(db, clientId, {
   lines = null, amount = null, description = null, periodFrom = null, periodTo = null, kind = null,
-  discountPercent = null, tdsPercent = undefined, userId = null,
+  discountPercent = undefined, tdsPercent = undefined, userId = null,
 } = {}) {
   const account = getClientBilling(db, clientId);
   const settings = getSettings(db);
@@ -617,7 +625,8 @@ export function createDraft(db, clientId, {
   const periodText = from && to ? `, ${formatDate(from)} to ${formatDate(to)}` : '';
   const desc = clean(description, 255)
     || (fromServices || (Array.isArray(lines) && lines.length) ? `${summaryOf(rows)}${periodText}` : `Hyphening Media services${periodText}`);
-  const discountBp = optionalBp(discountPercent, 'Discount %');
+  // Not given: the client's standing discount and TDS. Given empty: none on this invoice.
+  const discountBp = discountPercent === undefined ? account.discount_bp ?? null : optionalBp(discountPercent, 'Discount %');
   const tdsBp = tdsPercent === undefined ? account.tds_bp ?? null : optionalBp(tdsPercent, 'TDS %');
 
   const run = db.transaction(() => {

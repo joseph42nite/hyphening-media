@@ -614,6 +614,26 @@ describe('GST invoices with lines', () => {
     expect(() => billing.updateDraft(db, d.id, { tds_percent: '120' })).toThrow(/TDS %/);
   });
 
+  it("a client's standing discount goes on each new invoice unless one is typed", () => {
+    const c = makeClient({ price: '' });
+    billing.saveClientLines(db, c, [{ service_id: seo.id }]);
+    const acc = billing.saveClientBilling(db, c, { discount_percent: '10', auto_draft: true, next_invoice_on: '2026-11-01' });
+    expect([acc.discount_percent, acc.discount_bp]).toEqual(['10', 1000]);
+    expect(() => billing.saveClientBilling(db, c, { discount_percent: '120' })).toThrow(/Discount %/);
+
+    // Drafted each cycle: 30,000 − 10% = 27,000 taxable, GST on that.
+    billing.draftDue(db, '2026-11-05');
+    const nov = db.prepare('SELECT * FROM invoices WHERE client_id = ? AND period_from = ?').get(c, '2026-11-01');
+    expect(nov).toMatchObject({ discount_bp: 1000, discount_paise: 300000, subtotal_paise: 2700000, tax_paise: 486000 });
+
+    // Typed on the invoice: that wins; typed empty: none.
+    expect(billing.createDraft(db, c, { lines: [{ service_id: seo.id }], discountPercent: '5' }).discount_paise).toBe(150000);
+    expect(billing.createDraft(db, c, { lines: [{ service_id: seo.id }], discountPercent: '' }).discount_paise).toBe(0);
+    // Other fields saved later leave it alone; empty clears it.
+    expect(billing.saveClientBilling(db, c, { whatsapp: '9812345678' }).discount_bp).toBe(1000);
+    expect(billing.saveClientBilling(db, c, { discount_percent: '' }).discount_bp).toBe(null);
+  });
+
   it("monthly services repeat each cycle; editing a draft can carry the change to next month", () => {
     const c = makeClient({ price: '' });
     billing.saveClientLines(db, c, [{ service_id: seo.id }, { name: 'Social media management', sac_code: '998365', rate: '20000' }]);
