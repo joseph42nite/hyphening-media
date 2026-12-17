@@ -4,7 +4,8 @@
  *
  *   GET  /api/accounts/overview                 settings, our bank accounts, client billing, mail status
  *   PUT  /api/accounts/settings                 our details on the invoice, tax %, days to pay
- *   POST /api/accounts/bank-accounts            PUT /api/accounts/bank-accounts/:id
+ *   POST /api/accounts/bank-accounts            PUT /api/accounts/bank-accounts/:id   (full details; on_invoice prints it)
+ *   PUT  /api/accounts/bank-accounts/:id/fedcorp  FedCorp API keys, encrypted { env, corporate_id, client_id, client_secret?, api_key? } or { clear: true }
  *   GET  /api/accounts/summary                  revenue, received, owed, GST by month with return dates, what is missing
  *   PUT  /api/accounts/gst-plan                 { gst_filing: monthly|quarterly|'', gst_remind_days, gstr1_day?, gstr3b_day?, pmt06_day? }
  *   POST /api/accounts/gst-returns/filed        { return_type, period_key, filed_on?, note? }   (and /unfiled)
@@ -53,6 +54,7 @@ import * as recon from '../services/accounts/reconcile.js';
 import { AccountsError, money, formatDate } from '../services/accounts/util.js';
 import { summary } from '../services/accounts/summary.js';
 import * as gst from '../services/accounts/gst.js';
+import { encrypt } from '../services/encryption.js';
 
 const router = Router();
 router.use(authenticate);
@@ -91,6 +93,7 @@ router.get('/overview', handle(() => ({
   clients: billing.listClientBilling(db),
   services: billing.listServices(db),
   mail: { mode: mailMode(), from: mailFrom() },
+  can_store_keys: Boolean(process.env.CLIENT_CREDENTIALS_KEY),
 })));
 
 router.put('/settings', handle((req) => {
@@ -108,6 +111,15 @@ router.post('/bank-accounts', handle((req) => {
 router.put('/bank-accounts/:id', handle((req) => {
   const a = billing.updateBankAccount(db, id(req.params.id), req.body || {});
   log(req, 'bank_account_update', 'our_bank_account', a.id);
+  return a;
+}));
+
+/** FedCorp (Federal Bank) API keys. Stored encrypted; nothing pulls from the bank yet. */
+router.put('/bank-accounts/:id/fedcorp', handle((req) => {
+  const key = process.env.CLIENT_CREDENTIALS_KEY;
+  if (!req.body?.clear && !key) throw new AccountsError('CLIENT_CREDENTIALS_KEY is not set on this server, so the keys cannot be stored safely. Add it to the server settings first.', 400);
+  const a = billing.saveFedcorp(db, id(req.params.id), req.body || {}, (v) => encrypt(v, key));
+  log(req, req.body?.clear ? 'fedcorp_keys_remove' : 'fedcorp_keys_save', 'our_bank_account', a.id, { env: a.fedcorp.env });
   return a;
 }));
 

@@ -19,7 +19,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const WORKER = path.join(here, 'helpers', 'accountsRaceWorker.mjs');
 const BILLING = pathToFileURL(path.join(here, '..', 'services', 'accounts', 'billing.js')).href;
 const RECONCILE = pathToFileURL(path.join(here, '..', 'services', 'accounts', 'reconcile.js')).href;
-const MIGRATION = ['135_accounts.sql', '136_gst_invoice_lines.sql']
+const MIGRATION = ['135_accounts.sql', '136_gst_invoice_lines.sql', '137_gst_reminders.sql', '138_bank_details_fedcorp.sql']
   .map(f => fs.readFileSync(path.join(here, '..', 'migrations', f), 'utf8')).join('\n');
 
 let dir;

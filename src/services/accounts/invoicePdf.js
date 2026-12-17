@@ -10,7 +10,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import PDFDocument from 'pdfkit';
-import { getSettings, getClientBilling, splitTax, invoiceLines } from './billing.js';
+import { getSettings, getClientBilling, splitTax, invoiceLines, supplierOf } from './billing.js';
 import { money, bpToPercent, formatDate, formatAmount, GST_STATES } from './util.js';
 
 /** Our logo, printed at the top left of every invoice. Read once; a missing file just leaves it off. */
@@ -60,7 +60,7 @@ export function invoiceModel(db, inv) {
   if (inv.status === 'draft' || !supplier || !billTo) {
     const s = getSettings(db);
     const acc = getClientBilling(db, inv.client_id);
-    supplier = { name: s.supplier_name, address: s.supplier_address, tax_id: s.supplier_tax_id, payment_details: s.payment_details };
+    supplier = supplierOf(db, s);
     billTo = { name: acc.billing_name || acc.client_name, address: acc.billing_address, tax_id: acc.billing_tax_id, state_code: acc.state_code, state_name: acc.state_name };
   }
   const m = (p) => money(p, inv.currency);

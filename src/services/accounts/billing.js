@@ -62,39 +62,133 @@ export function saveSettings(db, input) {
 
 // ---------------------------------------------------------------- our bank accounts
 
+const FEDCORP_SECRET_COLS = ['fedcorp_secret_enc', 'fedcorp_api_key_enc'];
+
+/** A bank account as the browser sees it: never an encrypted secret, only whether one is saved. */
+function bankShape(row) {
+  if (!row) return row;
+  const out = { ...row, is_active: Boolean(row.is_active), on_invoice: Boolean(row.on_invoice) };
+  for (const c of FEDCORP_SECRET_COLS) delete out[c];
+  out.fedcorp = {
+    saved: Boolean(row.fedcorp_saved_at),
+    env: row.fedcorp_env, corporate_id: row.fedcorp_corporate_id, client_id: row.fedcorp_client_id,
+    secret_last4: row.fedcorp_secret_last4, api_key_last4: row.fedcorp_api_key_last4, saved_at: row.fedcorp_saved_at,
+  };
+  return out;
+}
+
 export function listBankAccounts(db) {
   return db.prepare(`
     SELECT a.*, (SELECT COUNT(*) FROM bank_lines l WHERE l.bank_account_id = a.id) AS line_count
-    FROM our_bank_accounts a ORDER BY a.is_active DESC, a.bank_name, a.id
-  `).all();
+    FROM our_bank_accounts a ORDER BY a.is_active DESC, a.on_invoice DESC, a.bank_name, a.id
+  `).all().map(bankShape);
+}
+
+/** The account printed on invoices: the one marked, else none. */
+export function invoiceBankAccount(db) {
+  return db.prepare('SELECT * FROM our_bank_accounts WHERE on_invoice = 1 AND is_active = 1 ORDER BY id LIMIT 1').get() || null;
+}
+
+/** The "How to pay" text on an invoice: our bank account, then any other notes. */
+export function paymentDetailsText(db, settings) {
+  const a = invoiceBankAccount(db);
+  const parts = [];
+  if (a) {
+    const rows = [
+      ['Account name', a.account_name], ['Bank', a.bank_name + (a.branch ? `, ${a.branch}` : '')],
+      ['Account number', a.account_number], ['IFSC', a.ifsc], ['UPI', a.upi_id],
+    ].filter(([, v]) => v);
+    parts.push(rows.map(([k, v]) => `${k}: ${v}`).join('\n'));
+  }
+  if (clean(settings.payment_details)) parts.push(settings.payment_details.trim());
+  return parts.join('\n\n') || null;
 }
 
 function bankAccountFields(input) {
   const bankName = clean(input.bank_name, 100);
-  const lastFour = String(input.last_four ?? '').trim();
+  const number = String(input.account_number ?? '').replace(/[\s-]/g, '').toUpperCase();
+  const lastFour = number ? number.slice(-4) : String(input.last_four ?? '').trim();
   const ifsc = clean(input.ifsc, 11)?.toUpperCase() ?? null;
   const currency = (clean(input.currency, 3) || 'INR').toUpperCase();
+  const upi = clean(input.upi_id, 100);
   if (!bankName) throw new AccountsError('Bank name is required.');
-  if (!/^\d{4}$/.test(lastFour)) throw new AccountsError('Last 4 digits must be exactly four digits.');
-  if (ifsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) throw new AccountsError('That IFSC does not look right (like HDFC0001234).');
+  if (number && !/^[A-Z0-9]{6,20}$/.test(number)) throw new AccountsError('The account number is 6 to 20 digits.');
+  // An account saved before full numbers were kept still has its last four.
+  if (!/^[A-Z0-9]{4}$/.test(lastFour)) throw new AccountsError('Type the full account number.');
+  if (ifsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) throw new AccountsError('That IFSC does not look right (like FDRL0001234).');
+  if (upi && !/^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(upi)) throw new AccountsError('That UPI ID does not look right (like hyphening@okaxis).');
   if (!/^[A-Z]{3}$/.test(currency)) throw new AccountsError('Currency is a 3-letter code like INR.');
-  return { bankName, lastFour, ifsc, currency };
+  return {
+    bankName, lastFour, ifsc, currency, upi, number,
+    accountName: clean(input.account_name, 150), branch: clean(input.branch, 100),
+    onInvoice: input.on_invoice === true || input.on_invoice === 1 || input.on_invoice === '1',
+  };
+}
+
+/** At most one account is printed on invoices. */
+function markOnInvoice(db, id, on) {
+  if (on) db.prepare('UPDATE our_bank_accounts SET on_invoice = CASE WHEN id = ? THEN 1 ELSE 0 END').run(id);
+  else db.prepare('UPDATE our_bank_accounts SET on_invoice = 0 WHERE id = ?').run(id);
 }
 
 export function createBankAccount(db, input) {
   const f = bankAccountFields(input);
-  const id = db.prepare('INSERT INTO our_bank_accounts (bank_name, last_four, ifsc, currency) VALUES (?, ?, ?, ?)')
-    .run(f.bankName, f.lastFour, f.ifsc, f.currency).lastInsertRowid;
-  return db.prepare('SELECT * FROM our_bank_accounts WHERE id = ?').get(id);
+  const first = !db.prepare('SELECT 1 FROM our_bank_accounts WHERE on_invoice = 1').get();
+  const id = db.transaction(() => {
+    const newId = db.prepare(`INSERT INTO our_bank_accounts (bank_name, last_four, ifsc, currency, account_name, account_number, branch, upi_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(f.bankName, f.lastFour, f.ifsc, f.currency, f.accountName, f.number || null, f.branch, f.upi).lastInsertRowid;
+    // The first account goes on invoices unless told otherwise.
+    if (f.onInvoice || (first && input.on_invoice === undefined)) markOnInvoice(db, newId, true);
+    return newId;
+  })();
+  return bankShape(db.prepare('SELECT * FROM our_bank_accounts WHERE id = ?').get(id));
 }
 
 export function updateBankAccount(db, id, input) {
   const row = db.prepare('SELECT * FROM our_bank_accounts WHERE id = ?').get(id);
   if (!row) throw new AccountsError('Bank account not found.', 404);
-  const f = bankAccountFields(input);
-  db.prepare(`UPDATE our_bank_accounts SET bank_name = ?, last_four = ?, ifsc = ?, currency = ?, is_active = ?, updated_at = datetime('now') WHERE id = ?`)
-    .run(f.bankName, f.lastFour, f.ifsc, f.currency, input.is_active === false || input.is_active === 0 ? 0 : 1, id);
-  return db.prepare('SELECT * FROM our_bank_accounts WHERE id = ?').get(id);
+  const f = bankAccountFields({ ...input, account_number: input.account_number ?? row.account_number, last_four: row.last_four });
+  const active = input.is_active === false || input.is_active === 0 ? 0 : 1;
+  db.transaction(() => {
+    db.prepare(`UPDATE our_bank_accounts SET bank_name = ?, last_four = ?, ifsc = ?, currency = ?, account_name = ?, account_number = ?,
+      branch = ?, upi_id = ?, is_active = ?, updated_at = datetime('now') WHERE id = ?`)
+      .run(f.bankName, f.lastFour, f.ifsc, f.currency, f.accountName, f.number || null, f.branch, f.upi, active, id);
+    if (input.on_invoice !== undefined) markOnInvoice(db, id, f.onInvoice && active === 1);
+    else if (!active) markOnInvoice(db, id, false);
+    // The full number added to an older account, and none printed yet: print this one.
+    if (active && f.number && !row.account_number && !db.prepare('SELECT 1 FROM our_bank_accounts WHERE on_invoice = 1').get()) markOnInvoice(db, id, true);
+  })();
+  return bankShape(db.prepare('SELECT * FROM our_bank_accounts WHERE id = ?').get(id));
+}
+
+/**
+ * Save the FedCorp API keys for one account. A secret left empty keeps the one
+ * saved. Secrets are encrypted with the key the caller passes (CLIENT_CREDENTIALS_KEY).
+ */
+export function saveFedcorp(db, id, input, encryptFn) {
+  const row = db.prepare('SELECT * FROM our_bank_accounts WHERE id = ?').get(id);
+  if (!row) throw new AccountsError('Bank account not found.', 404);
+  if (input.clear) {
+    db.prepare(`UPDATE our_bank_accounts SET fedcorp_env = NULL, fedcorp_corporate_id = NULL, fedcorp_client_id = NULL,
+      fedcorp_secret_enc = NULL, fedcorp_secret_last4 = NULL, fedcorp_api_key_enc = NULL, fedcorp_api_key_last4 = NULL,
+      fedcorp_saved_at = NULL WHERE id = ?`).run(id);
+    return bankShape(db.prepare('SELECT * FROM our_bank_accounts WHERE id = ?').get(id));
+  }
+  const env = input.env === 'production' ? 'production' : 'uat';
+  const clientId = clean(input.client_id, 200);
+  if (!clientId) throw new AccountsError('Type the FedCorp client ID.');
+  const secret = String(input.client_secret ?? '').trim();
+  const apiKey = String(input.api_key ?? '').trim();
+  if (!secret && !row.fedcorp_secret_enc) throw new AccountsError('Type the FedCorp client secret.');
+  const enc = (v) => encryptFn(v);
+  db.prepare(`UPDATE our_bank_accounts SET fedcorp_env = ?, fedcorp_corporate_id = ?, fedcorp_client_id = ?,
+      fedcorp_secret_enc = ?, fedcorp_secret_last4 = ?, fedcorp_api_key_enc = ?, fedcorp_api_key_last4 = ?,
+      fedcorp_saved_at = datetime('now') WHERE id = ?`)
+    .run(env, clean(input.corporate_id, 100), clientId,
+      secret ? enc(secret) : row.fedcorp_secret_enc, secret ? secret.slice(-4) : row.fedcorp_secret_last4,
+      apiKey ? enc(apiKey) : row.fedcorp_api_key_enc, apiKey ? apiKey.slice(-4) : row.fedcorp_api_key_last4, id);
+  return bankShape(db.prepare('SELECT * FROM our_bank_accounts WHERE id = ?').get(id));
 }
 
 // ---------------------------------------------------------------- services we sell
@@ -375,9 +469,11 @@ export function taxFor(settings, billTaxId, subtotalPaise) {
 
 // ---------------------------------------------------------------- invoices
 
-function supplierOf(settings) {
-  return { name: settings.supplier_name, address: settings.supplier_address, tax_id: settings.supplier_tax_id, payment_details: settings.payment_details };
+/** Who the invoice is from, with the "How to pay" text. Frozen onto an invoice when it is approved. */
+function supplierOf(db, settings) {
+  return { name: settings.supplier_name, address: settings.supplier_address, tax_id: settings.supplier_tax_id, payment_details: paymentDetailsText(db, settings) };
 }
+export { supplierOf };
 function billToOf(db, clientId) {
   const acc = getClientBilling(db, clientId);
   return { name: acc.billing_name || acc.client_name, address: acc.billing_address, tax_id: acc.billing_tax_id, state_code: acc.state_code, state_name: acc.state_name };
@@ -603,7 +699,7 @@ export function approveInvoice(db, id, { userId = null, message = null, dueOn = 
         supplier = ?, bill_to = ?, approved_by = ?, updated_at = datetime('now')
       WHERE id = ? AND status = 'draft'
     `).run(invoiceNo, today, due, clean(message, 2000),
-      JSON.stringify(supplierOf(settings)), JSON.stringify(billToOf(db, inv.client_id)), userId, id).changes;
+      JSON.stringify(supplierOf(db, settings)), JSON.stringify(billToOf(db, inv.client_id)), userId, id).changes;
     if (changed !== 1 || !c) throw new AccountsError('Only a draft can be approved.', 409);
     return getInvoice(db, id);
   });

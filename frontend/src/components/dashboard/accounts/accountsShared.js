@@ -42,7 +42,7 @@ export const STATUS_LABEL = { draft: 'Draft', sent: 'Sent', partially_paid: 'Par
 export const STATUS_COLOR = { draft: '#a5b4fc', sent: '#60a5fa', partially_paid: '#facc15', paid: '#4ade80', void: 'var(--text-muted)' };
 export const CONFIDENCE_COLOR = { high: '#4ade80', medium: '#facc15', low: 'var(--text-muted)' };
 
-export const card = { background: 'var(--bg-card)', border: '2px solid var(--border-color)', borderRadius: '12px', padding: '16px', marginBottom: '16px' };
+export const card = { background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '18px 20px', marginBottom: '16px' };
 export const muted = { color: 'var(--text-muted)', fontSize: '0.8rem' };
 export const label = { fontSize: '0.7rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em' };
 export const pill = (color) => ({ ...label, color, border: `1px solid ${color}`, borderRadius: '999px', padding: '2px 8px', whiteSpace: 'nowrap' });
