@@ -490,15 +490,13 @@ When your attribution is accurate, scaling ad spend ceases to be a gamble. You k
     kanjiRomaji: 'TOGO',
     title: 'Campaign Management',
     tagline: 'Paid Performance, Omnichannel Funnels & Scaled ROAS',
-    summary: 'End-to-end paid media campaigns across Meta, Google Ads, TikTok, and YouTube — combining algorithmic bidding strategies with relentless creative A/B testing.',
+    summary: 'End-to-end paid media campaigns across Meta, Google Ads and YouTube — combining algorithmic bidding strategies with relentless creative A/B testing.',
     image: '/capabilities/campaign-management.webp',
     accentColor: '#e0231c',
-    heroStat: '5.6X',
-    heroStatLabel: 'Peak Client Blended ROAS Achieved',
     deliverables: [
       {
         title: 'Omnichannel Paid Media Management',
-        desc: 'Hands-on media buying across Meta (Instagram/Facebook), Google Search & YouTube, TikTok Ads, and LinkedIn.'
+        desc: 'Hands-on media buying across Meta (Instagram/Facebook), Google Search & YouTube, and LinkedIn.'
       },
       {
         title: 'High-Volume Creative Sandbox Testing',
@@ -539,9 +537,8 @@ When your attribution is accurate, scaling ad spend ceases to be a gamble. You k
         desc: 'Consolidating budget into proven creative winners while continuously iterating on fresh creative to prevent ad fatigue.'
       }
     ],
-    techStack: ['Meta Ads Manager', 'Google Ads 360', 'TikTok Ads Manager', 'Triple Whale', 'Hyros', 'Stripe Sigma'],
+    techStack: ['Meta Ads Manager', 'Google Ads 360', 'Triple Whale', 'Hyros', 'Stripe Sigma'],
     metrics: [
-      { value: '3.8X - 5.6X', label: 'Average Campaign ROAS' },
       { value: '-32%', label: 'CPA Reduction via Creative Testing' },
       { value: '10-20', label: 'Fresh Creative Assets Tested Weekly' }
     ],

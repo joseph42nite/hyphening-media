@@ -5314,7 +5314,8 @@ html:has(.client-portal-wrapper) {
 /* Stats Strip */
 .capability-stats-strip {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  /* --stat-cols is the number of metrics on the pillar (Capabilities.jsx) */
+  grid-template-columns: repeat(var(--stat-cols, 3), 1fr);
   gap: 16px;
   margin-bottom: 48px;
 }

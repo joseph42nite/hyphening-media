@@ -154,7 +154,7 @@ function CapabilityDetail({ slug }) {
           </div>
 
           {/* Performance Targets Grid */}
-          <div className="capability-stats-strip">
+          <div className="capability-stats-strip" style={{ '--stat-cols': pillar.metrics.length }}>
             {pillar.metrics.map((m, idx) => (
               <div key={idx} className="capability-stat-card">
                 <div className="capability-stat-val">{m.value}</div>
