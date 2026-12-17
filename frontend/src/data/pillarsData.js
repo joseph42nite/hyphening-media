@@ -22,7 +22,7 @@ export const PILLARS_LIST = [
       },
       {
         title: 'Platform-Native Scripting',
-        desc: 'Bespoke scripts structured for TikTok, Instagram Reels, YouTube Shorts, and YouTube Long-Form retention curves.'
+        desc: 'Bespoke scripts structured for Instagram Reels, YouTube Shorts, and YouTube Long-Form retention curves.'
       },
       {
         title: 'Algorithmic Cadence & Timing',
@@ -55,7 +55,7 @@ export const PILLARS_LIST = [
         desc: 'Post-distribution retention graphs are analyzed weekly to double down on breakthrough angles and kill underperforming formats.'
       }
     ],
-    techStack: ['Notion Enterprise', 'TubeBuddy', 'TikTok Creative Center', 'VidIQ', 'Meta Insights', 'Custom Python Trend Scrapers'],
+    techStack: ['Notion Enterprise', 'TubeBuddy', 'VidIQ', 'Meta Insights', 'Custom Python Trend Scrapers'],
     metrics: [
       { value: '> 65%', label: 'Watch Completion Rate' },
       { value: '3.2X', label: 'Average Organic Reach Surge' },
@@ -151,7 +151,7 @@ By standardizing this architecture across every asset, our partners transform er
     editorial: `
 ### Cinematic Polish Meets Social Pacing
 
-High production value alone does not guarantee performance. A Hollywood-budget commercial will flop on TikTok if it lacks algorithmic pacing. Conversely, low-effort smartphone clips often lack the authority required to command enterprise contracts.
+High production value alone does not guarantee performance. A Hollywood-budget commercial will flop on Instagram Reels if it lacks algorithmic pacing. Conversely, low-effort smartphone clips often lack the authority required to command enterprise contracts.
 
 Hyphening Media bridges this chasm. We fuse high-end cinema optics — shallow depth of field, anamorphic flaring, calibrated 10-bit color grading — with aggressive digital-first pacing.
 
@@ -180,7 +180,7 @@ This relentless visual momentum creates a hypnotic viewing experience that locks
     kanjiRomaji: 'UNYO',
     title: 'Social Media Ops',
     tagline: 'Daily Engagement, Community Management & Algorithmic Dominance',
-    summary: 'End-to-end multi-platform operations across Instagram, YouTube, TikTok, and LinkedIn with proactive community nurturing, daily posting, and real-time algorithmic adaptation.',
+    summary: 'End-to-end multi-platform operations across Instagram, YouTube and LinkedIn with proactive community nurturing, daily posting, and real-time algorithmic adaptation.',
     image: '/capabilities/social-media-ops.webp',
     accentColor: '#e0231c',
     heroStat: '24/7',
