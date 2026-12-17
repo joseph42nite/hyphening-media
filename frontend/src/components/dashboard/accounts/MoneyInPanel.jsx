@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Upload, Link2, Unlink, RefreshCw } from 'lucide-react';
 import { api, post, card, muted, label, pill, input, smallBtn, inr, day, CONFIDENCE_COLOR } from './accountsShared.js';
+import { Tabs } from './ui.jsx';
 
 /**
  * Accounts → Money in. Import a bank statement (CSV, MT940, CAMT.053) against
@@ -32,14 +33,14 @@ function Importer({ accounts, onImported, showToast }) {
     finally { setBusy(false); }
   };
 
-  if (!active.length) return <div style={card}><span style={muted}>Add one of our bank accounts in Setup first: every statement belongs to one.</span></div>;
+  if (!active.length) return <div style={card}><span style={muted}>Add our bank account in Setup → Bank first: every statement belongs to one.</span></div>;
   return (
     <div style={card}>
       <h3 style={{ margin: '0 0 4px' }}>Import a bank statement</h3>
-      <p style={{ ...muted, margin: '0 0 10px' }}>CSV as your bank exports it, MT940 or CAMT.053. All of the file goes in, or none of it. A line imported before (same bank reference) is updated, never counted twice. Nothing is matched by importing.</p>
+      <p style={{ ...muted, margin: '0 0 12px' }}>CSV as the bank exports it, MT940 or CAMT.053. Importing the same lines twice never counts them twice, and nothing is matched until you choose.</p>
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
         <select style={{ ...input, width: 'auto' }} value={accountId} onChange={e => setAccountId(e.target.value)}>
-          {active.map(a => <option key={a.id} value={a.id}>{a.bank_name} ••{a.last_four} ({a.currency})</option>)}
+          {active.map(a => <option key={a.id} value={a.id}>{a.bank_name} •• {a.last_four} ({a.currency})</option>)}
         </select>
         <input type="file" accept=".csv,.txt,.sta,.mt940,.940,.xml" onChange={e => setFile(e.target.files?.[0] || null)} style={{ fontSize: '0.85rem' }} />
         <button className="btn btn-primary" disabled={busy || !file || !accountId} onClick={run}><Upload size={14} /> {busy ? 'Importing…' : 'Import'}</button>
@@ -158,12 +159,9 @@ export default function MoneyInPanel({ overview, showToast }) {
   return (
     <div>
       <Importer accounts={overview?.bank_accounts || []} onImported={load} showToast={showToast} />
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '12px', alignItems: 'center' }}>
-        <button className={`btn ${view === 'unreconciled' ? 'btn-primary' : 'btn-secondary'}`} style={smallBtn} onClick={() => setView('unreconciled')}>Not matched</button>
-        <button className={`btn ${view === 'matched' ? 'btn-primary' : 'btn-secondary'}`} style={smallBtn} onClick={() => setView('matched')}>Matched</button>
-        <button className="btn btn-secondary" style={smallBtn} onClick={load}><RefreshCw size={13} /></button>
-        <span style={{ ...muted, marginLeft: 'auto' }}>{lines.length} credit{lines.length === 1 ? '' : 's'}</span>
-      </div>
+      <Tabs small items={[['unreconciled', 'Not matched'], ['matched', 'Matched']]} value={view} onChange={setView}
+        end={<span style={{ display: 'flex', gap: '8px', alignItems: 'center' }}><span style={muted}>{lines.length} credit{lines.length === 1 ? '' : 's'}</span>
+          <button className="btn btn-secondary" style={smallBtn} title="Refresh" onClick={load}><RefreshCw size={13} /></button></span>} />
       <div style={{ display: 'grid', gridTemplateColumns: view === 'unreconciled' ? 'minmax(280px, 1fr) minmax(320px, 1.3fr)' : '1fr', gap: '16px', alignItems: 'start' }}>
         <div style={card}>
           {lines.length === 0 && <span style={muted}>{view === 'unreconciled' ? 'Every credit is matched.' : 'Nothing matched yet.'}</span>}

@@ -9,7 +9,7 @@ import { card, muted, label, inr, day, overdueStyle, post, todayISO, smallBtn, i
  */
 function Tile({ name, value, sub, warn }) {
   return (
-    <div style={{ background: 'var(--bg-card)', border: '2px solid var(--border-color)', borderRadius: '12px', padding: '12px 14px', minWidth: 0 }}>
+    <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '12px 14px', minWidth: 0 }}>
       <div style={{ ...label, color: 'var(--text-muted)' }}>{name}</div>
       <div style={{ fontSize: '1.25rem', fontWeight: 800, margin: '4px 0 2px', fontVariantNumeric: 'tabular-nums' }}>{value}</div>
       {sub && <div style={warn ? overdueStyle : muted}>{sub}</div>}

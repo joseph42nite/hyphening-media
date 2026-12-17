@@ -10,6 +10,7 @@ import { input, muted, label, smallBtn, inr, paiseToInput, previewInvoice, empty
 export default function LinesEditor({
   lines, onChange, services = [], defaultGst = '18', supplierState, clientState,
   discountPercent = '', tdsPercent = '', currency = 'INR', showTotals = true,
+  rateLabel = 'Rate', totalsTitle = null,
 }) {
   const active = services.filter(s => s.is_active);
   const set = (i, patch) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
@@ -29,13 +30,13 @@ export default function LinesEditor({
     <div>
       <div style={{ overflowX: 'auto' }}>
         <div style={{ minWidth: '760px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '190px 1fr 86px 60px 110px 60px 110px 30px', gap: '6px', marginBottom: '4px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '190px 1fr 86px 56px 130px 60px 110px 30px', gap: '6px', marginBottom: '4px' }}>
             <span style={head}>Service</span><span style={head}>Description</span><span style={head}>HSN/SAC</span>
-            <span style={head}>Qty</span><span style={head}>Rate</span><span style={head}>GST %</span>
+            <span style={head}>Qty</span><span style={head}>{rateLabel}</span><span style={head}>GST %</span>
             <span style={{ ...head, textAlign: 'right' }}>After tax</span><span />
           </div>
           {lines.map((l, i) => (
-            <div key={i} style={{ display: 'grid', gridTemplateColumns: '190px 1fr 86px 60px 110px 60px 110px 30px', gap: '6px', marginBottom: '6px', alignItems: 'start' }}>
+            <div key={i} style={{ display: 'grid', gridTemplateColumns: '190px 1fr 86px 56px 130px 60px 110px 30px', gap: '6px', marginBottom: '6px', alignItems: 'start' }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                 <select style={cell} value={l.service_id} onChange={e => pick(i, e.target.value)}>
                   <option value="">{active.length ? 'Choose a service…' : 'Type it in (no services yet)'}</option>
@@ -46,7 +47,15 @@ export default function LinesEditor({
               <textarea style={{ ...cell, minHeight: '34px', resize: 'vertical' }} rows={1} value={l.description} onChange={e => set(i, { description: e.target.value })} placeholder="What it covers" />
               <input style={cell} inputMode="numeric" value={l.sac_code} onChange={e => set(i, { sac_code: e.target.value.replace(/\D/g, '') })} placeholder="998361" />
               <input style={cell} inputMode="decimal" value={l.qty} onChange={e => set(i, { qty: e.target.value })} />
-              <input style={cell} inputMode="decimal" value={l.rate} onChange={e => set(i, { rate: e.target.value })} placeholder="25000" />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                <input style={cell} inputMode="decimal" value={l.rate} onChange={e => set(i, { rate: e.target.value })} placeholder="25000" />
+                {(() => {
+                  const svc = l.service_id && services.find(s => String(s.id) === String(l.service_id));
+                  if (!svc || svc.rate_paise === null || svc.rate_paise === undefined || paiseToInput(svc.rate_paise) === l.rate) return null;
+                  return <button type="button" title="Use the usual price" onClick={() => set(i, { rate: paiseToInput(svc.rate_paise) })}
+                    style={{ all: 'unset', cursor: 'pointer', ...muted, fontSize: '0.72rem' }}>Usual {inr(svc.rate_paise, currency)}</button>;
+                })()}
+              </div>
               <input style={cell} inputMode="decimal" value={l.gst_percent} onChange={e => set(i, { gst_percent: e.target.value })} />
               <span style={{ textAlign: 'right', padding: '7px 0', fontSize: '0.85rem' }}>{inr(p.lines[i]?.total || 0, currency)}</span>
               <button className="btn btn-secondary" style={{ ...smallBtn, padding: '6px' }} title="Remove line" disabled={lines.length === 1} onClick={() => onChange(lines.filter((_, j) => j !== i))}><Trash2 size={13} /></button>
@@ -58,6 +67,7 @@ export default function LinesEditor({
 
       {showTotals && (
         <div style={{ marginTop: '12px', marginLeft: 'auto', maxWidth: '360px', display: 'grid', gridTemplateColumns: '1fr auto', gap: '4px 16px', fontSize: '0.85rem' }}>
+          {totalsTitle && <span style={{ ...label, color: 'var(--text-muted)', gridColumn: '1 / -1', marginBottom: '2px' }}>{totalsTitle}</span>}
           {p.discount > 0 && <><span>Total before discount</span><span style={{ textAlign: 'right' }}>{inr(p.gross, currency)}</span>
             <span>Discount {discountPercent}%</span><span style={{ textAlign: 'right' }}>−{inr(p.discount, currency)}</span></>}
           <span>Total before tax</span><span style={{ textAlign: 'right' }}>{inr(p.taxable, currency)}</span>

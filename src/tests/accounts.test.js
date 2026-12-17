@@ -779,3 +779,48 @@ describe('GST return reminders', () => {
     setUp();
   });
 });
+
+// ------------------------------------------------------------------ bank details on the invoice
+
+describe('our bank account on the invoice', () => {
+  it('keeps the full number, prints the marked account, and keeps other notes under it', () => {
+    setUp({ payment_details: 'Please quote the invoice number.' });
+    db.prepare('UPDATE our_bank_accounts SET on_invoice = 0').run();
+    const a = billing.createBankAccount(db, {
+      bank_name: 'Federal Bank', account_name: 'Hyphening Media Pvt Ltd', account_number: '1234 5678 9012 34',
+      ifsc: 'fdrl0001234', branch: 'Kochi', upi_id: 'hyphening@fbl', on_invoice: true,
+    });
+    expect(a).toMatchObject({ account_number: '12345678901234', last_four: '1234', ifsc: 'FDRL0001234', on_invoice: true });
+    const text = billing.paymentDetailsText(db, billing.getSettings(db));
+    expect(text).toContain('Account number: 12345678901234');
+    expect(text).toContain('Bank: Federal Bank, Kochi');
+    expect(text).toContain('UPI: hyphening@fbl');
+    expect(text.endsWith('Please quote the invoice number.')).toBe(true);
+    // Approval freezes it onto the invoice.
+    const inv = issued(makeClient());
+    expect(JSON.parse(inv.supplier).payment_details).toContain('IFSC: FDRL0001234');
+    // Marking another account moves it; only one is printed.
+    const b = billing.createBankAccount(db, { bank_name: 'HDFC Bank', account_number: '50200012345678', on_invoice: true });
+    expect(billing.listBankAccounts(db).filter(x => x.on_invoice).map(x => x.id)).toEqual([b.id]);
+    expect(() => billing.createBankAccount(db, { bank_name: 'X Bank', account_number: '12' })).toThrow(/6 to 20/);
+    expect(() => billing.createBankAccount(db, { bank_name: 'X Bank' })).toThrow(/full account number/);
+    billing.updateBankAccount(db, b.id, { ...b, is_active: false });
+    billing.updateBankAccount(db, a.id, { ...a, on_invoice: true });
+    setUp();
+  });
+
+  it('stores FedCorp keys encrypted and never hands a secret back', () => {
+    const a = billing.listBankAccounts(db)[0];
+    const enc = (v) => `enc(${v})`;
+    expect(() => billing.saveFedcorp(db, a.id, { env: 'uat' }, enc)).toThrow(/client ID/);
+    expect(() => billing.saveFedcorp(db, a.id, { client_id: 'abc' }, enc)).toThrow(/client secret/);
+    const saved = billing.saveFedcorp(db, a.id, { env: 'production', client_id: 'abc', client_secret: 'topsecret9876', corporate_id: 'HYPH01' }, enc);
+    expect(saved.fedcorp).toMatchObject({ saved: true, env: 'production', client_id: 'abc', secret_last4: '9876', corporate_id: 'HYPH01' });
+    expect(JSON.stringify(billing.listBankAccounts(db))).not.toContain('topsecret');
+    expect(db.prepare('SELECT fedcorp_secret_enc FROM our_bank_accounts WHERE id = ?').get(a.id).fedcorp_secret_enc).toBe('enc(topsecret9876)');
+    // An empty secret keeps the saved one.
+    billing.saveFedcorp(db, a.id, { env: 'uat', client_id: 'abc2' }, enc);
+    expect(db.prepare('SELECT fedcorp_secret_enc FROM our_bank_accounts WHERE id = ?').get(a.id).fedcorp_secret_enc).toBe('enc(topsecret9876)');
+    expect(billing.saveFedcorp(db, a.id, { clear: true }, enc).fedcorp.saved).toBe(false);
+  });
+});

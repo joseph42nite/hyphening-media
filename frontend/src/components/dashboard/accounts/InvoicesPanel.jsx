@@ -5,6 +5,7 @@ import {
   STATUS_LABEL, STATUS_COLOR, download, isPhone, gstinState, lineToForm, emptyLine,
 } from './accountsShared.js';
 import LinesEditor from './LinesEditor.jsx';
+import { Tabs } from './ui.jsx';
 import { API_BASE } from '../../../api.js';
 
 /**
@@ -88,8 +89,8 @@ function NewDraft({ overview, onMade, showToast }) {
         <label style={field}><span style={label}>Discount % (optional)</span><input style={input} inputMode="decimal" value={f.discount_percent} onChange={e => setF({ ...f, discount_percent: e.target.value })} /></label>
         <label style={field}><span style={label}>TDS % (if they deduct)</span><input style={input} inputMode="decimal" value={f.tds_percent} onChange={e => setF({ ...f, tds_percent: e.target.value })} /></label>
       </div>
-      {client && !client.billing_tax_id && !client.state_code && <p style={{ ...muted, color: '#fbbf24', margin: '0 0 8px' }}>{client.client_name} has no GSTIN or state yet: GST will not be split. Add them in Setup or onboarding.</p>}
-      {client && f.kind === 'recurring' && !client.lines.length && <p style={{ ...muted, margin: '0 0 8px' }}>{client.client_name} has no monthly services yet. Add them in Setup so next month fills itself in.</p>}
+      {client && !client.billing_tax_id && !client.state_code && <p style={{ ...muted, color: '#fbbf24', margin: '0 0 8px' }}>{client.client_name} has no GSTIN or state yet, so GST will not be split. Add them in Setup → Clients.</p>}
+      {client && f.kind === 'recurring' && !client.lines.length && <p style={{ ...muted, margin: '0 0 8px' }}>{client.client_name} has no services saved yet. Add them in Setup → Clients so every invoice fills itself in.</p>}
       <LinesEditor lines={lines} onChange={setLines} services={services} defaultGst={gst} currency={client?.currency || 'INR'}
         supplierState={gstinState(settings.supplier_tax_id)} clientState={client?.state_code || null}
         discountPercent={f.discount_percent} tdsPercent={f.tds_percent} />
@@ -369,12 +370,10 @@ export default function InvoicesPanel({ overview, showToast, onChanged }) {
           <option value="">All clients</option>
           {clients.map(c => <option key={c.client_id} value={c.client_id}>{c.client_name}</option>)}
         </select>
-        {FILTERS.map(([v, l]) => (
-          <button key={v} className={`btn ${filter === v ? 'btn-primary' : 'btn-secondary'}`} style={smallBtn} onClick={() => setFilter(v)}>{l}</button>
-        ))}
-        <button className="btn btn-secondary" style={smallBtn} onClick={load}><RefreshCw size={13} /></button>
         {outstanding > 0 && <span style={{ ...muted, marginLeft: 'auto' }}>Unpaid in this list: <strong style={{ color: 'var(--text-primary)' }}>{inr(outstanding)}</strong></span>}
       </div>
+      <Tabs small items={FILTERS} value={filter} onChange={setFilter}
+        end={<button className="btn btn-secondary" style={smallBtn} title="Refresh" onClick={load}><RefreshCw size={13} /></button>} />
 
       {selected && <InvoiceDetail invoiceId={selected} onChanged={() => { load(); onChanged?.(); }} onClose={() => setSelected(null)} showToast={showToast} mail={overview?.mail || {}} overview={overview} />}
 
