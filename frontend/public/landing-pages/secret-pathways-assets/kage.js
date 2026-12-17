@@ -3408,6 +3408,7 @@ function wirePartnerForm() {
         const d = await res.json().catch(() => ({}));
         throw new Error(d.error || 'Could not send.');
       }
+      if (typeof window.gtag === 'function') window.gtag('event', 'generate_lead', { method: 'form', lead_source: 'kage' });
       form.reset();
       showStatus(`
         <div style="font-weight:600; color:#dfe7e0; margin-bottom:6px;">✓ Inquiry received</div>

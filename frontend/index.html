@@ -12,6 +12,13 @@
     <script>
       window.dataLayer = window.dataLayer || [];
       function gtag(){dataLayer.push(arguments);}
+      // generate_lead on contact clicks (tel:, mailto:, WhatsApp); form submits send their own
+      document.addEventListener('click', function (e) {
+        var a = e.target.closest && e.target.closest('a[href^="tel:"],a[href^="mailto:"],a[href*="wa.me/"],a[href*="api.whatsapp.com"]');
+        if (!a) return;
+        var h = a.getAttribute('href');
+        gtag('event', 'generate_lead', { method: h.indexOf('tel:') === 0 ? 'phone' : h.indexOf('mailto:') === 0 ? 'email' : 'whatsapp' });
+      });
       if (/^(www\.)?hypheningmedia\.com$/.test(location.hostname)) {
         var gaTag = document.createElement('script');
         gaTag.async = true;

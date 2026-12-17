@@ -23,7 +23,7 @@ class SceneErrorBoundary extends React.Component {
       return (
         <div className="shader-frame">
           <iframe
-            src="/landing-pages/kage.html?v=ing-media-19"
+            src="/landing-pages/kage.html?v=ing-media-20"
             title="Hyphening Media — Where craft scales into performance"
             style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0 }}
           />
@@ -124,8 +124,8 @@ function Landing() {
     // an inline height would win over it and reintroduce the mobile wobble
     <div className="landing-root" style={{ width: '100%', overflow: 'hidden', position: 'relative' }}>
       <SEOHead
-        title="Hyphening Media | Creative Ops & Marketing Agency in Bengaluru"
-        description="Hyphening Media is a Bengaluru-based creative operations agency scaling D2C, B2B, F&B, and healthcare brands with high-performance content, video, web apps, and automated marketing dashboards."
+        title="Hyphening Media | Bengaluru Content & Video Agency, D2C, B2B"
+        description="Bengaluru creative ops agency helping D2C, B2B, F&B and healthcare brands scale with content, video, web apps and dashboards. Talk to our team."
         canonicalUrl="https://hypheningmedia.com/"
       />
 

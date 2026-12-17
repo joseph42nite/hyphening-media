@@ -66,6 +66,7 @@
           });
         })
         .then(function () {
+          if (typeof window.gtag === 'function') window.gtag('event', 'generate_lead', { method: 'form', lead_source: body.source });
           var thanks = document.createElement('div');
           thanks.className = 'enquiry-panel enquiry-thanks';
           thanks.setAttribute('role', 'status');
