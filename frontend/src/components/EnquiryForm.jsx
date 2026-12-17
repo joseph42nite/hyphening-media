@@ -60,6 +60,7 @@ export default function EnquiryForm({
         const d = await res.json().catch(() => ({}));
         throw new Error(d.error || FALLBACK_ERROR);
       }
+      if (typeof window.gtag === 'function') window.gtag('event', 'generate_lead', { method: 'form', lead_source: source });
       setSubmitted(true);
       onSuccess?.();
     } catch (err) {

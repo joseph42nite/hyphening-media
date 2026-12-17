@@ -5,6 +5,13 @@
 <script>
   window.dataLayer = window.dataLayer || [];
   function gtag(){dataLayer.push(arguments);}
+  // generate_lead on contact clicks (tel:, mailto:, WhatsApp); form submits send their own
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a[href^="tel:"],a[href^="mailto:"],a[href*="wa.me/"],a[href*="api.whatsapp.com"]');
+    if (!a) return;
+    var h = a.getAttribute('href');
+    gtag('event', 'generate_lead', { method: h.indexOf('tel:') === 0 ? 'phone' : h.indexOf('mailto:') === 0 ? 'email' : 'whatsapp' });
+  });
   if (/^(www\.)?hypheningmedia\.com$/.test(location.hostname)) {
     var gaTag = document.createElement('script');
     gaTag.async = true;
@@ -2090,7 +2097,7 @@ html.in-iframe #nav{
     </a>
 
     <a class="card" data-rv="up" data-cursor href="/capabilities/video-production" target="_top">
-      <div class="card-fr" data-frame style="background: linear-gradient(180deg,rgba(3,6,9,.08) 36%,rgba(3,6,9,.84) 100%), url('/capabilities/video-production.png') center / cover no-repeat;">
+      <div class="card-fr" data-frame style="background: linear-gradient(180deg,rgba(3,6,9,.08) 36%,rgba(3,6,9,.84) 100%), url('/capabilities/video-production.webp') center / cover no-repeat;">
         <span class="card-ar"><svg viewBox="0 0 14 14" fill="none"><path d="M3 11 11 3M5 3h6v6" stroke="#dfe7e0" stroke-width="1.3"/></svg></span>
         <i class="glow glow--flame" style="--gx:70%; --gy:44%; --gr:16%; --gt:3.7s; --gt2:5.3s; --gc1:rgba(255,198,124,.62); --gc2:rgba(226,118,40,.30)"></i>
         <div class="card-lab"><div class="card-lab-main"><span class="card-tag">Pillar 02</span><b>Video Production</b><span class="card-client">Cinema &amp; High-Retention Edit</span></div><span class="jp">映像</span></div>
@@ -2135,7 +2142,7 @@ html.in-iframe #nav{
     </a>
 
     <a class="card" data-rv="up" data-cursor href="/capabilities/campaign-management" target="_top">
-      <div class="card-fr" data-frame style="background: linear-gradient(180deg,rgba(3,6,9,.08) 36%,rgba(3,6,9,.84) 100%), url('/capabilities/campaign-management.png') center / cover no-repeat;">
+      <div class="card-fr" data-frame style="background: linear-gradient(180deg,rgba(3,6,9,.08) 36%,rgba(3,6,9,.84) 100%), url('/capabilities/campaign-management.webp') center / cover no-repeat;">
         <span class="card-ar"><svg viewBox="0 0 14 14" fill="none"><path d="M3 11 11 3M5 3h6v6" stroke="#dfe7e0" stroke-width="1.3"/></svg></span>
         <i class="glow" style="--gx:66%; --gy:32%; --gr:19%; --gt:6.4s; --gt2:9.3s; --gc1:rgba(255,142,108,.50); --gc2:rgba(212,56,38,.24)"></i>
         <div class="card-lab"><div class="card-lab-main"><span class="card-tag">Pillar 07</span><b>Campaign Management</b><span class="card-client">Paid &amp; Organic Funnels</span></div><span class="jp">統合</span></div>
@@ -2541,39 +2548,56 @@ html.in-iframe #nav{
   </div>
   <div class="faq-head">
     <h2 class="display h-sec" data-rv="up">Frequently Asked Questions.</h2>
-    <p class="body-lg" data-rv="up">Answers about our creative operations, performance workflows, pricing models, and embedded client portal access.</p>
+    <p class="body-lg" data-rv="up">Answers about our creative operations, performance workflows and client portal access.</p>
   </div>
+  <!-- Same questions and wording as FAQS in server.js (the crawler copy): change both together -->
   <div class="faq-grid">
     <div class="faq-card" data-cursor>
       <div class="faq-q">
-        <h3>What is Hyphening Media?</h3>
+        <h3>What does a creative operations agency like Hyphening Media do?</h3>
         <span class="faq-icon"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6l4 4 4-4"/></svg></span>
       </div>
-      <p class="faq-a">Hyphening Media is a creative operations and marketing agency that scales D2C, B2B, F&B, and healthcare brands through data-driven content strategy, video production, social media operations, and full-stack web and app development.</p>
+      <p class="faq-a">A creative operations agency runs the whole content process, not just one piece of it. Hyphening Media scripts, shoots, produces and measures the work itself, covering content strategy, video production, social media operations, web and app development, campaign management and performance analytics, so a campaign and its numbers sit under one roof.</p>
     </div>
 
     <div class="faq-card" data-cursor>
       <div class="faq-q">
-        <h3>What services does Hyphening Media offer?</h3>
+        <h3>Which industries does Hyphening Media serve?</h3>
         <span class="faq-icon"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6l4 4 4-4"/></svg></span>
       </div>
-      <p class="faq-a">Hyphening Media offers comprehensive services including content strategy, short and long form video production, multi-platform social media operations, custom high-performance web development, mobile app development, performance analytics, conversion-optimized campaign management, visual brand identity development, and news media PR.</p>
+      <p class="faq-a">Hyphening Media works with D2C, B2B, F&amp;B and healthcare brands. For clinics and dental practices we publish educational content only: no testimonials, no before-and-after images, no outcome promises, and no superlatives. Every claim is tied to a source, and qualifications appear only with a real registration number.</p>
     </div>
 
     <div class="faq-card" data-cursor>
       <div class="faq-q">
-        <h3>How does Hyphening Media scale D2C, B2B, and F&B brands?</h3>
+        <h3>What does a typical engagement include?</h3>
         <span class="faq-icon"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6l4 4 4-4"/></svg></span>
       </div>
-      <p class="faq-a">Hyphening Media scales brands using a data-driven content engine, creator and influencer collaborations, multi-channel performance funnels, and operational automation dashboards. We focus on real performance metrics like 2X+ ROAS, CTR, conversions, and organic views rather than vanity metrics.</p>
+      <p class="faq-a">Every engagement starts with the number you want to move. We document the brand's audience and voice once, plan the month's scripts and hooks, produce the content, and review the results with you in a secure client portal. What performed gets repeated, and what did not gets dropped.</p>
     </div>
 
     <div class="faq-card" data-cursor>
       <div class="faq-q">
-        <h3>Does Hyphening Media provide custom analytics and client portals?</h3>
+        <h3>How does Hyphening Media measure performance?</h3>
         <span class="faq-icon"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6l4 4 4-4"/></svg></span>
       </div>
-      <p class="faq-a">Yes, Hyphening Media provides all client partners with an automated secure Client Portal where they can review marketing scripts, track active video and design tasks in real-time, view platform-specific performance analytics, and manage creative campaigns.</p>
+      <p class="faq-a">We report click-through rate, conversions, organic reach and cost per acquisition, and we leave out numbers that only look good. Clients get a secure portal showing platform-level performance in near real time, so results can change a campaign while it is running rather than arriving in a monthly PDF.</p>
+    </div>
+
+    <div class="faq-card" data-cursor>
+      <div class="faq-q">
+        <h3>How is a content engine different from a content calendar?</h3>
+        <span class="faq-icon"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6l4 4 4-4"/></svg></span>
+      </div>
+      <p class="faq-a">A calendar lists what will be posted and when. A content engine documents what performs, converts it into scripts and hooks, and uses each month's results to plan the next. Hyphening Media, a Bengaluru creative operations agency, builds the second one for brands that want content to produce customers, not just views.</p>
+    </div>
+
+    <div class="faq-card" data-cursor>
+      <div class="faq-q">
+        <h3>What do Audience Forensics and Niche Arbitrage mean in plain terms?</h3>
+        <span class="faq-icon"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6l4 4 4-4"/></svg></span>
+      </div>
+      <p class="faq-a">Audience Forensics and Niche Arbitrage is the research step in Hyphening Media's content strategy. It means reading audience comments, search queries and competitor gaps to find the exact questions your ideal clients are asking, then planning scripts and hooks around topics competitors have left untouched, so the content answers real demand instead of guesses.</p>
     </div>
   </div>
 </section>

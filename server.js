@@ -13,6 +13,7 @@ import jwt from 'jsonwebtoken';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
+import crypto from 'crypto';
 
 // Validate required environment variables
 const REQUIRED_ENV = ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET'];
@@ -96,12 +97,42 @@ const ADMIN_ORIGIN = ADMIN_HOST ? `https://${ADMIN_HOST}` : null;
 // express.static and the SPA fallback alike.
 app.use(compression({ threshold: 1024 }));
 
+// script-src without 'unsafe-inline' (rec 2349): every executable inline
+// <script> in the built HTML (the GA tag in index.html and the landing pages)
+// is allowed by its SHA-256 hash instead. Read once at boot from the files
+// actually served, so a rebuild of frontend/dist needs a restart to pick up
+// changed inline scripts. JSON-LD blocks are data, not script, and need none.
+function inlineScriptHashes(dir) {
+  const hashes = new Set();
+  const walk = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) { walk(p); continue; }
+      if (!e.name.endsWith('.html')) continue;
+      const html = fs.readFileSync(p, 'utf8');
+      for (const m of html.matchAll(/<script(?![^>]*\bsrc=)([^>]*)>([\s\S]*?)<\/script>/gi)) {
+        if (/type\s*=\s*["']?application\/(ld\+)?json/i.test(m[1]) || !m[2].trim()) continue;
+        hashes.add(`'sha256-${crypto.createHash('sha256').update(m[2], 'utf8').digest('base64')}'`);
+      }
+    }
+  };
+  try {
+    walk(dir);
+  } catch (e) {
+    console.error('[CSP] could not hash inline scripts:', e.message);
+  }
+  return [...hashes];
+}
+const INLINE_SCRIPT_HASHES = IS_PROD ? inlineScriptHashes(path.join(__dirname, 'frontend', 'dist')) : [];
+
 // 1. Helmet — security headers
 app.use(helmet({
   contentSecurityPolicy: IS_PROD ? {
     directives: {
       defaultSrc: ["'self'"],
-      scriptSrc: ["'self'", "'unsafe-inline'", "https://www.googletagmanager.com", "https://connect.facebook.net"],
+      scriptSrc: ["'self'", ...INLINE_SCRIPT_HASHES, "https://www.googletagmanager.com", "https://connect.facebook.net"],
+      // style-src keeps 'unsafe-inline': the landing pages and React views use
+      // style="" attributes throughout, which nonces and hashes cannot cover.
       styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
       // The landing page's font sheet inlines its woff2 files as base64
       // data: URIs, so data: has to be allowed or every face is blocked.
@@ -496,7 +527,7 @@ if (IS_PROD || fs.existsSync(frontendPath)) {
   // Service copy for the H2 sections below. Sourced from Vesper's verified
   // copy pack (seo-audit-304-homepage-copy.md) — no invented facts or stats.
   const SERVICES = [
-    ['Content Strategy and Creation', 'Most brands have a content calendar. Few have a content engine. A calendar says what posts when. An engine documents what works, turns it into scripts and hooks, and feeds the result back into the next month. We build monthly plans with scripts, hooks and posting schedules, then produce short-form and long-form video from script to final edit.', [['content strategy services', '/capabilities/content-strategy'], ['video production services', '/capabilities/video-production']]],
+    ['Content Strategy and Creation', 'Most brands have a content calendar. Few have a content engine. A calendar says what posts when. An engine documents what works, turns it into scripts and hooks, and feeds the result back into the next month. We build monthly plans with scripts, hooks and posting schedules, then produce short-form and long-form video from script to final edit. The research behind each plan is what we call Audience Forensics and Niche Arbitrage: reading audience comments, search queries and competitor gaps to find the questions your ideal clients ask, then planning around topics competitors have left untouched.', [['content strategy services', '/capabilities/content-strategy'], ['video production services', '/capabilities/video-production']]],
     ['Healthcare Marketing', "Clinics, dental practices and wellness brands can't say what other advertisers say. Outcome claims, testimonials, before-and-after images and superlatives are restricted for doctors and dentists in India. We write educational, factual content, source every claim, and keep qualifications on the page only when a real registration number is supplied. The goal is a patient who understands the treatment, not one who was promised a result."],
     ['Lead Generation and Campaign Management', 'Reach is not revenue. We run organic and paid campaigns with audience targeting, A/B testing and conversion-focused funnels, and we measure them against enquiries, bookings and cost per acquisition. If a campaign produces views and no leads, the report says so.', [['campaign management services', '/capabilities/campaign-management']]],
     ['Social Media Operations', 'Daily management across Instagram, YouTube and LinkedIn: posting, engagement, creator and influencer collaborations, and a weekly view of what is moving. Brands that need a single owner for the channel get one.', [['social media operations services', '/capabilities/social-media-ops']]],
@@ -505,6 +536,8 @@ if (IS_PROD || fs.existsSync(frontendPath)) {
     ['Brand Development and PR', 'Visual identity systems, positioning and tone-of-voice guides, plus news-media placements that build authority. A brand identity is a system for making decisions, not a logo.', [['brand development services', '/capabilities/brand-development'], ['news media coverage and PR', '/capabilities/news-media-pr']]],
   ];
 
+  // Shown to JS visitors too, word for word, in the FAQ section of
+  // frontend/public/landing-pages/kage.html: change both together.
   const FAQS = [
     ['What does a creative operations agency like Hyphening Media do?', 'A creative operations agency runs the whole content process, not just one piece of it. Hyphening Media scripts, shoots, produces and measures the work itself, covering content strategy, video production, social media operations, web and app development, campaign management and performance analytics, so a campaign and its numbers sit under one roof.'],
     ['Which industries does Hyphening Media serve?', 'Hyphening Media works with D2C, B2B, F&B and healthcare brands. For clinics and dental practices we publish educational content only: no testimonials, no before-and-after images, no outcome promises, and no superlatives. Every claim is tied to a source, and qualifications appear only with a real registration number.'],

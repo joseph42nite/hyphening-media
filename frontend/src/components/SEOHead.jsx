@@ -10,8 +10,8 @@ const DEFAULT_OG_IMAGE = `${SITE_URL}/og-card.jpg`;
  * without duplicate or conflicting canonical links across route transitions.
  */
 export default function SEOHead({
-  title = 'Hyphening Media | Creative Operations & Marketing Performance Agency',
-  description = 'Hyphening Media is a creative operations and marketing agency scaling D2C, B2B, F&B, and healthcare brands. We build high-performance content calendars, videos, web apps, and automated marketing dashboards.',
+  title = 'Hyphening Media | Bengaluru Content & Video Agency, D2C, B2B',
+  description = 'Bengaluru creative ops agency helping D2C, B2B, F&B and healthcare brands scale with content, video, web apps and dashboards. Talk to our team.',
   canonicalUrl,
   ogImage = DEFAULT_OG_IMAGE,
   ogType = 'website',
