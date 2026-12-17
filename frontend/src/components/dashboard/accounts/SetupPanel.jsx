@@ -330,6 +330,7 @@ function ClientBillingRow({ client, onSaved, showToast, defaultDueDays, services
     billing_tax_id: client.billing_tax_id || '', emails: client.emails.join(', '), whatsapp: client.whatsapp || '',
     due_days: client.due_days ?? '', currency: client.currency,
     auto_send: client.auto_send, state_code: client.state_code || '', tds_percent: client.tds_percent ?? '',
+    discount_percent: client.discount_percent ?? '',
   });
   const [lines, setLines] = useState(client.lines.length ? client.lines.map(lineToForm) : [emptyLine(gst)]);
   const [busy, run] = useSave(showToast);
@@ -358,7 +359,7 @@ function ClientBillingRow({ client, onSaved, showToast, defaultDueDays, services
         {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
         <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{client.client_name}</strong>
         <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-          {client.cycle_paise ? <>{inr(client.cycle_paise, client.currency)} <span style={muted}>/ {cycleWord}</span></> : <span style={muted}>—</span>}
+          {client.cycle_paise ? <>{inr(client.cycle_paise, client.currency)} <span style={muted}>/ {cycleWord}{client.discount_percent ? `, ${client.discount_percent}% off` : ''}</span></> : <span style={muted}>—</span>}
         </span>
         <span style={{ fontSize: '0.8rem' }}>
           {missing.length ? <span style={overdueStyle}>Missing: {missing.join(', ')}</span>
@@ -371,7 +372,7 @@ function ClientBillingRow({ client, onSaved, showToast, defaultDueDays, services
           <Group title="Services and price" first>
             <p style={{ ...muted, margin: '0 0 10px' }}>Pick a service: it fills in the usual price, which you can change for {client.client_name} only. Every invoice repeats these lines.</p>
             <LinesEditor lines={lines} onChange={setLines} services={services} defaultGst={gst} currency={f.currency}
-              supplierState={gstinState(settings.supplier_tax_id)} clientState={theirState || f.state_code || null} tdsPercent={f.tds_percent}
+              supplierState={gstinState(settings.supplier_tax_id)} clientState={theirState || f.state_code || null} tdsPercent={f.tds_percent} discountPercent={f.discount_percent}
               rateLabel="Price for client" totalsTitle={f.cycle === 'one_off' ? 'The invoice' : `Each ${CYCLE_WORD[f.cycle]}`} />
           </Group>
 
@@ -385,6 +386,7 @@ function ClientBillingRow({ client, onSaved, showToast, defaultDueDays, services
               <Field name="Next invoice on" hint="The day the next invoice is made."><input style={input} type="date" value={f.next_invoice_on} onChange={set('next_invoice_on')} /></Field>
               <Field name="Days to pay" hint={`Empty: the usual ${defaultDueDays}.`}><input style={input} inputMode="numeric" value={f.due_days} onChange={set('due_days')} /></Field>
               <Field name="TDS they deduct %" hint="Empty: none. Often 10 or 2."><input style={input} inputMode="decimal" value={f.tds_percent} onChange={set('tds_percent')} /></Field>
+              <Field name="Discount on the total %" hint="Empty: none. Off before GST, on every new invoice."><input style={input} inputMode="decimal" value={f.discount_percent} onChange={set('discount_percent')} /></Field>
             </FieldGrid>
             <div style={{ display: 'flex', gap: '28px', flexWrap: 'wrap', marginTop: '14px' }}>
               <Toggle checked={f.auto_draft} disabled={f.cycle === 'one_off'} onChange={v => setF({ ...f, auto_draft: v, auto_send: v && f.auto_send })}

@@ -12,11 +12,11 @@
  *   POST /api/accounts/services                 PUT /api/accounts/services/:id   (what we sell: name, HSN/SAC, price, GST %)
  *   GET  /api/accounts/clients/:id/billing
  *   PUT  /api/accounts/clients/:id/billing      only the fields sent change: price, cycle, auto-draft, auto-send,
- *                                               who is billed, GSTIN, state, TDS %, emails, WhatsApp
+ *                                               who is billed, GSTIN, state, TDS %, discount %, emails, WhatsApp
  *   PUT  /api/accounts/clients/:id/lines        { lines }: the monthly services each cycle's invoice repeats
  *
  *   GET  /api/accounts/invoices?client_id=&status=
- *   POST /api/accounts/invoices                 a draft (never sent) { client_id, kind?, lines?, amount?, period_*, discount_percent?, tds_percent? }
+ *   POST /api/accounts/invoices                 a draft (never sent) { client_id, kind?, lines?, amount?, period_*, discount_percent?, tds_percent? } (either left out: the client's own)
  *   PUT  /api/accounts/invoices/:id             edit a draft
  *   POST /api/accounts/invoices/:id/approve     number it, freeze it, email the PDF { message?, due_on? }
  *   POST /api/accounts/invoices/:id/send        send again after a failed send { message? }
@@ -189,7 +189,7 @@ router.post('/invoices', handle((req) => {
   const inv = billing.createDraft(db, id(b.client_id), {
     lines: Array.isArray(b.lines) ? b.lines : null, amount: b.amount, description: b.description, kind: b.kind || null,
     periodFrom: b.period_from || null, periodTo: b.period_to || null,
-    discountPercent: b.discount_percent ?? null, tdsPercent: b.tds_percent === undefined ? undefined : b.tds_percent, userId: req.user.id,
+    discountPercent: b.discount_percent === undefined ? undefined : b.discount_percent, tdsPercent: b.tds_percent === undefined ? undefined : b.tds_percent, userId: req.user.id,
   });
   log(req, 'invoice_draft', 'invoice', inv.id, { client_id: inv.client_id, total_paise: inv.total_paise });
   return shaped(inv);

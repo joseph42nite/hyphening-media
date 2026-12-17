@@ -78,8 +78,8 @@ function CapabilityDetail({ slug }) {
   return (
     <div className="landing-root blog-root blog-article-root capability-page-root">
       <SEOHead
-        title={`${pillar.title} — Hyphening Media Capabilities`}
-        description={pillar.summary}
+        title={pillar.seo?.title || `${pillar.title} — Hyphening Media Capabilities`}
+        description={pillar.seo?.description || pillar.summary}
         canonicalUrl={`https://hypheningmedia.com/capabilities/${pillar.slug}`}
         ogImage={pillar.image}
         ogType="article"
@@ -124,7 +124,7 @@ function CapabilityDetail({ slug }) {
               </span>
             </div>
 
-            <h1 className="blog-article-main-title">{pillar.title}</h1>
+            <h1 className="blog-article-main-title">{pillar.seo?.h1 || pillar.title}</h1>
             <p className="capability-tagline-text">{pillar.tagline}</p>
             <p className="blog-article-lead-excerpt">{pillar.summary}</p>
           </header>
