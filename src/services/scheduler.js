@@ -16,6 +16,7 @@ import { handleQueueBlogRuns, handleQueueSeoNight, handleQueueSeoFixes } from '.
 import { draftDue as draftDueInvoices } from './accounts/billing.js';
 import { autoSendDue as autoSendInvoices } from './accounts/send.js';
 import { makeSalaries } from './accounts/payees.js';
+import { runOutboundSendTick, pollOutboundMailboxes } from './outboundTitan.js';
 
 /**
  * The night queues, started by the server (IST). Until Nov 2026 the bots
@@ -176,6 +177,21 @@ export function initScheduler() {
       console.error('[SCHEDULER] Automatic invoice sending failed:', err.message);
     }
   }, { timezone: 'Asia/Kolkata' });
+
+  // Outbound, sending tool "Titan (automatic)" (outboundTitan.js): every
+  // minute, send what is due; the service keeps to Mon-Fri 10:00-18:00 IST,
+  // approved leads, the do-not-contact list, warm-up caps, random gaps, the
+  // pause switch and dry run (on by default). Every 5 minutes, read the
+  // mailboxes' inboxes read-only for replies and bounces. First pm2 instance
+  // only, so cluster mode never sends twice.
+  cron.schedule('* * * * *', () => {
+    if (process.env.NODE_APP_INSTANCE && process.env.NODE_APP_INSTANCE !== '0') return;
+    runOutboundSendTick().catch(err => console.error('[SCHEDULER] Outbound Titan send failed:', err.message));
+  });
+  cron.schedule('*/5 * * * *', () => {
+    if (process.env.NODE_APP_INSTANCE && process.env.NODE_APP_INSTANCE !== '0') return;
+    pollOutboundMailboxes().catch(err => console.error('[SCHEDULER] Outbound Titan inbox check failed:', err.message));
+  });
 
   // Clean expired sessions — daily at 3 AM
   cron.schedule('0 3 * * *', () => {

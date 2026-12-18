@@ -19,6 +19,7 @@ import { Router } from 'express';
 import { webhookLimiter } from '../middleware/rateLimit.js';
 import { clientForEventsKey, recordEvent, EVENT_TYPES } from '../services/coldOutbound.js';
 import { logAction } from '../services/auditLogger.js';
+import { unsubscribeByToken } from '../services/outboundTitan.js';
 
 const router = Router();
 router.use(webhookLimiter);
@@ -64,5 +65,25 @@ router.post('/events', (req, res) => {
   logAction({ action: 'outbound_events', entityType: 'outbound_event', entityId: clientId, diff: { accepted, rejected: results.length - accepted }, ip: req.ip });
   return res.status(accepted ? 200 : 400).json({ accepted, results });
 });
+
+/**
+ * GET or POST /api/outbound/unsubscribe?c=<client>&l=<lead>&t=<signed token>:
+ * the one-click link in every email the Ops Center sends from Titan, and the
+ * List-Unsubscribe-Post target. Recorded as an "unsubscribe" event, which
+ * also puts the address on the do-not-contact list.
+ */
+const page = (title, text) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${title}</title></head><body style="font-family:system-ui,sans-serif;max-width:520px;margin:15vh auto;padding:0 20px;color:#222"><h1 style="font-size:1.3rem">${title}</h1><p>${text}</p></body></html>`;
+function unsubscribe(req, res) {
+  const c = parseInt(req.query.c, 10);
+  const l = parseInt(req.query.l, 10);
+  const r = Number.isFinite(c) && Number.isFinite(l) ? unsubscribeByToken(c, l, String(req.query.t || '')) : { ok: false };
+  res.setHeader('X-Robots-Tag', 'noindex');
+  if (req.method === 'POST') return res.status(r.ok ? 200 : 400).json({ ok: r.ok });
+  return res.status(r.ok ? 200 : 400).type('html').send(r.ok
+    ? page('You are unsubscribed', 'You will not get any more emails from us. Sorry for the bother.')
+    : page('This link did not work', 'Reply to the email with "unsubscribe" and we will take you off the list.'));
+}
+router.get('/unsubscribe', unsubscribe);
+router.post('/unsubscribe', unsubscribe);
 
 export default router;

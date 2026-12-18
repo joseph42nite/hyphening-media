@@ -23,6 +23,7 @@ import {
 import {
   cardsFor, queueGrowthRun, cancelGrowthRun, getGrowthRun, applyGrowthRun, listRecommendations, setRecommendationStatus, MONITORS,
 } from '../services/growth.js';
+import { titanState, setSendSwitches, saveMailbox, testMailbox } from '../services/outboundTitan.js';
 import db from '../../database.js';
 
 const router = Router();
@@ -137,6 +138,37 @@ router.get('/:id/outbound/export.csv', authorize('admin'), guard((req, res) => {
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="outbound-client-${id(req)}-${new Date().toISOString().slice(0, 10)}.csv"`);
   res.send(csv);
+}));
+
+// ------------------------------------------------------------ Titan sending (outboundTitan.js)
+
+/** Dry run and pause, the client's mailboxes with today's sends and cap, what is still missing, the latest emails. */
+router.get('/:id/outbound/titan', authorize(...READ), guard((req, res) => res.json(titanState(id(req)))));
+
+/** { dry_run?, paused? }: only an admin turns dry run off or pauses. */
+router.put('/:id/outbound/titan', authorize('admin'), guard((req, res) => {
+  const r = setSendSwitches(id(req), { dry_run: req.body?.dry_run, paused: req.body?.paused }, who(req));
+  if (r.status === 200) audit(req, 'outbound_titan_switches', 'outbound_settings', { dry_run: req.body?.dry_run, paused: req.body?.paused });
+  send(res, r, (x) => ({ state: x.state }));
+}));
+
+router.post('/:id/outbound/mailboxes', authorize('admin'), guard((req, res) => {
+  const r = saveMailbox(id(req), req.body || {});
+  if (r.status === 200) audit(req, 'outbound_mailbox_add', 'outbound_mailbox', { email: r.mailbox.email });
+  send(res, r, (x) => ({ mailbox: x.mailbox }));
+}));
+
+router.put('/:id/outbound/mailboxes/:mailboxId', authorize('admin'), guard((req, res) => {
+  const r = saveMailbox(id(req), req.body || {}, parseInt(req.params.mailboxId, 10));
+  if (r.status === 200) audit(req, 'outbound_mailbox_edit', 'outbound_mailbox', { email: r.mailbox.email, password_changed: !!req.body?.password });
+  send(res, r, (x) => ({ mailbox: x.mailbox }));
+}));
+
+/** Logs in to SMTP and IMAP and out again. Sends nothing. */
+router.post('/:id/outbound/mailboxes/:mailboxId/test', authorize('admin'), guard((req, res) => {
+  testMailbox(id(req), parseInt(req.params.mailboxId, 10))
+    .then((r) => send(res, r))
+    .catch((err) => { console.error('[GROWTH] mailbox test:', err); res.status(500).json({ error: 'Internal server error' }); });
 }));
 
 // ------------------------------------------------------------ cards and runs

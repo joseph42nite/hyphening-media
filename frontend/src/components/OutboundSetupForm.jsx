@@ -12,7 +12,7 @@ import { API_BASE } from '../api.js';
  * Portal: settingsPath /api/portal/<token>/outbound-setup,   customersPath /api/portal/<token>/outbound-setup/customers
  */
 const PROVIDER = { titan: 'Titan', google: 'Google Workspace', microsoft: 'Microsoft 365', zoho: 'Zoho Mail', other: 'Other' };
-const TOOL = { manual: 'None yet (export a list and send by hand)', instantly: 'Instantly', smartlead: 'Smartlead', other: 'Other' };
+const TOOL = { manual: 'None yet (export a list and send by hand)', titan: 'Titan (automatic): the Ops Center sends and reads replies', instantly: 'Instantly', smartlead: 'Smartlead', other: 'Other' };
 const BOOKING = { own_tool: 'Our own booking tool', booking_link: 'A booking link', reply_only: 'They reply, we arrange it' };
 const SOURCE = { directories: 'Industry directories and associations', dataforseo: 'Business listings (DataForSEO)', apollo: 'Apollo', manual: 'A list we provide' };
 const lines = (a) => (Array.isArray(a) ? a.join(', ') : a || '');
