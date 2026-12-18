@@ -57,6 +57,7 @@ import seoNightRoutes from './src/routes/seoNight.js';
 import pluginRoutes from './src/routes/plugins.js';
 import manualTaskRoutes from './src/routes/manualTasks.js';
 import outreachRoutes from './src/routes/outreach.js';
+import linkedinRoutes from './src/routes/linkedin.js';
 import reelLabRoutes from './src/routes/reelLab.js';
 import growthRoutes from './src/routes/growth.js';
 import outboundEventRoutes from './src/routes/outboundEvents.js';
@@ -371,6 +372,7 @@ app.use('/api/seo-night', seoNightRoutes);
 app.use('/api/plugins', pluginRoutes);
 app.use('/api/manual-tasks', manualTaskRoutes);
 app.use('/api/outreach', outreachRoutes);
+app.use('/api/linkedin', linkedinRoutes); // LinkedIn post tracking (src/services/linkedinTracking.js)
 app.use('/api/reel-lab', reelLabRoutes);
 app.use('/api/clients', growthRoutes);      // Client Brain, cold outbound, monitor cards
 app.use('/api/outbound', outboundEventRoutes); // sending and booking tools post events (x-outbound-key)

@@ -35,10 +35,26 @@ async function getClientMediaList(clientId) {
 }
 
 /**
+ * A LinkedIn post: platform says so, or an unlabelled row whose only link is a
+ * LinkedIn one. LinkedIn numbers are typed in by hand (Marketing > LinkedIn),
+ * so these rows are never synced, and above all never treated as Instagram:
+ * the ±2-day fallback below would otherwise hand them an IG post's figures.
+ */
+export function isLinkedInRow(item) {
+  const platform = (item.platform || '').toLowerCase();
+  if (platform) return platform.includes('linkedin');
+  const hasLinkedIn = !!(item.linkedin_link || item.linkedin_post_id || /linkedin\.com/i.test(item.link || ''));
+  const hasOther = !!(item.instagram_link || item.youtube_link || item.youtube_video_id || item.instagram_media_id
+    || /instagram\.com|youtube\.com|youtu\.be/i.test(item.link || ''));
+  return hasLinkedIn && !hasOther;
+}
+
+/**
  * Match a content tracker row to an Instagram media item.
  * Strategy: 1) Match by shortcode/link  2) Match by date proximity (±2 days)
  */
 export function findMatchingMedia(item, mediaList) {
+  if (isLinkedInRow(item)) return null;
   // The post can be in the main Link or in the IG field, which the form
   // fills when a row has a link per platform.
   const links = [item.link, item.instagram_link].filter(Boolean);
@@ -530,6 +546,9 @@ export async function syncSingleContentMetrics(contentId, { bulk = false } = {})
     throw new Error(`Content item #${contentId} not found`);
   }
 
+  // Hand-entered; nothing to fetch, and the stored numbers must stay as typed.
+  if (isLinkedInRow(item)) return { skipped: 'linkedin' };
+
   let numericMediaId = item.instagram_media_id || item.platform_post_id;
   const platform = (item.platform || 'instagram').toLowerCase();
   // `platform` names the primary channel, but Shorts are routinely logged as
@@ -718,6 +737,7 @@ export async function syncSingleContentMetrics(contentId, { bulk = false } = {})
 async function prefetchYouTubeStats(items) {
   const byClient = new Map();
   for (const item of items) {
+    if (isLinkedInRow(item)) continue;
     const platform = (item.platform || '').toLowerCase();
     const isYt = platform.includes('youtube') || platform.includes('shorts') || hasYouTubeVideo(item);
     if (!isYt || !(isWithinSyncWindow(item) || !item.metrics_synced_at)) continue;
@@ -752,7 +772,7 @@ async function prefetchYouTubeStats(items) {
  */
 export async function runMetricSyncWorker({ clientId = null } = {}) {
   const summary = {
-    total: 0, synced: 0, failed: 0, skippedStale: 0, youtube: 0, instagram: 0,
+    total: 0, synced: 0, failed: 0, skippedStale: 0, skippedLinkedIn: 0, youtube: 0, instagram: 0,
     windowDays: SYNC_WINDOW_DAYS,
     startedAt: new Date().toISOString(), finishedAt: null
   };
@@ -767,7 +787,8 @@ export async function runMetricSyncWorker({ clientId = null } = {}) {
 
     // Sync ALL posted items, not just those with links
     const itemsToRefresh = db.prepare(`
-      SELECT id, client_id, date, title, platform, link, youtube_link, youtube_video_id, metrics_synced_at
+      SELECT id, client_id, date, title, platform, link, youtube_link, youtube_video_id, metrics_synced_at,
+             instagram_link, instagram_media_id, linkedin_link, linkedin_post_id
       FROM marketing_content_tracker
       WHERE status = 'Posted' ${clientId ? 'AND client_id = ?' : ''}
     `).all(...(clientId ? [clientId] : []));
@@ -785,6 +806,10 @@ export async function runMetricSyncWorker({ clientId = null } = {}) {
     }
 
     for (const row of itemsToRefresh) {
+      if (isLinkedInRow(row)) {
+        summary.skippedLinkedIn++;
+        continue;
+      }
       const platform = (row.platform || '').toLowerCase();
       const isYt = platform.includes('youtube') || platform.includes('shorts') || hasYouTubeVideo(row);
       // A row that has never been fetched gets one pass whatever its date —

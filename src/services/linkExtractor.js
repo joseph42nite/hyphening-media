@@ -30,6 +30,26 @@ export function extractYouTubeId(link) {
   return null;
 }
 
+/**
+ * The numeric ID in a LinkedIn post link. The shapes people paste:
+ *   linkedin.com/feed/update/urn:li:activity:7123.../
+ *   linkedin.com/feed/update/urn:li:share:7123.../   (and %3A-encoded colons)
+ *   linkedin.com/feed/update/urn:li:ugcPost:7123.../
+ *   linkedin.com/posts/joseph-george_freight-ebl-activity-7123...-AbCd
+ * Activity, share and ugcPost IDs are different numbers for the same post, so
+ * the ID is only used to recognise the row, never to look metrics up.
+ */
+const LINKEDIN_ID_RE = /(?:urn(?::|%3A)li(?::|%3A)(?:activity|share|ugcPost)(?::|%3A)|activity[-:])([0-9]{6,25})/i;
+
+export function extractLinkedInId(link) {
+  if (!link) return null;
+  for (const candidate of urlCandidates(link)) {
+    const match = candidate.match(LINKEDIN_ID_RE);
+    if (match && match[1]) return match[1];
+  }
+  return null;
+}
+
 export function extractPlatformId(link, platform) {
   if (!link) return {};
   const plat = (platform || '').toLowerCase();
@@ -56,11 +76,8 @@ export function extractPlatformId(link, platform) {
         return {};
       }
     } else if (plat.includes('linkedin')) {
-      const lnRegex = /activity[-:]([0-9]+)/i;
-      const match = link.match(lnRegex);
-      if (match && match[1]) {
-        return { linkedin_post_id: match[1] };
-      }
+      const id = extractLinkedInId(link);
+      if (id) return { linkedin_post_id: id };
     }
   } catch (err) {
     console.error('[AUTO-EXTRACT] Error parsing link:', err.message);
