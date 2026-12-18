@@ -20,6 +20,8 @@ const { invoiceModel, renderInvoicePdf, invoiceFilename } = await import('../ser
 const { signedPdfPath, verifyPdfLink } = await import('../services/accounts/links.js');
 const util = await import('../services/accounts/util.js');
 const importMod = await import('../services/accounts/importInvoices.js');
+const people = await import('../services/accounts/payees.js');
+const { summary } = await import('../services/accounts/summary.js');
 const { default: accountsRouter } = await import('../routes/accounts.js');
 const { default: portalRouter } = await import('../routes/portal.js');
 const { default: publicInvoiceRouter } = await import('../routes/publicInvoices.js');
@@ -932,5 +934,54 @@ describe('invoices imported from Zoho', () => {
     const { mailInvoice } = await import('../services/accounts/send.js');
     const r = importMod.importInvoices(db, zoho({ paid: null }), { apply: true });
     await expect(mailInvoice(db, billing.getInvoice(db, r.imported[0].id))).rejects.toThrow(/Zoho/);
+  });
+});
+
+describe('people we pay', () => {
+  const enc = (t) => `enc(${t})`;
+  const dec = (t) => t.slice(4, -1);
+
+  it("adds each month's salary once, due on the pay day of the next month", () => {
+    const id = people.savePayee(db, null, { name: `Editor ${Math.random()}`, kind: 'staff', monthly_pay: '30000', pay_day: 5, pay_from: '2026-11-01', tds_percent: '' }, { encryptFn: enc, today: TODAY });
+    expect(people.makeSalaries(db, TODAY)).toBeGreaterThanOrEqual(2);
+    const mine = people.listPayments(db, { payeeId: id, today: TODAY });
+    expect(mine.map(x => [x.month, x.due_on, x.amount_paise])).toEqual([['2026-12', '2027-01-05', 3000000], ['2026-11', '2026-12-05', 3000000]]);
+    expect(mine.find(x => x.month === '2026-11').overdue).toBe(true);
+    // Running again adds nothing for this person.
+    people.makeSalaries(db, TODAY);
+    expect(people.listPayments(db, { payeeId: id, today: TODAY })).toHaveLength(2);
+    // A salary month cannot be deleted (it would come back); inactive stops new months.
+    expect(() => people.deletePayment(db, mine[0].id)).toThrow(/cannot be removed/);
+    people.savePayee(db, id, { is_active: false });
+    people.makeSalaries(db, '2027-01-10');
+    expect(people.listPayments(db, { payeeId: id, today: TODAY })).toHaveLength(2);
+  });
+
+  it('a freelancer payment takes their TDS off the transfer, not the cost; mark paid and undo', () => {
+    const id = people.savePayee(db, null, { name: `Freelancer ${Math.random()}`, kind: 'freelancer', tds_percent: '10', payment_details: 'name@upi' }, { encryptFn: enc, today: TODAY });
+    expect(people.getPayee(db, id, { decryptFn: dec })).toMatchObject({ payment_details: 'name@upi', monthly_pay_paise: null, tds_percent: '10' });
+    const x = people.addPayment(db, { payee_id: id, description: '10 reels', amount: '20000', due_on: '2026-12-20' }, { today: TODAY });
+    expect([x.amount_paise, x.tds_paise, x.transfer_paise, x.month, x.kind]).toEqual([2000000, 200000, 1800000, '2026-12', 'work']);
+    expect(people.updatePayment(db, x.id, { amount: '25000' }, { today: TODAY }).tds_paise).toBe(250000);
+    const paid = people.markPaymentPaid(db, x.id, { paidOn: '2026-12-18', note: 'UTR 123' }, { today: TODAY });
+    expect(paid).toMatchObject({ status: 'paid', paid_on: '2026-12-18' });
+    expect(() => people.updatePayment(db, x.id, { amount: '1' })).toThrow(/paid payment/);
+    expect(people.markPaymentUnpaid(db, x.id).status).toBe('due');
+    people.deletePayment(db, x.id);
+    expect(people.listPayments(db, { payeeId: id })).toHaveLength(0);
+    expect(() => people.addPayment(db, { payee_id: id, description: 'x', amount: '0' })).toThrow(/more than zero/);
+    expect(() => people.savePayee(db, null, { name: 'No key', kind: 'freelancer', payment_details: 'a@upi' })).toThrow(/CLIENT_CREDENTIALS_KEY/);
+  });
+
+  it("profit is the month's revenue less what people cost that month; dues count what is left to transfer", () => {
+    const before = summary(db, TODAY);
+    const id = people.savePayee(db, null, { name: `Designer ${Math.random()}`, kind: 'freelancer', tds_percent: '10' }, { today: TODAY });
+    people.addPayment(db, { payee_id: id, description: 'Posters', amount: '10000', due_on: '2026-12-10', month: '2026-12' }, { today: TODAY });
+    people.addPayment(db, { payee_id: id, description: 'Next month', amount: '5000', due_on: '2027-01-10', month: '2027-01' }, { today: TODAY });
+    const after = summary(db, TODAY);
+    expect(after.profit.month.people_paise - before.profit.month.people_paise).toBe(1000000);
+    expect(after.profit.month.profit_paise).toBe(after.profit.month.revenue_paise - after.profit.month.people_paise);
+    expect(after.people_due.paise - before.people_due.paise).toBe(900000 + 450000);
+    expect(after.people_due.overdue_paise - before.people_due.overdue_paise).toBe(900000);
   });
 });

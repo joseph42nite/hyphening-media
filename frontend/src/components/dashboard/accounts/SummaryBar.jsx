@@ -3,16 +3,29 @@ import { ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react';
 import { card, muted, label, inr, day, overdueStyle, post, todayISO, smallBtn, input } from './accountsShared.js';
 
 /**
- * The top of Accounts: revenue, money in, what is owed, the GST we owe and by
- * when, TDS, and what a proper GST invoice is still missing.
+ * The top of Accounts: revenue, money in, profit (green), what we owe in GST
+ * and to staff and freelancers (yellow, red when late), TDS, and what a
+ * proper GST invoice is still missing.
  * Server side: src/services/accounts/summary.js.
  */
-function Tile({ name, value, sub, warn }) {
+const TONES = {
+  green: { color: '#4ade80', tint: 'rgba(74, 222, 128, 0.07)' },
+  yellow: { color: '#fbbf24', tint: 'rgba(251, 191, 36, 0.07)' },
+  red: { color: '#f87171', tint: 'rgba(248, 113, 113, 0.08)' },
+};
+
+/** One figure. A tone colours the amount and the card's left edge: green for profit, yellow for due, red for late. */
+function Tile({ name, value, sub, tone, onClick }) {
+  const t = TONES[tone];
   return (
-    <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '12px 14px', minWidth: 0 }}>
-      <div style={{ ...label, color: 'var(--text-muted)' }}>{name}</div>
-      <div style={{ fontSize: '1.25rem', fontWeight: 800, margin: '4px 0 2px', fontVariantNumeric: 'tabular-nums' }}>{value}</div>
-      {sub && <div style={warn ? overdueStyle : muted}>{sub}</div>}
+    <div onClick={onClick} style={{
+      background: t ? `linear-gradient(${t.tint}, ${t.tint}), var(--bg-card)` : 'var(--bg-card)',
+      border: '1px solid var(--border-color)', borderLeft: `3px solid ${t ? t.color : 'var(--border-color)'}`,
+      borderRadius: '12px', padding: '12px 14px', minWidth: 0, cursor: onClick ? 'pointer' : 'default',
+    }}>
+      <div style={{ ...label, color: t ? t.color : 'var(--text-muted)' }}>{name}</div>
+      <div style={{ fontSize: '1.25rem', fontWeight: 800, margin: '4px 0 2px', fontVariantNumeric: 'tabular-nums', color: t ? t.color : undefined }}>{value}</div>
+      {sub && <div style={muted}>{sub}</div>}
     </div>
   );
 }
@@ -56,13 +69,15 @@ function ReturnRow({ r, onChanged, showToast }) {
   );
 }
 
-export default function SummaryBar({ summary: s, onOpenSetup, onChanged, showToast }) {
+export default function SummaryBar({ summary: s, onOpenSetup, onOpenPeople, onChanged, showToast }) {
   const [open, setOpen] = useState(false);
   if (!s) return null;
   const gst = s.gst || { plan: {}, returns: [] };
   const nextReturn = gst.returns.find(r => !r.filed_on && r.return_type !== 'gstr1') || gst.returns.find(r => !r.filed_on);
   // The return still to file soonest: last month's until its 20th, then this month's.
   const due = s.returns.find(r => !r.gstr3b_past) || s.returns[s.returns.length - 1];
+  const profit = s.profit;
+  const people = s.people_due;
   const splitText = (r) => [
     r.cgst_paise ? `CGST ${inr(r.cgst_paise)}` : null,
     r.sgst_paise ? `SGST ${inr(r.sgst_paise)}` : null,
@@ -72,15 +87,23 @@ export default function SummaryBar({ summary: s, onOpenSetup, onChanged, showToa
 
   return (
     <div style={{ marginBottom: '16px' }}>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px' }}>
+      <div className="acc-tiles">
         <Tile name={`Revenue, ${s.month.name}`} value={inr(s.month.revenue_paise)} sub={`${s.fy.label}: ${inr(s.fy.revenue_paise)} · before GST`} />
         <Tile name={`Received, ${s.month.name}`} value={inr(s.month.received_paise)} sub={`${s.fy.label}: ${inr(s.fy.received_paise)}`} />
-        <Tile name="Owed to us" value={inr(s.outstanding.paise)}
-          sub={s.outstanding.overdue_paise ? `${inr(s.outstanding.overdue_paise)} overdue on ${s.outstanding.overdue_count} invoice${s.outstanding.overdue_count === 1 ? '' : 's'}` : `${s.outstanding.count} unpaid invoice${s.outstanding.count === 1 ? '' : 's'}`}
-          warn={s.outstanding.overdue_paise > 0} />
+        {profit && <Tile name={`Profit, ${s.month.name}`} value={inr(profit.month.profit_paise)} tone={profit.month.profit_paise < 0 ? 'red' : 'green'}
+          onClick={onOpenPeople}
+          sub={profit.month.people_paise
+            ? `After ${inr(profit.month.people_paise)} staff & freelancers · ${s.fy.label}: ${inr(profit.fy.profit_paise)}`
+            : `No staff or freelancer pay added yet · ${s.fy.label}: ${inr(profit.fy.profit_paise)}`} />}
         {nextReturn
-          ? <Tile name={`GST due ${day(nextReturn.due_on)}`} value={inr(nextReturn.gst_paise)} sub={`${nextReturn.name} · ${nextReturn.period_label}${nextReturn.in_progress ? ' so far' : ''}`} warn={nextReturn.overdue} />
-          : <Tile name={`GST due ${day(due.gstr3b_due)}`} value={inr(due.gst_paise)} sub={`${due.month_name}${due.in_progress ? ' so far' : ''} · GSTR-3B${gst.plan.filing ? '' : ' · monthly dates'}`} />}
+          ? <Tile name={`GST due ${day(nextReturn.due_on)}`} value={inr(nextReturn.gst_paise)} sub={`${nextReturn.name} · ${nextReturn.period_label}${nextReturn.in_progress ? ' so far' : ''}`}
+            tone={nextReturn.overdue ? 'red' : nextReturn.gst_paise > 0 ? 'yellow' : null} />
+          : <Tile name={`GST due ${day(due.gstr3b_due)}`} value={inr(due.gst_paise)} sub={`${due.month_name}${due.in_progress ? ' so far' : ''} · GSTR-3B${gst.plan.filing ? '' : ' · monthly dates'}`}
+            tone={due.gst_paise > 0 ? 'yellow' : null} />}
+        {people && <Tile name="Staff & freelancers due" value={inr(people.paise)} onClick={onOpenPeople}
+          tone={people.overdue_paise > 0 ? 'red' : people.paise > 0 ? 'yellow' : null}
+          sub={people.overdue_paise > 0 ? `${inr(people.overdue_paise)} late on ${people.overdue_count} payment${people.overdue_count === 1 ? '' : 's'}`
+            : people.count ? `${people.count} to pay · next ${day(people.next_due_on)}` : 'Nothing to pay'} />}
         <Tile name="TDS to claim" value={inr(s.tds_receivable_paise)} sub={`Deducted by clients, ${s.fy.label}`} />
       </div>
 

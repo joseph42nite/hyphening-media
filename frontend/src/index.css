@@ -6111,3 +6111,22 @@ html:has(.client-portal-wrapper) {
     gap: 28px;
   }
 }
+
+/* Accounts: the figures at the top. Six across on a wide screen, three on a
+   tablet, two on a phone, so the rows come out even. */
+.acc-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 1280px) { .acc-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .acc-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Accounts → People we pay: a row's details on the left, money and buttons on
+   the right; on a narrow screen the right side drops under the details. */
+.acc-row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 0.85rem; }
+.acc-row-main { flex: 1 1 300px; min-width: 0; display: flex; gap: 6px 14px; flex-wrap: nowrap; align-items: baseline; }
+.acc-row-main > :first-child { flex: 0 0 150px; min-width: 0; }
+.acc-row-main > :nth-child(2) { flex: 1 1 180px; min-width: 0; }
+.acc-row-end { flex: 0 1 auto; display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; margin-left: auto; }
+@media (max-width: 560px) {
+  .acc-row-main { flex-wrap: wrap; }
+  .acc-row-main > :first-child { flex-basis: 100%; }
+  .acc-row-end { flex-basis: 100%; justify-content: space-between; }
+}

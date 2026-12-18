@@ -1,7 +1,7 @@
 /**
- * Accounts — the figures at the top: revenue, money in, what is owed, the GST
- * we owe the government and when, TDS, and what is missing for a proper GST
- * invoice.
+ * Accounts — the figures at the top: revenue, money in, profit (revenue less
+ * what staff and freelancers cost), what is owed to us, the GST and the pay we
+ * owe and when, TDS, and what is missing for a proper GST invoice.
  *
  * GST is owed on what was INVOICED in a month, paid or not: every approved
  * invoice (not drafts, not void) counts in the month of its invoice date.
@@ -13,6 +13,7 @@
 import { GST_STATES, gstinState, todayIST, financialYear, addDays } from './util.js';
 import { BILLABLE_CLIENT_SQL } from './billing.js';
 import { gstReturns } from './gst.js';
+import { peopleCost, peopleDue } from './payees.js';
 
 const ISSUED = "i.status NOT IN ('draft', 'void')";
 
@@ -107,8 +108,19 @@ export function summary(db, today = todayIST()) {
 
   const tdsAll = db.prepare("SELECT COALESCE(SUM(adjustment_paise), 0) AS paise FROM invoice_payments WHERE adjustment_kind = 'tds' AND paid_on >= ?").get(fy);
 
+  // Profit: revenue before GST less what staff and freelancers cost in the same months (paid or not).
+  const monthRevenue = invoiced(db, thisMonth, nextMonth(thisMonth)).revenue_paise;
+  const fyRevenue = invoiced(db, fy, addDays(today, 1)).revenue_paise;
+  const monthCost = peopleCost(db, thisMonth.slice(0, 7), thisMonth.slice(0, 7));
+  const fyCost = peopleCost(db, fy.slice(0, 7), today.slice(0, 7));
+
   return {
     today,
+    profit: {
+      month: { revenue_paise: monthRevenue, people_paise: monthCost.paise, staff_paise: monthCost.staff_paise, freelancer_paise: monthCost.freelancer_paise, profit_paise: monthRevenue - monthCost.paise },
+      fy: { revenue_paise: fyRevenue, people_paise: fyCost.paise, profit_paise: fyRevenue - fyCost.paise },
+    },
+    people_due: peopleDue(db, today),
     month: { from: thisMonth, name: monthName(thisMonth), ...invoiced(db, thisMonth, nextMonth(thisMonth)), ...received(db, thisMonth, nextMonth(thisMonth)) },
     fy: { from: fy, label: `FY ${financialYear(today).slice(0, 2)}-${financialYear(today).slice(2)}`, ...invoiced(db, fy, addDays(today, 1)), ...received(db, fy, addDays(today, 1)) },
     outstanding: open,
