@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { FileText, Landmark, Scale, Settings, Mail, CheckCircle2, Circle } from 'lucide-react';
+import { FileText, Landmark, Scale, Settings, Mail, CheckCircle2, Circle, Users } from 'lucide-react';
 import { api, muted } from './accountsShared.js';
 import InvoicesPanel from './InvoicesPanel.jsx';
 import MoneyInPanel from './MoneyInPanel.jsx';
 import DifferencesPanel from './DifferencesPanel.jsx';
 import SetupPanel from './SetupPanel.jsx';
+import PeoplePanel from './PeoplePanel.jsx';
 import SummaryBar from './SummaryBar.jsx';
 import { Tabs } from './ui.jsx';
 
@@ -17,6 +18,7 @@ const SECTIONS = [
   ['invoices', 'Invoices', FileText],
   ['money-in', 'Money in', Landmark],
   ['differences', 'Differences', Scale],
+  ['people', 'People we pay', Users],
   ['setup', 'Setup', Settings],
 ];
 
@@ -67,7 +69,7 @@ export default function AccountsTab({ showToast }) {
 
   return (
     <div>
-      <SummaryBar summary={summary} onOpenSetup={() => openSetup('clients')} onChanged={setSummary} showToast={showToast} />
+      <SummaryBar summary={summary} onOpenSetup={() => openSetup('clients')} onOpenPeople={() => setSection('people')} onChanged={setSummary} showToast={showToast} />
       {overview && <Checklist overview={overview} open={openSetup} />}
       <Tabs items={SECTIONS} value={section} onChange={setSection}
         end={mailText && <span style={{ ...muted, display: 'flex', gap: '5px', alignItems: 'center', color: mail.mode === 'smtp' ? 'var(--text-muted)' : '#fbbf24' }}><Mail size={13} /> {mailText}</span>} />
@@ -75,6 +77,7 @@ export default function AccountsTab({ showToast }) {
       {section === 'invoices' && <InvoicesPanel overview={overview} showToast={showToast} onChanged={reloadSummary} />}
       {section === 'money-in' && <MoneyInPanel overview={overview} showToast={showToast} />}
       {section === 'differences' && <DifferencesPanel showToast={showToast} />}
+      {section === 'people' && <PeoplePanel overview={overview} showToast={showToast} onChanged={reloadSummary} />}
       {section === 'setup' && <SetupPanel overview={overview} reload={reload} showToast={showToast} tab={setupTab} onTab={setSetupTab} />}
     </div>
   );

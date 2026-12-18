@@ -38,6 +38,12 @@
  *   GET  /api/accounts/differences
  *   POST /api/accounts/differences/draft-query  { kind, invoice_id?, bank_line_id? }  (nothing is sent)
  *   GET  /api/accounts/tds
+ *
+ *   GET  /api/accounts/people?status=&payee_id=   staff and freelancers, their payments, what is due (adds started salary months)
+ *   POST /api/accounts/people                     PUT /api/accounts/people/:id   { name, kind, role, monthly_pay, pay_day, pay_from, tds_percent, payment_details, is_active }
+ *   POST /api/accounts/people-payments            { payee_id, description, amount, due_on, month?, client_id?, tds_percent? }
+ *   PUT  /api/accounts/people-payments/:id        change one not yet paid
+ *   POST /api/accounts/people-payments/:id/delete | /mark-paid { paid_on, note? } | /mark-unpaid
  */
 
 import { Router } from 'express';
@@ -55,7 +61,8 @@ import * as recon from '../services/accounts/reconcile.js';
 import { AccountsError, money, formatDate } from '../services/accounts/util.js';
 import { summary } from '../services/accounts/summary.js';
 import * as gst from '../services/accounts/gst.js';
-import { encrypt } from '../services/encryption.js';
+import { encrypt, decrypt } from '../services/encryption.js';
+import * as people from '../services/accounts/payees.js';
 
 const router = Router();
 router.use(authenticate);
@@ -384,5 +391,67 @@ router.post('/differences/draft-query', handle((req) => {
 }));
 
 router.get('/tds', handle(() => recon.tdsReceivable(db)));
+
+// ---------------------------------------------------------------- people we pay
+
+const cryptFns = () => {
+  const key = process.env.CLIENT_CREDENTIALS_KEY;
+  return key ? { encryptFn: (t) => encrypt(t, key), decryptFn: (t) => decrypt(t, key) } : {};
+};
+
+/** Everyone we pay and their payments. Adds any salary month that has started first. */
+router.get('/people', handle((req) => {
+  people.makeSalaries(db);
+  return {
+    people: people.listPayees(db, { decryptFn: cryptFns().decryptFn }),
+    payments: people.listPayments(db, { status: req.query.status || null, payeeId: req.query.payee_id ? id(req.query.payee_id) : null }),
+    due: people.peopleDue(db),
+    can_store_details: Boolean(process.env.CLIENT_CREDENTIALS_KEY),
+  };
+}));
+
+router.post('/people', handle((req) => {
+  const pid = people.savePayee(db, null, req.body || {}, cryptFns());
+  people.makeSalaries(db);
+  log(req, 'payee_create', 'payee', pid);
+  return people.getPayee(db, pid, cryptFns());
+}));
+
+router.put('/people/:id', handle((req) => {
+  const pid = people.savePayee(db, id(req.params.id), req.body || {}, cryptFns());
+  people.makeSalaries(db);
+  log(req, 'payee_update', 'payee', pid);
+  return people.getPayee(db, pid, cryptFns());
+}));
+
+router.post('/people-payments', handle((req) => {
+  const p = people.addPayment(db, req.body || {}, { userId: req.user.id });
+  log(req, 'payee_payment_add', 'payee_payment', p.id, { payee_id: p.payee_id, amount_paise: p.amount_paise });
+  return p;
+}));
+
+router.put('/people-payments/:id', handle((req) => {
+  const p = people.updatePayment(db, id(req.params.id), req.body || {});
+  log(req, 'payee_payment_update', 'payee_payment', p.id, { amount_paise: p.amount_paise });
+  return p;
+}));
+
+router.post('/people-payments/:id/delete', handle((req) => {
+  people.deletePayment(db, id(req.params.id));
+  log(req, 'payee_payment_delete', 'payee_payment', id(req.params.id));
+  return { deleted: true };
+}));
+
+router.post('/people-payments/:id/mark-paid', handle((req) => {
+  const p = people.markPaymentPaid(db, id(req.params.id), { paidOn: req.body?.paid_on, note: req.body?.note });
+  log(req, 'payee_payment_paid', 'payee_payment', p.id, { paid_on: p.paid_on, amount_paise: p.amount_paise });
+  return p;
+}));
+
+router.post('/people-payments/:id/mark-unpaid', handle((req) => {
+  const p = people.markPaymentUnpaid(db, id(req.params.id));
+  log(req, 'payee_payment_unpaid', 'payee_payment', p.id);
+  return p;
+}));
 
 export default router;

@@ -15,6 +15,7 @@ import { checkHandoffPublished } from './blogRuns.js';
 import { handleQueueBlogRuns, handleQueueSeoNight, handleQueueSeoFixes } from '../webhooks/agentPipelines.js';
 import { draftDue as draftDueInvoices } from './accounts/billing.js';
 import { autoSendDue as autoSendInvoices } from './accounts/send.js';
+import { makeSalaries } from './accounts/payees.js';
 
 /**
  * The night queues, started by the server (IST). Until Nov 2026 the bots
@@ -148,13 +149,19 @@ export function initScheduler() {
     }
   }, { timezone: 'Asia/Kolkata' });
 
-  // Invoice drafts — 06:15 IST daily, for clients set to auto-draft whose next
+  // Each month's staff salaries, then invoice drafts — 06:15 IST daily, for clients set to auto-draft whose next
   // cycle has started. One invoice per client per period, so a repeat run
   // drafts nothing. A draft waits for staff to approve it in Accounts, unless
   // the client is switched to "Send automatically": then it is approved and
   // emailed here (only this cycle's; an old backlog stays as drafts).
   cron.schedule('15 6 * * *', async () => {
     if (process.env.NODE_APP_INSTANCE && process.env.NODE_APP_INSTANCE !== '0') return;
+    try {
+      const salaries = makeSalaries(db);
+      if (salaries) console.log(`[SCHEDULER] Salaries added: ${salaries}`);
+    } catch (err) {
+      console.error('[SCHEDULER] Adding salaries failed:', err.message);
+    }
     try {
       const made = draftDueInvoices(db);
       if (made) console.log(`[SCHEDULER] Invoice drafts made: ${made}`);
