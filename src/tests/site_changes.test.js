@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import db from '../../database.js';
 import * as site from '../services/siteChanges.js';
 import nightRouter from '../routes/seoNight.js';
+import { ruleProblems } from '../../scripts/lib/fixReview.mjs';
 
 // One transaction rolled back at the end, so the local database is left as it was.
 beforeAll(() => db.exec('BEGIN'));
@@ -42,7 +43,7 @@ describe('router', () => {
 
 describe('which bucket', () => {
   it('splits failed fixes by why they failed', () => {
-    expect(site.failedBucket('Held by the night review: risky')).toBe('retry');
+    expect(site.failedBucket('Held by the night review: risky')).toBe('by_hand');
     expect(site.failedBucket('"npm --prefix frontend run build" failed: vite error')).toBe('retry');
     expect(site.failedBucket('Deploy rolled back: health check')).toBe('retry');
     expect(site.failedBucket('Edited files it may not touch: .htaccess')).toBe('by_hand');
@@ -51,11 +52,34 @@ describe('which bucket', () => {
     expect(site.failedBucket(null)).toBe('by_hand');
   });
 
+  // The five holds from Dr. Divya's night run of 17/12/2026, word for word.
+  it('retries what a review rule caught, and gives the reviewer\'s own holds to a person', () => {
+    const held = (why) => site.failedBucket(`Held by the night review: ${why}`);
+    expect(held('adds "best": a claim the night fixes may not make (healthcare client)')).toBe('retry');
+    expect(held('hair-loss.html: the title is 81 characters (keep it to 65): "Hair Loss Treatment in Whitefield, Bangalore |Dr. Divya\'s Skin and Hair Solutions"; tattoo-removal.html: the title is 82 characters (keep it to 65): "Laser Tattoo Removal in Whitefield, Bangalore |Dr. Divya\'s Skin and Hair Solutions"')).toBe('retry');
+    expect(held('the-truth-about-acne.html: the meta description is 163 characters (keep it to 160)')).toBe('retry');
+    expect(held('It adds new medical advice, a list of childhood conditions treated, and the doctor\'s qualifications and pediatric experience to the page, so someone should confirm these are accurate before it goes live.')).toBe('by_hand');
+    expect(held('The new tattoo removal link adds medical wording ("Q-Switched Nd:YAG laser treatment for tattoo ink") that wasn\'t on this skin care page before, so please approve it; it matches the tattoo removal page and the link works.')).toBe('by_hand');
+    expect(held('index.html: the title names "Dr Divya Clinic" twice: "A | Dr Divya Clinic | Dr Divya Clinic"')).toBe('retry');
+    expect(held('the review gave no clear answer: timeout')).toBe('retry');
+  });
+
+  it('keeps up with the wording the review rules actually write', () => {
+    const long = 'x'.repeat(70);
+    const problems = ruleProblems({
+      healthcare: true,
+      diff: '+<p>The best and painless care</p>',
+      changes: [{ page: 'acne/index.html', before: { title: 'Acne', description: 'd' }, after: { title: `${long} | Clinic Name Here | Clinic Name Here`, description: 'd'.repeat(170) } }],
+    });
+    expect(problems.length).toBeGreaterThanOrEqual(4);
+    expect(site.failedBucket(`Held by the night review: ${problems.join('; ')}`)).toBe('retry');
+  });
+
   it('lists needs-your-OK, retry and by-hand, SEO and ads together, most urgent first', () => {
     const id = makeClient();
     const a = seoAudit(id);
     const ok = seoRec(id, a, { status: 'needs_007' });
-    const held = seoRec(id, a, { error: 'Held by the night review: x', priority: 'Low' });
+    const held = seoRec(id, a, { error: 'Held by the night review: a.html: the meta description is 170 characters (keep it to 160)', priority: 'Low' });
     const off = seoRec(id, a, { error: 'Edited files it may not touch: x', priority: 'Medium' });
     const crit = seoRec(id, a, { error: 'No change made: off limits', priority: 'Critical' });
     const ads = adsRec(id, adsAudit(id), '"npm run build" failed: x');
@@ -80,7 +104,7 @@ describe('actions', () => {
     const a = seoAudit(id);
     const r1 = seoRec(id, a, { error: 'off limits' });
     const r2 = seoRec(id, a, { error: 'off limits' });
-    const r3 = seoRec(id, a, { error: 'Held by the night review: x' });
+    const r3 = seoRec(id, a, { error: '"npm run build" failed: x' });
     const user = { email: 'joseph@hyphening.com' };
 
     expect(site.closeSiteChange(String(r1), 'done', { user }).status).toBe(200);
@@ -97,7 +121,7 @@ describe('actions', () => {
   it('retry all sends every retry item to tonight, and nothing else', () => {
     const id = makeClient();
     const a = seoAudit(id);
-    const r1 = seoRec(id, a, { error: 'Held by the night review: x' });
+    const r1 = seoRec(id, a, { error: 'Held by the night review: adds "best": a claim the night fixes may not make' });
     const r2 = adsRec(id, adsAudit(id), '"npm run build" failed: x');
     const hand = seoRec(id, a, { error: 'off limits' });
 
