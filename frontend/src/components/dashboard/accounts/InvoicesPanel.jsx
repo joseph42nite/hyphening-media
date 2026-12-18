@@ -30,7 +30,7 @@ function NewDraft({ overview, onMade, showToast }) {
   const services = overview?.services || [];
   const gst = settings.tax_percent ?? '18';
   const [from, to] = monthOf(todayISO());
-  const blank = { client_id: '', kind: 'recurring', period_from: from, period_to: to, description: '', discount_percent: '', tds_percent: '' };
+  const blank = { client_id: '', kind: 'recurring', period_from: from, period_to: to, description: '', discount_percent: '', discount_fixed: '', tds_percent: '' };
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(blank);
   const [lines, setLines] = useState([emptyLine(gst)]);
@@ -45,7 +45,7 @@ function NewDraft({ overview, onMade, showToast }) {
   };
   const chooseClient = (id) => {
     const c = clients.find(x => String(x.client_id) === id);
-    setF({ ...f, client_id: id, tds_percent: c?.tds_percent ?? '', discount_percent: c?.discount_percent ?? '' });
+    setF({ ...f, client_id: id, tds_percent: c?.tds_percent ?? '', discount_percent: c?.discount_percent ?? '', discount_fixed: c?.discount_fixed ?? '' });
     setLines(startLines(c, f.kind));
   };
   const chooseKind = (kind) => { setF({ ...f, kind }); setLines(startLines(client, kind)); };
@@ -55,7 +55,7 @@ function NewDraft({ overview, onMade, showToast }) {
     try {
       const body = {
         client_id: f.client_id, kind: f.kind, lines, description: f.description,
-        discount_percent: f.discount_percent, tds_percent: f.tds_percent,
+        discount_percent: f.discount_percent, discount_fixed: f.discount_fixed, tds_percent: f.tds_percent,
         ...(f.kind === 'recurring' ? { period_from: f.period_from, period_to: f.period_to } : {}),
       };
       const inv = await post('/invoices', body);
@@ -86,14 +86,15 @@ function NewDraft({ overview, onMade, showToast }) {
           <label style={field}><span style={label}>Period from</span><input style={input} type="date" value={f.period_from} onChange={e => setF({ ...f, period_from: e.target.value })} /></label>
           <label style={field}><span style={label}>Period to</span><input style={input} type="date" value={f.period_to} onChange={e => setF({ ...f, period_to: e.target.value })} /></label>
         </>}
-        <label style={field}><span style={label}>Discount % (optional)</span><input style={input} inputMode="decimal" value={f.discount_percent} onChange={e => setF({ ...f, discount_percent: e.target.value })} /></label>
+        <label style={field}><span style={label}>Discount % (optional)</span><input style={input} inputMode="decimal" value={f.discount_percent} onChange={e => setF({ ...f, discount_percent: e.target.value, discount_fixed: e.target.value ? '' : f.discount_fixed })} /></label>
+        <label style={field}><span style={label}>Or fixed discount ₹</span><input style={input} inputMode="decimal" value={f.discount_fixed} onChange={e => setF({ ...f, discount_fixed: e.target.value, discount_percent: e.target.value ? '' : f.discount_percent })} /></label>
         <label style={field}><span style={label}>TDS % (if they deduct)</span><input style={input} inputMode="decimal" value={f.tds_percent} onChange={e => setF({ ...f, tds_percent: e.target.value })} /></label>
       </div>
       {client && !client.billing_tax_id && !client.state_code && <p style={{ ...muted, color: '#fbbf24', margin: '0 0 8px' }}>{client.client_name} has no GSTIN or state yet, so GST will not be split. Add them in Setup → Clients.</p>}
       {client && f.kind === 'recurring' && !client.lines.length && <p style={{ ...muted, margin: '0 0 8px' }}>{client.client_name} has no services saved yet. Add them in Setup → Clients so every invoice fills itself in.</p>}
       <LinesEditor lines={lines} onChange={setLines} services={services} defaultGst={gst} currency={client?.currency || 'INR'}
         supplierState={gstinState(settings.supplier_tax_id)} clientState={client?.state_code || null}
-        discountPercent={f.discount_percent} tdsPercent={f.tds_percent} />
+        discountPercent={f.discount_percent} discountFixed={f.discount_fixed} tdsPercent={f.tds_percent} />
       <label style={{ ...field, marginTop: '12px' }}>
         <span style={label}>Invoice title (optional)</span>
         <input style={input} value={f.description} onChange={e => setF({ ...f, description: e.target.value })} placeholder="Empty: the services' names and the period" />
@@ -221,7 +222,7 @@ function InvoiceDetail({ invoiceId, onChanged, onClose, showToast, mail, overvie
       )}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '10px', margin: '14px 0' }}>
-        {inv.discount_paise > 0 && <div><div style={label}>Discount {inv.discount_percent}%</div>−{inr(inv.discount_paise, inv.currency)}</div>}
+        {inv.discount_paise > 0 && <div><div style={label}>Discount{inv.discount_percent ? ` ${inv.discount_percent}%` : ''}</div>−{inr(inv.discount_paise, inv.currency)}</div>}
         <div><div style={label}>Before tax</div>{inr(inv.subtotal_paise, inv.currency)}</div>
         {inv.tax_kind === 'cgst_sgst' && <div><div style={label}>CGST + SGST</div>{inr(inv.cgst_paise, inv.currency)} + {inr(inv.sgst_paise, inv.currency)}</div>}
         {inv.tax_kind === 'igst' && <div><div style={label}>IGST</div>{inr(inv.igst_paise, inv.currency)}</div>}
@@ -239,6 +240,7 @@ function InvoiceDetail({ invoiceId, onChanged, onClose, showToast, mail, overvie
         {inv.sent_at && <span>Emailed {day(inv.sent_at)} to {inv.sent_to.join(', ')}</span>}
         {inv.reminded_at && <span>Last reminder {day(inv.reminded_at)}</span>}
         {inv.send_error && <span style={{ color: '#fbbf24' }}>Last send failed: {inv.send_error}</span>}
+        {inv.source === 'zoho' && <span>Brought in from Zoho Invoice, where it was raised and sent. It is never emailed from here.</span>}
         {inv.paid_at && <span>Paid {day(inv.paid_at)}{inv.paid_note ? `: ${inv.paid_note}` : ''}</span>}
         {inv.adjusted_paise > 0 && <span>Settled without cash: {inr(inv.adjusted_paise, inv.currency)} (TDS, bank charges or discount)</span>}
         {data.payments.map(p => (
@@ -255,7 +257,7 @@ function InvoiceDetail({ invoiceId, onChanged, onClose, showToast, mail, overvie
           <button className="btn btn-secondary" style={smallBtn} onClick={() => {
             setMode('edit');
             setF({
-              description: inv.description, discount_percent: inv.discount_percent ?? '', tds_percent: inv.tds_percent ?? '', save_as_monthly: false,
+              description: inv.description, discount_percent: inv.discount_percent ?? '', discount_fixed: inv.discount_fixed ?? '', tds_percent: inv.tds_percent ?? '', save_as_monthly: false,
               lines: inv.lines?.length ? inv.lines.map(lineToForm) : [{ ...emptyLine(inv.tax_percent ?? ''), name: inv.description, rate: paiseToInput(inv.subtotal_paise) }],
             });
           }}><FileText size={13} /> Edit</button>
@@ -293,10 +295,11 @@ function InvoiceDetail({ invoiceId, onChanged, onClose, showToast, mail, overvie
           <div style={{ marginTop: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <LinesEditor lines={f.lines} onChange={(lines) => setF({ ...f, lines })} services={overview?.services || []} defaultGst={overview?.settings?.tax_percent ?? '18'}
               currency={inv.currency} supplierState={gstinState(overview?.settings?.supplier_tax_id)} clientState={client?.state_code || null}
-              discountPercent={f.discount_percent} tdsPercent={f.tds_percent} />
-            <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: '8px' }}>
+              discountPercent={f.discount_percent} discountFixed={f.discount_fixed} tdsPercent={f.tds_percent} />
+            <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr', gap: '8px' }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}><span style={label}>Invoice title</span><input style={input} value={f.description} onChange={e => setF({ ...f, description: e.target.value })} /></label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}><span style={label}>Discount %</span><input style={input} inputMode="decimal" value={f.discount_percent} onChange={e => setF({ ...f, discount_percent: e.target.value })} /></label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}><span style={label}>Discount %</span><input style={input} inputMode="decimal" value={f.discount_percent} onChange={e => setF({ ...f, discount_percent: e.target.value, discount_fixed: e.target.value ? '' : f.discount_fixed })} /></label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}><span style={label}>Or fixed ₹</span><input style={input} inputMode="decimal" value={f.discount_fixed} onChange={e => setF({ ...f, discount_fixed: e.target.value, discount_percent: e.target.value ? '' : f.discount_percent })} /></label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}><span style={label}>TDS %</span><input style={input} inputMode="decimal" value={f.tds_percent} onChange={e => setF({ ...f, tds_percent: e.target.value })} /></label>
             </div>
             {inv.kind === 'recurring' && (

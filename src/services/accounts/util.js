@@ -145,6 +145,27 @@ export function financialYear(date) {
   return `${String(start % 100).padStart(2, '0')}${String((start + 1) % 100).padStart(2, '0')}`;
 }
 
+/**
+ * The year an invoice number runs in, as the settings say: the financial year
+ * ('2627', restarting in April) or the calendar year ('2026', restarting in
+ * January). `key` is the invoice_counters row; `text` is what is printed.
+ */
+export function numberingYear(settings, date) {
+  if (settings.invoice_number_year === 'calendar') {
+    const y = date.slice(0, 4);
+    return { key: `Y${y}`, text: y };
+  }
+  const fy = financialYear(date);
+  return { key: fy, text: fy };
+}
+
+/** HYP-2627-0001, or -ING/2026/036: prefix, separator, year, the number padded. */
+export function formatInvoiceNumber(settings, yearText, n) {
+  const sep = settings.invoice_number_sep === '/' ? '/' : '-';
+  const digits = Number(settings.invoice_number_digits) || 4;
+  return `${settings.invoice_prefix}${sep}${yearText}${sep}${String(n).padStart(digits, '0')}`;
+}
+
 /** "2026-12-16" → "16 Dec 2026" */
 export function formatDate(date) {
   if (!date) return '';

@@ -139,7 +139,9 @@ export function invoiceModel(db, inv) {
 export function invoiceFilename(inv, clientName) {
   const client = String(clientName || '').normalize('NFKD').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
   const base = inv.invoice_no || `HYP-draft-${inv.id}`;
-  return `${base.replace(/[^A-Za-z0-9-]/g, '')}${client ? `-${client}` : ''}.pdf`;
+  // -ING/2026/036 → ING-2026-036
+  const safe = base.replace(/\//g, '-').replace(/[^A-Za-z0-9-]/g, '').replace(/^-+/, '');
+  return `${safe}${client ? `-${client}` : ''}.pdf`;
 }
 
 /** The PDF as a Buffer. `compress: false` is only for tests, so the text can be read back. */
@@ -167,6 +169,7 @@ export function renderInvoicePdf(model, { compress = true } = {}) {
     doc.font('Helvetica').fontSize(9).fillColor(grey);
     if (model.supplier?.address) doc.text(model.supplier.address, { width: W * 0.6 });
     if (model.supplier?.tax_id) doc.text(`GSTIN: ${model.supplier.tax_id}`);
+    const supplierBottom = doc.y;
 
     doc.font('Helvetica-Bold').fontSize(18).fillColor(dark).text(model.title, 50, 50, { width: W, align: 'right' });
     doc.font('Helvetica').fontSize(10).fillColor(dark);
@@ -174,8 +177,8 @@ export function renderInvoicePdf(model, { compress = true } = {}) {
     if (model.issued_on) doc.fillColor(grey).text(`Date: ${model.issued_on}`, { width: W, align: 'right' });
     if (model.due_on) doc.text(`Due: ${model.due_on}`, { width: W, align: 'right' });
 
-    // Bill to.
-    let y = Math.max(doc.y, 140) + 20;
+    // Bill to: below whichever column is longer, our details or the number and dates.
+    let y = Math.max(doc.y, supplierBottom, 140) + 20;
     doc.font('Helvetica-Bold').fontSize(9).fillColor(grey).text('BILL TO', 50, y);
     doc.font('Helvetica-Bold').fontSize(11).fillColor(dark).text(model.bill_to?.name || '', 50, doc.y + 2, { width: W * 0.6 });
     doc.font('Helvetica').fontSize(9).fillColor(grey);

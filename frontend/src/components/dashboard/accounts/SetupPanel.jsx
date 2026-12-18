@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Save, Plus, ChevronDown, ChevronRight, Building2, Landmark, Package, Users, Pencil, KeyRound, X } from 'lucide-react';
-import { put, post, muted, label, input, smallBtn, paiseToInput, inr, day, GST_STATES, gstinState, lineToForm, emptyLine, pill, overdueStyle } from './accountsShared.js';
+import { put, post, muted, label, input, smallBtn, paiseToInput, inr, day, GST_STATES, gstinState, lineToForm, emptyLine, pill, overdueStyle, todayISO } from './accountsShared.js';
 import LinesEditor from './LinesEditor.jsx';
 import { Field, FieldGrid, Section, Group, Tabs, Toggle } from './ui.jsx';
 
@@ -24,7 +24,19 @@ const TABS = [
 const settingsBody = (s) => ({
   supplier_name: s.supplier_name || '', supplier_address: s.supplier_address || '', supplier_tax_id: s.supplier_tax_id || '',
   payment_details: s.payment_details || '', tax_percent: s.tax_percent ?? '', due_days: s.due_days ?? 7, invoice_prefix: s.invoice_prefix || 'HYP',
+  invoice_number_sep: s.invoice_number_sep || '-', invoice_number_year: s.invoice_number_year || 'fy', invoice_number_digits: s.invoice_number_digits ?? 4,
 });
+
+/** What an invoice number looks like with these settings, as the server makes it (util.js formatInvoiceNumber). */
+function sampleNumber(f, n) {
+  const year = f.invoice_number_year === 'calendar' ? todayISO().slice(0, 4) : (() => {
+    const [y, m] = todayISO().split('-').map(Number);
+    const start = m >= 4 ? y : y - 1;
+    return `${String(start % 100).padStart(2, '0')}${String((start + 1) % 100).padStart(2, '0')}`;
+  })();
+  const sep = f.invoice_number_sep === '/' ? '/' : '-';
+  return `${f.invoice_prefix || 'HYP'}${sep}${year}${sep}${String(n).padStart(Number(f.invoice_number_digits) || 4, '0')}`;
+}
 
 function useSave(showToast) {
   const [busy, setBusy] = useState(false);
@@ -57,11 +69,44 @@ function OurDetails({ settings, onSaved, showToast }) {
         <FieldGrid min={160}>
           <Field name="Usual GST %" hint="For a line typed by hand."><input style={input} inputMode="decimal" value={f.tax_percent} onChange={set('tax_percent')} placeholder="18" /></Field>
           <Field name="Days to pay" hint="Unless a client has its own."><input style={input} inputMode="numeric" value={f.due_days} onChange={set('due_days')} /></Field>
-          <Field name="Invoice number prefix" hint={`Gives ${f.invoice_prefix || 'HYP'}-2627-0001.`}><input style={input} value={f.invoice_prefix} onChange={e => setF({ ...f, invoice_prefix: e.target.value.toUpperCase() })} /></Field>
         </FieldGrid>
+      </Group>
+      <Group title="Invoice numbers">
+        <FieldGrid min={160}>
+          <Field name="Prefix" hint="Letters or digits; may start with a dash."><input style={input} value={f.invoice_prefix} onChange={e => setF({ ...f, invoice_prefix: e.target.value.toUpperCase() })} /></Field>
+          <Field name="Separator">
+            <select style={input} value={f.invoice_number_sep} onChange={set('invoice_number_sep')}><option value="-">-  (dash)</option><option value="/">/  (slash)</option></select>
+          </Field>
+          <Field name="Year in the number" hint="Numbering starts again at 1 when it changes.">
+            <select style={input} value={f.invoice_number_year} onChange={set('invoice_number_year')}>
+              <option value="fy">Financial year (2627), from April</option>
+              <option value="calendar">Calendar year (2026), from January</option>
+            </select>
+          </Field>
+          <Field name="Digits"><input style={input} inputMode="numeric" value={f.invoice_number_digits} onChange={set('invoice_number_digits')} /></Field>
+        </FieldGrid>
+        <p style={{ ...muted, margin: '10px 0 0' }}>Looks like: <strong>{sampleNumber(f, 1)}</strong>. Save to use it.</p>
       </Group>
       <button className="btn btn-primary" style={{ marginTop: '16px' }} disabled={busy}
         onClick={() => run(() => put('/settings', f), 'Our details saved').then(r => r && onSaved())}><Save size={14} /> Save</button>
+    </Section>
+  );
+}
+
+/** Where the invoice numbers stand this year, and carrying them on from invoices made elsewhere. */
+function Numbering({ settings, onSaved, showToast }) {
+  const n = settings.numbering || { last_no: 0, next_invoice_no: '', year: '' };
+  const [last, setLast] = useState(String(n.last_no));
+  const [busy, run] = useSave(showToast);
+  return (
+    <Section title="Invoice numbering" intro={`The next invoice you approve is ${n.next_invoice_no}. If you have already raised invoices this year somewhere else (Zoho, say), type the last number you used so this carries on from it.`}>
+      <FieldGrid min={200}>
+        <Field name={`Last number used in ${n.year}`} hint="It can only go up, so no number is ever given twice.">
+          <input style={input} inputMode="numeric" value={last} onChange={e => setLast(e.target.value.replace(/[^\d]/g, ''))} />
+        </Field>
+      </FieldGrid>
+      <button className="btn btn-primary" style={{ marginTop: '14px' }} disabled={busy || last === String(n.last_no) || last === ''}
+        onClick={() => run(() => put('/settings/numbering', { last_no: Number(last) }), 'Numbering saved').then(r => r && onSaved())}><Save size={14} /> Save</button>
     </Section>
   );
 }
@@ -330,7 +375,7 @@ function ClientBillingRow({ client, onSaved, showToast, defaultDueDays, services
     billing_tax_id: client.billing_tax_id || '', emails: client.emails.join(', '), whatsapp: client.whatsapp || '',
     due_days: client.due_days ?? '', currency: client.currency,
     auto_send: client.auto_send, state_code: client.state_code || '', tds_percent: client.tds_percent ?? '',
-    discount_percent: client.discount_percent ?? '',
+    discount_percent: client.discount_percent ?? '', discount_fixed: client.discount_fixed ?? '',
   });
   const [lines, setLines] = useState(client.lines.length ? client.lines.map(lineToForm) : [emptyLine(gst)]);
   const [busy, run] = useSave(showToast);
@@ -359,7 +404,7 @@ function ClientBillingRow({ client, onSaved, showToast, defaultDueDays, services
         {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
         <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{client.client_name}</strong>
         <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-          {client.cycle_paise ? <>{inr(client.cycle_paise, client.currency)} <span style={muted}>/ {cycleWord}{client.discount_percent ? `, ${client.discount_percent}% off` : ''}</span></> : <span style={muted}>—</span>}
+          {client.cycle_paise ? <>{inr(client.cycle_paise, client.currency)} <span style={muted}>/ {cycleWord}{client.discount_percent ? `, ${client.discount_percent}% off` : client.discount_fixed_paise ? `, ${inr(client.discount_fixed_paise, client.currency)} off` : ''}</span></> : <span style={muted}>—</span>}
         </span>
         <span style={{ fontSize: '0.8rem' }}>
           {missing.length ? <span style={overdueStyle}>Missing: {missing.join(', ')}</span>
@@ -372,7 +417,7 @@ function ClientBillingRow({ client, onSaved, showToast, defaultDueDays, services
           <Group title="Services and price" first>
             <p style={{ ...muted, margin: '0 0 10px' }}>Pick a service: it fills in the usual price, which you can change for {client.client_name} only. Every invoice repeats these lines.</p>
             <LinesEditor lines={lines} onChange={setLines} services={services} defaultGst={gst} currency={f.currency}
-              supplierState={gstinState(settings.supplier_tax_id)} clientState={theirState || f.state_code || null} tdsPercent={f.tds_percent} discountPercent={f.discount_percent}
+              supplierState={gstinState(settings.supplier_tax_id)} clientState={theirState || f.state_code || null} tdsPercent={f.tds_percent} discountPercent={f.discount_percent} discountFixed={f.discount_fixed}
               rateLabel="Price for client" totalsTitle={f.cycle === 'one_off' ? 'The invoice' : `Each ${CYCLE_WORD[f.cycle]}`} />
           </Group>
 
@@ -386,7 +431,8 @@ function ClientBillingRow({ client, onSaved, showToast, defaultDueDays, services
               <Field name="Next invoice on" hint="The day the next invoice is made."><input style={input} type="date" value={f.next_invoice_on} onChange={set('next_invoice_on')} /></Field>
               <Field name="Days to pay" hint={`Empty: the usual ${defaultDueDays}.`}><input style={input} inputMode="numeric" value={f.due_days} onChange={set('due_days')} /></Field>
               <Field name="TDS they deduct %" hint="Empty: none. Often 10 or 2."><input style={input} inputMode="decimal" value={f.tds_percent} onChange={set('tds_percent')} /></Field>
-              <Field name="Discount on the total %" hint="Empty: none. Off before GST, on every new invoice."><input style={input} inputMode="decimal" value={f.discount_percent} onChange={set('discount_percent')} /></Field>
+              <Field name="Discount on the total %" hint="Empty: none. Off before GST, on every new invoice."><input style={input} inputMode="decimal" value={f.discount_percent} onChange={e => setF({ ...f, discount_percent: e.target.value, discount_fixed: e.target.value ? '' : f.discount_fixed })} /></Field>
+              <Field name="Or a fixed discount ₹" hint="Instead of the %. Off before GST, on every new invoice."><input style={input} inputMode="decimal" value={f.discount_fixed} onChange={e => setF({ ...f, discount_fixed: e.target.value, discount_percent: e.target.value ? '' : f.discount_percent })} /></Field>
             </FieldGrid>
             <div style={{ display: 'flex', gap: '28px', flexWrap: 'wrap', marginTop: '14px' }}>
               <Toggle checked={f.auto_draft} disabled={f.cycle === 'one_off'} onChange={v => setF({ ...f, auto_draft: v, auto_send: v && f.auto_send })}
@@ -467,6 +513,7 @@ export default function SetupPanel({ overview, reload, showToast, tab: tabProp, 
       <Tabs small items={TABS.map(([k, n, I]) => [k, n, I, badges[k]])} value={tab} onChange={setTab} />
       {tab === 'business' && <>
         <OurDetails key={s.updated_at} settings={s} onSaved={reload} showToast={showToast} />
+        <Numbering key={`num-${s.updated_at}-${s.numbering?.last_no}`} settings={s} onSaved={reload} showToast={showToast} />
         <GstReturns key={`gst-${s.updated_at}`} settings={s} onSaved={reload} showToast={showToast} />
       </>}
       {tab === 'bank' && <>

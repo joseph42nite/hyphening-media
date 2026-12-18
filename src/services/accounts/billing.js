@@ -14,7 +14,7 @@
 
 import {
   AccountsError, applyBp, toPaise, percentToBp, bpToPercent, money, todayIST, addDays,
-  addMonthsNoOverflow, financialYear, formatDate, parseIsoDate, daysBetween,
+  addMonthsNoOverflow, numberingYear, formatInvoiceNumber, formatDate, parseIsoDate, daysBetween,
   GST_STATES, GSTIN_RE, gstinState, qtyToX100, x100ToQty,
 } from './util.js';
 import { computeInvoice, taxKindFor, splitTax } from './lines.js';
@@ -36,10 +36,43 @@ const json = (v, fallback) => {
 
 // ---------------------------------------------------------------- settings
 
-export function getSettings(db) {
+export function getSettings(db, today = todayIST()) {
   db.prepare('INSERT OR IGNORE INTO billing_settings (id) VALUES (1)').run();
   const row = db.prepare('SELECT * FROM billing_settings WHERE id = 1').get();
-  return { ...row, tax_percent: bpToPercent(row.tax_percent_bp) };
+  const year = numberingYear(row, today);
+  const last = lastInvoiceNumber(db, year.key);
+  return {
+    ...row,
+    tax_percent: bpToPercent(row.tax_percent_bp),
+    // Where the numbering stands this year: the last number given, and the next invoice's.
+    numbering: { year: year.text, last_no: last, next_invoice_no: formatInvoiceNumber(row, year.text, last + 1) },
+  };
+}
+
+/** The last number given in a numbering year, 0 if none yet. */
+function lastInvoiceNumber(db, key) {
+  return db.prepare('SELECT last_no FROM invoice_counters WHERE fy = ?').get(key)?.last_no ?? 0;
+}
+
+/**
+ * Carry the numbering on from invoices made elsewhere: the next invoice this
+ * year is lastNo + 1. It only goes forward, so a number already given is never
+ * given again.
+ */
+export function setLastInvoiceNumber(db, lastNo, today = todayIST()) {
+  const n = Number(lastNo);
+  if (!Number.isInteger(n) || n < 0 || n > 999999) throw new AccountsError('The last invoice number is a whole number, like 35.');
+  const run = db.transaction(() => {
+    const settings = getSettings(db, today);
+    const year = numberingYear(settings, today);
+    const current = lastInvoiceNumber(db, year.key);
+    if (n < current) {
+      throw new AccountsError(`Numbering is already at ${formatInvoiceNumber(settings, year.text, current)}. It can only go forward, so no number is given twice.`, 409);
+    }
+    db.prepare('INSERT INTO invoice_counters (fy, last_no) VALUES (?, ?) ON CONFLICT(fy) DO UPDATE SET last_no = excluded.last_no').run(year.key, n);
+    return getSettings(db, today);
+  });
+  return run.immediate();
 }
 
 export function saveSettings(db, input) {
@@ -47,16 +80,26 @@ export function saveSettings(db, input) {
   if (bp === undefined) throw new AccountsError('Tax % must be a number between 0 and 100, or empty for no tax.');
   const dueDays = Number(input.due_days);
   if (!Number.isInteger(dueDays) || dueDays < 0 || dueDays > 365) throw new AccountsError('Days to pay must be a whole number from 0 to 365.');
-  const prefix = clean(input.invoice_prefix, 8) || 'HYP';
+  const prefix = (clean(input.invoice_prefix, 8) || 'HYP').toUpperCase();
+  const cur = getSettings(db);
+  const sep = input.invoice_number_sep === undefined ? cur.invoice_number_sep : input.invoice_number_sep;
+  const yearMode = input.invoice_number_year === undefined ? cur.invoice_number_year : input.invoice_number_year;
+  const digits = input.invoice_number_digits === undefined ? cur.invoice_number_digits : Number(input.invoice_number_digits);
+  if (!['-', '/'].includes(sep)) throw new AccountsError('The number separator is - or /.');
+  if (!['fy', 'calendar'].includes(yearMode)) throw new AccountsError('The number year is the financial year or the calendar year.');
+  if (!Number.isInteger(digits) || digits < 1 || digits > 6) throw new AccountsError('The running number has 1 to 6 digits.');
   const taxId = clean(input.supplier_tax_id, 30)?.toUpperCase() ?? null;
   if (taxId && !GSTIN_RE.test(taxId)) throw new AccountsError('Our GSTIN does not look right: 15 characters, like 29ABCDE1234F1Z5.');
-  if (!/^[A-Z0-9]{2,8}$/.test(prefix)) throw new AccountsError('The invoice prefix is 2 to 8 capital letters or digits, like HYP.');
-  getSettings(db);
+  if (!/^-?[A-Z0-9]{2,8}$/.test(prefix) || prefix.length > 8) throw new AccountsError('The invoice prefix is 2 to 8 capital letters or digits, like HYP, and may start with a dash, like -ING.');
+  // GST allows at most 16 characters in an invoice number.
+  const longest = formatInvoiceNumber({ invoice_prefix: prefix, invoice_number_sep: sep, invoice_number_digits: digits }, yearMode === 'calendar' ? '2026' : '2627', 1);
+  if (longest.length > 16) throw new AccountsError(`Invoice numbers like ${longest} are longer than the 16 characters GST allows: shorten the prefix or use fewer digits.`);
   db.prepare(`
     UPDATE billing_settings SET supplier_name = ?, supplier_address = ?, supplier_tax_id = ?, payment_details = ?,
-      tax_percent_bp = ?, due_days = ?, invoice_prefix = ?, updated_at = datetime('now') WHERE id = 1
+      tax_percent_bp = ?, due_days = ?, invoice_prefix = ?, invoice_number_sep = ?, invoice_number_year = ?, invoice_number_digits = ?,
+      updated_at = datetime('now') WHERE id = 1
   `).run(clean(input.supplier_name, 150), clean(input.supplier_address, 1000), taxId,
-    clean(input.payment_details, 1000), bp, dueDays, prefix);
+    clean(input.payment_details, 1000), bp, dueDays, prefix, sep, yearMode, digits);
   return getSettings(db);
 }
 
@@ -314,6 +357,9 @@ function accountShape(row, client, lines = []) {
     tds_bp: row?.tds_bp ?? null,
     discount_percent: bpToPercent(row?.discount_bp ?? null),
     discount_bp: row?.discount_bp ?? null,
+    // A fixed discount in rupees, instead of the %. Only one of the two is set.
+    discount_fixed: row?.discount_fixed_paise ? paiseToAmount(row.discount_fixed_paise) : null,
+    discount_fixed_paise: row?.discount_fixed_paise ?? null,
     emails: json(row?.emails, []),
     whatsapp: row?.whatsapp ?? null,
     due_days: row?.due_days ?? null,
@@ -426,19 +472,26 @@ export function saveClientBilling(db, clientId, input) {
     if (discountBp === undefined) throw new AccountsError('Discount % is a number from 0 to 100, or empty for none.');
     discountBp = discountBp || null;
   }
+  let discountFixed = cur.discount_fixed_paise ?? null;
+  if (has('discount_fixed')) discountFixed = optionalAmount(input.discount_fixed, 'The fixed discount');
+  if (discountBp && discountFixed) {
+    // The one just typed wins; with both typed, ask.
+    if (has('discount_percent') && has('discount_fixed')) throw new AccountsError('Give a discount % or a fixed discount, not both.');
+    if (has('discount_fixed')) discountBp = null; else discountFixed = null;
+  }
   const text = (k, max) => (has(k) ? clean(input[k], max) : cur[k] ?? null);
 
   db.prepare(`
     INSERT INTO client_billing (client_id, price_paise, currency, cycle, auto_draft, auto_send, next_invoice_on, billing_name,
-      billing_address, billing_tax_id, state_code, tds_bp, discount_bp, emails, whatsapp, due_days, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+      billing_address, billing_tax_id, state_code, tds_bp, discount_bp, discount_fixed_paise, emails, whatsapp, due_days, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
     ON CONFLICT(client_id) DO UPDATE SET price_paise = excluded.price_paise, currency = excluded.currency,
       cycle = excluded.cycle, auto_draft = excluded.auto_draft, auto_send = excluded.auto_send, next_invoice_on = excluded.next_invoice_on,
       billing_name = excluded.billing_name, billing_address = excluded.billing_address,
       billing_tax_id = excluded.billing_tax_id, state_code = excluded.state_code, tds_bp = excluded.tds_bp, discount_bp = excluded.discount_bp,
-      emails = excluded.emails, whatsapp = excluded.whatsapp, due_days = excluded.due_days, updated_at = datetime('now')
+      discount_fixed_paise = excluded.discount_fixed_paise, emails = excluded.emails, whatsapp = excluded.whatsapp, due_days = excluded.due_days, updated_at = datetime('now')
   `).run(clientId, price, currency, cycle, autoDraft ? 1 : 0, autoSend ? 1 : 0, next, text('billing_name', 150), text('billing_address', 1000),
-    taxId, state, tdsBp, discountBp, JSON.stringify(emails), whatsapp, dueDays);
+    taxId, state, tdsBp, discountBp, discountFixed, JSON.stringify(emails), whatsapp, dueDays);
   return getClientBilling(db, clientId);
 }
 
@@ -509,6 +562,7 @@ export function shapeInvoice(inv, today = todayIST(), lines = undefined) {
     sent_to: json(inv.sent_to, []),
     tax_percent: bpToPercent(inv.tax_percent_bp),
     discount_percent: bpToPercent(inv.discount_bp ?? null),
+    discount_fixed: inv.discount_fixed_paise ? paiseToAmount(inv.discount_fixed_paise) : null,
     tds_percent: bpToPercent(inv.tds_bp ?? null),
     // What the client actually transfers: the total less the TDS they deduct.
     net_payable_paise: inv.total_paise - (inv.tds_paise || 0),
@@ -552,10 +606,10 @@ export function listInvoices(db, { clientId = null, status = null } = {}) {
  * one go. The tax kind follows today's states: ours from our GSTIN, theirs
  * from theirs (or the state typed for a client without one).
  */
-function writeFigures(db, invoiceId, lines, { discountBp, tdsBp, settings, account }) {
+function writeFigures(db, invoiceId, lines, { discountBp, discountFixedPaise = null, tdsBp, settings, account }) {
   const clientState = account.state_code;
   const taxKind = taxKindFor({ supplierState: gstinState(settings.supplier_tax_id), clientState, lines });
-  const c = computeInvoice(lines, { taxKind, discountBp, tdsBp });
+  const c = computeInvoice(lines, { taxKind, discountBp, discountFixedPaise, tdsBp });
   if (c.subtotal_paise <= 0) throw new AccountsError('The invoice comes to nothing: add a line with an amount.');
   db.prepare('DELETE FROM invoice_lines WHERE invoice_id = ?').run(invoiceId);
   const ins = db.prepare(`INSERT INTO invoice_lines (invoice_id, position, service_id, name, description, sac_code, qty_x100, rate_paise, gst_bp,
@@ -565,13 +619,22 @@ function writeFigures(db, invoiceId, lines, { discountBp, tdsBp, settings, accou
     ins.run(invoiceId, l.position, l.service_id ?? null, l.name, l.description ?? null, l.sac_code ?? null, l.qty_x100, l.rate_paise, l.gst_bp,
       l.gross_paise, l.discount_paise, l.taxable_paise, l.cgst_paise, l.sgst_paise, l.igst_paise, l.total_paise);
   }
-  db.prepare(`UPDATE invoices SET gross_paise = ?, discount_bp = ?, discount_paise = ?, subtotal_paise = ?, tax_percent_bp = ?, tax_kind = ?,
+  db.prepare(`UPDATE invoices SET gross_paise = ?, discount_bp = ?, discount_fixed_paise = ?, discount_paise = ?, subtotal_paise = ?, tax_percent_bp = ?, tax_kind = ?,
     tax_paise = ?, cgst_paise = ?, sgst_paise = ?, igst_paise = ?, total_paise = ?, tds_bp = ?, tds_paise = ?, place_of_supply = ?,
     updated_at = datetime('now') WHERE id = ?`)
-    .run(c.gross_paise, c.discount_bp, c.discount_paise, c.subtotal_paise, c.tax_percent_bp, c.tax_kind, c.tax_paise,
+    .run(c.gross_paise, c.discount_bp, c.discount_fixed_paise, c.discount_paise, c.subtotal_paise, c.tax_percent_bp, c.tax_kind, c.tax_paise,
       c.cgst_paise, c.sgst_paise, c.igst_paise, c.total_paise, c.tds_bp, c.tds_paise, clientState ?? null, invoiceId);
   return c;
 }
+
+/** An amount box: empty or 0 is none; anything else must be an amount. */
+function optionalAmount(value, what) {
+  if (value === null || value === undefined || String(value).trim() === '') return null;
+  const p = toPaise(value);
+  if (p === null || p < 0) throw new AccountsError(`${what} must be an amount like 7000 or 7,000.00, or empty for none.`);
+  return p || null;
+}
+const paiseToAmount = (p) => (p / 100).toFixed(2);
 
 /** A percentage box: empty is none; anything else must be 0 to 100. */
 function optionalBp(value, what) {
@@ -592,7 +655,7 @@ const summaryOf = (lines) => {
  */
 export function createDraft(db, clientId, {
   lines = null, amount = null, description = null, periodFrom = null, periodTo = null, kind = null,
-  discountPercent = undefined, tdsPercent = undefined, userId = null,
+  discountPercent = undefined, discountFixed = undefined, tdsPercent = undefined, userId = null,
 } = {}) {
   const account = getClientBilling(db, clientId);
   const settings = getSettings(db);
@@ -626,7 +689,15 @@ export function createDraft(db, clientId, {
   const desc = clean(description, 255)
     || (fromServices || (Array.isArray(lines) && lines.length) ? `${summaryOf(rows)}${periodText}` : `Hyphening Media services${periodText}`);
   // Not given: the client's standing discount and TDS. Given empty: none on this invoice.
-  const discountBp = discountPercent === undefined ? account.discount_bp ?? null : optionalBp(discountPercent, 'Discount %');
+  let discountBp, discountFixedPaise;
+  if (discountPercent === undefined && discountFixed === undefined) {
+    discountBp = account.discount_bp ?? null;
+    discountFixedPaise = account.discount_fixed_paise ?? null;
+  } else {
+    discountBp = discountPercent === undefined ? null : optionalBp(discountPercent, 'Discount %');
+    discountFixedPaise = discountFixed === undefined ? null : optionalAmount(discountFixed, 'The fixed discount');
+    if (discountBp && discountFixedPaise) throw new AccountsError('Give a discount % or a fixed discount, not both.');
+  }
   const tdsBp = tdsPercent === undefined ? account.tds_bp ?? null : optionalBp(tdsPercent, 'TDS %');
 
   const run = db.transaction(() => {
@@ -634,7 +705,7 @@ export function createDraft(db, clientId, {
       INSERT INTO invoices (client_id, status, kind, period_from, period_to, description, currency, subtotal_paise, total_paise, created_by)
       VALUES (?, 'draft', ?, ?, ?, ?, ?, 1, 1, ?)
     `).run(clientId, invKind, from, to, desc, account.currency, userId).lastInsertRowid;
-    writeFigures(db, id, rows, { discountBp, tdsBp, settings, account });
+    writeFigures(db, id, rows, { discountBp, discountFixedPaise, tdsBp, settings, account });
     return getInvoice(db, id);
   });
   return run();
@@ -666,11 +737,17 @@ export function updateDraft(db, id, input) {
   }
   const desc = input.description !== undefined ? clean(input.description, 255) : inv.description;
   if (!desc) throw new AccountsError('The description cannot be empty.');
-  const discountBp = input.discount_percent !== undefined ? optionalBp(input.discount_percent, 'Discount %') : inv.discount_bp ?? null;
+  let discountBp = inv.discount_bp ?? null;
+  let discountFixedPaise = inv.discount_fixed_paise ?? null;
+  if (input.discount_percent !== undefined || input.discount_fixed !== undefined) {
+    discountBp = input.discount_percent !== undefined ? optionalBp(input.discount_percent, 'Discount %') : null;
+    discountFixedPaise = input.discount_fixed !== undefined ? optionalAmount(input.discount_fixed, 'The fixed discount') : null;
+    if (discountBp && discountFixedPaise) throw new AccountsError('Give a discount % or a fixed discount, not both.');
+  }
   const tdsBp = input.tds_percent !== undefined ? optionalBp(input.tds_percent, 'TDS %') : inv.tds_bp ?? null;
   db.transaction(() => {
     db.prepare("UPDATE invoices SET description = ?, updated_at = datetime('now') WHERE id = ?").run(desc, id);
-    writeFigures(db, id, rows, { discountBp, tdsBp, settings, account });
+    writeFigures(db, id, rows, { discountBp, discountFixedPaise, tdsBp, settings, account });
     if (input.save_as_monthly) saveClientLines(db, inv.client_id, rows);
   })();
   return getInvoice(db, id);
@@ -695,14 +772,20 @@ export function approveInvoice(db, id, { userId = null, message = null, dueOn = 
     // The figures again, with today's states, so a GSTIN added since the draft splits the tax right.
     const lines = invoiceLines(db, id);
     const rows = lines.length ? lines : [{ name: inv.description.slice(0, 120), qty_x100: 100, rate_paise: inv.subtotal_paise, gst_bp: settings.tax_percent_bp ?? 0 }];
-    const c = writeFigures(db, id, rows, { discountBp: inv.discount_bp, tdsBp: inv.tds_bp, settings, account });
-    const fy = financialYear(today);
-    const { last_no: n } = db.prepare(`
+    const c = writeFigures(db, id, rows, { discountBp: inv.discount_bp, discountFixedPaise: inv.discount_fixed_paise, tdsBp: inv.tds_bp, settings, account });
+    const year = numberingYear(settings, today);
+    const nextNo = db.prepare(`
       INSERT INTO invoice_counters (fy, last_no) VALUES (?, 1)
       ON CONFLICT(fy) DO UPDATE SET last_no = last_no + 1
       RETURNING last_no
-    `).get(fy);
-    const invoiceNo = `${settings.invoice_prefix}-${fy}-${String(n).padStart(4, '0')}`;
+    `);
+    // A number already on an invoice (one imported, say) is passed over, never given twice.
+    let invoiceNo;
+    for (let tries = 0; ; tries++) {
+      invoiceNo = formatInvoiceNumber(settings, year.text, nextNo.get(year.key).last_no);
+      if (!db.prepare('SELECT 1 FROM invoices WHERE invoice_no = ?').get(invoiceNo)) break;
+      if (tries > 1000) throw new AccountsError('Could not find a free invoice number: check the numbering in Setup.', 409);
+    }
     const changed = db.prepare(`
       UPDATE invoices SET invoice_no = ?, status = 'sent', issued_on = ?, due_on = ?, message = ?,
         supplier = ?, bill_to = ?, approved_by = ?, updated_at = datetime('now')
@@ -717,6 +800,8 @@ export function approveInvoice(db, id, { userId = null, message = null, dueOn = 
 
 /** Where an approved invoice's mail goes: the client's billing addresses. */
 export function recipientsFor(db, inv) {
+  // A client no longer billed (an old client whose invoices were imported) has no one to send to.
+  if (!db.prepare(`SELECT 1 FROM crm_clients c WHERE c.id = ? AND ${BILLABLE_CLIENT_SQL}`).get(inv.client_id)) return [];
   return getClientBilling(db, inv.client_id).emails;
 }
 

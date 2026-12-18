@@ -19,6 +19,7 @@ const { importStatement, importLines, readStatement } = await import('../service
 const { invoiceModel, renderInvoicePdf, invoiceFilename } = await import('../services/accounts/invoicePdf.js');
 const { signedPdfPath, verifyPdfLink } = await import('../services/accounts/links.js');
 const util = await import('../services/accounts/util.js');
+const importMod = await import('../services/accounts/importInvoices.js');
 const { default: accountsRouter } = await import('../routes/accounts.js');
 const { default: portalRouter } = await import('../routes/portal.js');
 const { default: publicInvoiceRouter } = await import('../routes/publicInvoices.js');
@@ -842,5 +843,94 @@ describe('our bank account on the invoice', () => {
     billing.saveFedcorp(db, a.id, { env: 'uat', client_id: 'abc2' }, enc);
     expect(db.prepare('SELECT fedcorp_secret_enc FROM our_bank_accounts WHERE id = ?').get(a.id).fedcorp_secret_enc).toBe('enc(topsecret9876)');
     expect(billing.saveFedcorp(db, a.id, { clear: true }, enc).fedcorp.saved).toBe(false);
+  });
+});
+
+// ------------------------------------------------------------------ numbering, fixed discount, imported invoices
+
+describe('invoice numbers in our own format', () => {
+  it('prints prefix, separator, calendar year and padded number, and carries on from a number set by hand', () => {
+    setUp({ invoice_prefix: '-ING', invoice_number_sep: '/', invoice_number_year: 'calendar', invoice_number_digits: 3 });
+    const s = billing.setLastInvoiceNumber(db, 35, TODAY);
+    expect(s.numbering).toMatchObject({ year: '2026', last_no: 35, next_invoice_no: '-ING/2026/036' });
+    expect(issued(makeClient()).invoice_no).toBe('-ING/2026/036');
+    // Only forward.
+    expect(() => billing.setLastInvoiceNumber(db, 10, TODAY)).toThrow(/only go forward/);
+    // A new calendar year starts again at 1.
+    const jan = billing.approveInvoice(db, billing.createDraft(db, makeClient(), {}).id, { today: '2027-01-01' });
+    expect(jan.invoice_no).toBe('-ING/2027/001');
+    setUp();
+  });
+
+  it('passes over a number already on an invoice, and refuses a format longer than GST allows', () => {
+    setUp({ invoice_prefix: '-ING', invoice_number_sep: '/', invoice_number_year: 'calendar', invoice_number_digits: 3 });
+    const last = billing.getSettings(db, TODAY).numbering.last_no;
+    db.prepare("INSERT INTO invoices (client_id, invoice_no, status, description, subtotal_paise, total_paise, source) VALUES (?, ?, 'paid', 'old', 100, 100, 'zoho')")
+      .run(makeClient(), `-ING/2026/${String(last + 1).padStart(3, '0')}`);
+    expect(issued(makeClient()).invoice_no).toBe(`-ING/2026/${String(last + 2).padStart(3, '0')}`);
+    expect(() => setUp({ invoice_prefix: 'HYPHENIN', invoice_number_digits: 6 })).toThrow(/16 characters/);
+    setUp();
+  });
+});
+
+describe('a fixed discount', () => {
+  it('is shared across the lines, comes off before GST, and keeps CGST and SGST level', () => {
+    setUp();
+    const c = makeClient({ price: '' });
+    billing.saveClientLines(db, c, [35000, 29990, 10000, 10000, 5600, 8000].map((r, i) => ({ name: `Line ${i}`, rate: String(r), gst_percent: '18' })));
+    const acc = billing.saveClientBilling(db, c, { discount_fixed: '7000' });
+    expect([acc.discount_fixed_paise, acc.discount_bp]).toEqual([700000, null]);
+    const d = billing.createDraft(db, c, { kind: 'recurring', periodFrom: '2027-01-01', periodTo: '2027-01-31' });
+    // As DentAlchemy's Zoho invoices: 98,590 − 7,000 = 91,590; CGST and SGST 8,243.10 each; total 1,08,076.20.
+    expect(d).toMatchObject({ gross_paise: 9859000, discount_paise: 700000, subtotal_paise: 9159000, cgst_paise: 824310, sgst_paise: 824310, total_paise: 10807620, discount_fixed_paise: 700000 });
+    expect(billing.invoiceLines(db, d.id).reduce((a, l) => a + l.discount_paise, 0)).toBe(700000);
+    // A % typed later replaces it; both at once is refused.
+    expect(billing.saveClientBilling(db, c, { discount_percent: '10' })).toMatchObject({ discount_bp: 1000, discount_fixed_paise: null });
+    expect(() => billing.saveClientBilling(db, c, { discount_percent: '10', discount_fixed: '500' })).toThrow(/not both/);
+    expect(billing.updateDraft(db, d.id, { discount_fixed: '', discount_percent: '' }).discount_paise).toBe(0);
+  });
+});
+
+describe('invoices imported from Zoho', () => {
+  const zoho = (over = {}) => ({
+    source: 'zoho',
+    supplier: { name: 'Hyphening Marketing LLP', address: 'Bengaluru', tax_id: '29AARFH7626Q1Z9', payment_details: 'Federal Bank' },
+    clients: { old: { create: { name: `Old client ${Math.random()}` } } },
+    counter: { key: 'Y2026', last_no: 0 },
+    invoices: [{
+      invoice_no: `-ING/2026/T${Math.floor(Math.random() * 1e6)}`, client: 'old', issued_on: '2026-09-03', due_on: '2026-09-07', kind: 'recurring', place_of_supply: '29',
+      bill_to: { name: 'OLD CLIENT LLP', tax_id: null }, discount_fixed_paise: 700000,
+      lines: [35000, 29990, 10000, 10000, 5600, 8000].map((r, i) => ({ name: `Line ${i}`, sac_code: '998319', qty_x100: 100, rate_paise: r * 100, gst_bp: 1800 })),
+      expected: { subtotal_paise: 9159000, cgst_paise: 824310, sgst_paise: 824310, igst_paise: 0, total_paise: 10807620 },
+      paid: { on: '2026-09-03', note: 'Paid before the portal (Zoho Invoice)' },
+      ...over,
+    }],
+  });
+
+  it('checks first, then writes each as paid, keeping its number, under a new inactive client', () => {
+    const data = zoho();
+    const dry = importMod.importInvoices(db, data);
+    expect(dry.imported).toHaveLength(1);
+    expect(db.prepare('SELECT 1 FROM invoices WHERE invoice_no = ?').get(data.invoices[0].invoice_no)).toBeUndefined();
+
+    const r = importMod.importInvoices(db, data, { apply: true });
+    const inv = billing.getInvoice(db, r.imported[0].id);
+    expect(inv).toMatchObject({ status: 'paid', source: 'zoho', total_paise: 10807620, amount_paid_paise: 10807620, paid_at: '2026-09-03', issued_on: '2026-09-03' });
+    expect(db.prepare('SELECT is_active FROM crm_clients WHERE id = ?').get(inv.client_id).is_active).toBe(0);
+    expect(billing.recipientsFor(db, inv)).toEqual([]);
+    // A second run writes nothing new.
+    expect(importMod.importInvoices(db, data, { apply: true }).skipped).toHaveLength(1);
+  });
+
+  it('writes nothing when an invoice does not add up to the original', () => {
+    const data = zoho({ expected: { subtotal_paise: 9159000, cgst_paise: 824310, sgst_paise: 824310, igst_paise: 0, total_paise: 10807621 } });
+    expect(() => importMod.importInvoices(db, data, { apply: true })).toThrow(/total_paise/);
+    expect(db.prepare('SELECT 1 FROM invoices WHERE invoice_no = ?').get(data.invoices[0].invoice_no)).toBeUndefined();
+  });
+
+  it('is never emailed', async () => {
+    const { mailInvoice } = await import('../services/accounts/send.js');
+    const r = importMod.importInvoices(db, zoho({ paid: null }), { apply: true });
+    await expect(mailInvoice(db, billing.getInvoice(db, r.imported[0].id))).rejects.toThrow(/Zoho/);
   });
 });
