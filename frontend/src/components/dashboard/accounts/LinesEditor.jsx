@@ -1,6 +1,6 @@
 import React from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { input, muted, label, smallBtn, inr, paiseToInput, previewInvoice, emptyLine, KIND_LABEL } from './accountsShared.js';
+import { input, muted, label, smallBtn, inr, paiseToInput, previewInvoice, emptyLine, KIND_LABEL, toHundredths } from './accountsShared.js';
 
 /**
  * Invoice lines: pick a service from the list (it fills in the description,
@@ -9,7 +9,7 @@ import { input, muted, label, smallBtn, inr, paiseToInput, previewInvoice, empty
  */
 export default function LinesEditor({
   lines, onChange, services = [], defaultGst = '18', supplierState, clientState,
-  discountPercent = '', tdsPercent = '', currency = 'INR', showTotals = true,
+  discountPercent = '', discountFixed = '', tdsPercent = '', currency = 'INR', showTotals = true,
   rateLabel = 'Rate', totalsTitle = null,
 }) {
   const active = services.filter(s => s.is_active);
@@ -22,7 +22,7 @@ export default function LinesEditor({
       rate: s.rate_paise !== null && s.rate_paise !== undefined ? paiseToInput(s.rate_paise) : lines[i].rate, gst_percent: s.gst_percent ?? defaultGst,
     });
   };
-  const p = previewInvoice(lines, { supplierState, clientState, discountPercent, tdsPercent });
+  const p = previewInvoice(lines, { supplierState, clientState, discountPercent, discountFixed, tdsPercent });
   const cell = { ...input, padding: '6px 8px' };
   const head = { ...label, color: 'var(--text-muted)' };
 
@@ -69,7 +69,7 @@ export default function LinesEditor({
         <div style={{ marginTop: '12px', marginLeft: 'auto', maxWidth: '360px', display: 'grid', gridTemplateColumns: '1fr auto', gap: '4px 16px', fontSize: '0.85rem' }}>
           {totalsTitle && <span style={{ ...label, color: 'var(--text-muted)', gridColumn: '1 / -1', marginBottom: '2px' }}>{totalsTitle}</span>}
           {p.discount > 0 && <><span>Total before discount</span><span style={{ textAlign: 'right' }}>{inr(p.gross, currency)}</span>
-            <span>Discount {discountPercent}%</span><span style={{ textAlign: 'right' }}>−{inr(p.discount, currency)}</span></>}
+            <span>Discount{toHundredths(discountFixed) ? '' : ` ${discountPercent}%`}</span><span style={{ textAlign: 'right' }}>−{inr(p.discount, currency)}</span></>}
           <span>Total before tax</span><span style={{ textAlign: 'right' }}>{inr(p.taxable, currency)}</span>
           {p.kind === 'cgst_sgst' && <><span>CGST</span><span style={{ textAlign: 'right' }}>{inr(p.cgst, currency)}</span><span>SGST</span><span style={{ textAlign: 'right' }}>{inr(p.sgst, currency)}</span></>}
           {p.kind === 'igst' && <><span>IGST</span><span style={{ textAlign: 'right' }}>{inr(p.igst, currency)}</span></>}

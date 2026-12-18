@@ -11,6 +11,7 @@ import { AccountsError, money, formatDate, todayIST, addDays } from './util.js';
 
 /** The invoice's mail: the staff member's own words first, then the figures. The PDF is attached. */
 export async function mailInvoice(db, inv, { reminder = false, message = null } = {}) {
+  if (inv.source) throw new AccountsError('This invoice was brought in from Zoho, where it was sent. It is not emailed from here.', 409);
   const to = billing.recipientsFor(db, inv);
   if (!to.length) throw new AccountsError("This client has no billing email address. Add one in Setup, or download the PDF and send it yourself.");
   const pdf = await renderInvoicePdf(invoiceModel(db, inv));

@@ -107,24 +107,43 @@ const applyBp = (paise, bp) => Math.floor((paise * bp * 2 + 10000) / 20000);
  * The invoice's figures as the server will work them out, for the live preview
  * while typing. The server's figures are the ones that count.
  */
-export function previewInvoice(lines, { supplierState, clientState, discountPercent, tdsPercent }) {
+export function previewInvoice(lines, { supplierState, clientState, discountPercent, discountFixed, tdsPercent }) {
   const disc = toHundredths(discountPercent) || 0;
+  const fixed = toHundredths(discountFixed) || 0;
   const tds = toHundredths(tdsPercent) || 0;
   const rows = lines.map(l => ({ qty: toHundredths(l.qty || '1') || 0, rate: toHundredths(l.rate) || 0, gst: toHundredths(l.gst_percent) || 0 }));
   const anyGst = rows.some(r => r.gst > 0);
   const kind = !anyGst ? null : !supplierState || !clientState ? 'gst' : supplierState === clientState ? 'cgst_sgst' : 'igst';
-  let gross = 0, discount = 0, taxable = 0, cgst = 0, sgst = 0, igst = 0, tax = 0;
-  const out = rows.map(r => {
-    const g = applyBp(r.rate, r.qty * 100);
-    const d = disc ? applyBp(g, disc) : 0;
+  let gross = 0, discount = 0, taxable = 0, cgst = 0, sgst = 0, igst = 0, tax = 0, odd = 0;
+  const grosses = rows.map(r => applyBp(r.rate, r.qty * 100));
+  const shares = fixed ? shareFixedDiscount(grosses, fixed) : null;
+  const out = rows.map((r, i) => {
+    const g = grosses[i];
+    const d = shares ? shares[i] : disc ? applyBp(g, disc) : 0;
     const t = g - d;
     const x = kind ? applyBp(t, r.gst) : 0;
     gross += g; discount += d; taxable += t; tax += x;
-    if (kind === 'cgst_sgst') { cgst += Math.floor(x / 2); sgst += x - Math.floor(x / 2); }
+    if (kind === 'cgst_sgst') {
+      const [a, b] = x % 2 && odd++ % 2 ? [x - Math.floor(x / 2), Math.floor(x / 2)] : [Math.floor(x / 2), x - Math.floor(x / 2)];
+      cgst += a; sgst += b;
+    }
     if (kind === 'igst') igst += x;
     return { taxable: t, tax: x, total: t + x };
   });
   return { lines: out, kind, gross, discount, taxable, cgst, sgst, igst, tax, total: taxable + tax, tds: tds ? applyBp(taxable, tds) : 0 };
+}
+
+/** A fixed discount shared across lines by their gross, as the server does it (lines.js). */
+function shareFixedDiscount(grosses, fixedPaise) {
+  const total = grosses.reduce((a, g) => a + g, 0);
+  const amount = Math.min(fixedPaise, total);
+  if (!amount) return grosses.map(() => 0);
+  const exact = grosses.map(g => (g * amount) / total);
+  const shares = exact.map(Math.floor);
+  let left = amount - shares.reduce((a, x) => a + x, 0);
+  const order = exact.map((x, i) => [x - Math.floor(x), i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  for (const [, i] of order) { if (!left) break; shares[i]++; left--; }
+  return shares;
 }
 
 /** A line from the server (paise, hundredths) as the editor's text boxes. */
