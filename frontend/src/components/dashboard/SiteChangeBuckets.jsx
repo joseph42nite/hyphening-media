@@ -14,8 +14,8 @@ const PRIORITY_COLOR = { Critical: '#f87171', High: '#fb923c', Medium: '#facc15'
 const BUCKET_COLOR = { needs_ok: '#facc15', retry: '#60a5fa', by_hand: '#fb923c' };
 const BUCKET_HINT = {
   needs_ok: "Changes the night worker won't make without your OK. Fix tonight lets it.",
-  retry: 'The bot made these but the build broke, the night review held them, or the deploy failed. Fix tonight tries again; add a note to steer it.',
-  by_hand: "The bot can't do these: the file is off-limits to it, or it needs facts that aren't in the code. Each says why. Make the change, then mark it done.",
+  retry: 'The bot made these but the build broke, a review rule caught a slip (a title too long, a claim word), or the deploy failed. Fix tonight tries again; add a note to steer it.',
+  by_hand: "The bot can't do these: the file is off-limits to it, it needs facts that aren't in the code, or the night review wants a person to confirm what it says. Each says why. Make the change, then mark it done.",
 };
 const doneStyle = { border: '1px solid rgba(34, 197, 94, 0.4)', background: 'rgba(34, 197, 94, 0.2)', color: '#4ade80', fontWeight: 700 };
 const notDoingStyle = { border: '1px solid rgba(239, 68, 68, 0.4)', background: 'rgba(239, 68, 68, 0.18)', color: '#f87171', fontWeight: 700 };

@@ -4,12 +4,14 @@
  *
  *   needs_ok   the night worker won't make it without your OK (needs_007).
  *   retry      a night fix failed in a way the bot can get past: the site's
- *              checks broke after the edit, the night review held it, or the
- *              deploy failed or was rolled back. Fix
+ *              checks broke after the edit, a review rule caught a slip (a
+ *              title or description too long, a claim word), the review gave
+ *              no clear answer, or the deploy failed or was rolled back. Fix
  *              tonight (with a note) sends it back to the night worker.
  *   by_hand    every other failed fix: the file it needs is off-limits to the
  *              bot, it needs facts that aren't in the code (hours, map pin,
- *              case studies), or it is unclear. A person does it.
+ *              case studies), the reviewer wants a person to confirm what it
+ *              says, or it is unclear. A person does it.
  *
  * The split reads fix_error: the worker writes the first two kinds with fixed
  * wording (scripts/seo_fix_worker.mjs). These are not Manual tasks, which keep
@@ -27,10 +29,29 @@ export const BUCKETS = [
 const TABLES = { seo: 'seo_recommendations', ads: 'ads_recommendations' };
 const PRIORITY_RANK = { Critical: 0, High: 1, Medium: 2, Low: 3 };
 
+const HELD = 'Held by the night review: ';
+/**
+ * What scripts/lib/fixReview.mjs ruleProblems writes (joined with '; '): slips
+ * the bot can fix on a retry. Anything else after HELD is the reviewer's own
+ * reason, which asks a person to confirm the change: a retry goes through the
+ * same review and is held again, so that goes to by_hand.
+ */
+const RULE_PROBLEM = [
+  /^\S+: the title is \d+ characters \(keep it to \d+\)/,
+  /^\S+: the title names ".+" twice/,
+  /^\S+: the meta description is \d+ characters \(keep it to \d+\)/,
+  /^adds ".+": a claim the night fixes may not make/,
+];
+const NO_CLEAR_ANSWER = 'the review gave no clear answer';
+
 /** Which bucket a failed fix goes in, from the worker's error text. */
 export function failedBucket(fixError) {
   const e = String(fixError || '');
-  if (e.startsWith('Held by the night review')) return 'retry';
+  if (e.startsWith(HELD)) {
+    const why = e.slice(HELD.length);
+    if (why.startsWith(NO_CLEAR_ANSWER)) return 'retry';
+    return why.split('; ').every((p) => RULE_PROBLEM.some((re) => re.test(p))) ? 'retry' : 'by_hand';
+  }
   if (/^"[^"]+" failed:/.test(e)) return 'retry';
   if (/^Deploy (failed|rolled back)/.test(e)) return 'retry';
   return 'by_hand';
