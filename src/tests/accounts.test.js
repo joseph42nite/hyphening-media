@@ -743,6 +743,8 @@ describe('GST return reminders', () => {
     const { todayFor } = await import('../services/today.js');
     setUp();
     gst.saveGstPlan(db, { gst_filing: 'monthly', gst_remind_days: 7 }, '2026-12-01');
+    // Everything from April (the year reminders started in) is tracked; mark April–October done.
+    gst.markPaidUpTo(db, { month: '2026-10' }, '2026-12-01');
     const s = () => billing.getSettings(db);
     // 13 Dec is 7 days before the 20th: GSTR-3B shows from then. GSTR-1 (due the 11th) is overdue.
     expect(gst.gstReturns(db, s(), { today: '2026-12-13' }).returns.map(x => [x.key, x.due_on, x.overdue, x.days_left])).toEqual([
@@ -776,13 +778,14 @@ describe('GST return reminders', () => {
     const gst = await import('../services/accounts/gst.js');
     setUp(); // our GSTIN starts 29: Karnataka
     gst.saveGstPlan(db, { gst_filing: 'quarterly' }, '2026-12-01'); // reminders start 1 Dec (kept from before if already on)
+    gst.markPaidUpTo(db, { month: '2026-10' }, '2026-12-01');
     const r = gst.gstReturns(db, billing.getSettings(db), { today: '2027-01-18' }).returns;
     expect(r.map(x => [x.key, x.period_label, x.due_on])).toEqual([
       ['pmt06:2026-11', 'Nov 2026', '2026-12-25'],
       ['gstr1:2026-Q3', 'Oct–Dec 2026', '2027-01-13'],
       ['gstr3b:2026-Q3', 'Oct–Dec 2026', '2027-01-22'],
     ]);
-    // October's payment was due 25 Nov, before reminders started: not listed.
+    // October's payment was marked paid up to October: not listed.
     expect(r.find(x => x.key === 'pmt06:2026-10')).toBeUndefined();
     // January to March: keyed by the quarter's starting year.
     const later = gst.gstReturns(db, billing.getSettings(db), { today: '2027-04-20', window: 'panel' }).returns;
@@ -983,5 +986,57 @@ describe('people we pay', () => {
     expect(after.profit.month.profit_paise).toBe(after.profit.month.revenue_paise - after.profit.month.people_paise);
     expect(after.people_due.paise - before.people_due.paise).toBe(900000 + 450000);
     expect(after.people_due.overdue_paise - before.people_due.overdue_paise).toBe(900000);
+  });
+});
+
+describe('GST paid tracking', () => {
+  it('tracks every return from April, counts what is late, and takes PMT-06 off the quarter', async () => {
+    const gst = await import('../services/accounts/gst.js');
+    setUp();
+    gst.saveGstPlan(db, { gst_filing: '' });
+    gst.saveGstPlan(db, { gst_filing: 'quarterly' }, '2033-05-01'); // tracked from 1 Apr 2033
+    const client = makeClient(); // ₹50,000 + 18% GST in Karnataka: ₹9,000 a month
+    for (const d of ['2033-04-10', '2033-05-10', '2033-06-10']) billing.approveInvoice(db, billing.createDraft(db, client, {}).id, { today: d });
+    const at = (today) => gst.gstReturns(db, billing.getSettings(db), { today, window: 'panel' });
+
+    // Jan–Mar 2033 returns are due in April: tracked and late. Its PMT-06s (due Feb, Mar) are not.
+    // April and May's PMT-06s were missed and the quarter's GSTR-3B (22 Jul) has passed: they go with it.
+    let g = at('2033-08-01');
+    expect(g.track_from).toBe('2033-04-01');
+    expect(g.returns.find(r => r.key === 'pmt06:2033-02')).toBeUndefined();
+    expect(g.returns.find(r => r.key === 'pmt06:2033-04')).toMatchObject({ with_gstr3b: 'due', overdue: false });
+    expect(g.returns.find(r => r.key === 'gstr3b:2033-Q1')).toMatchObject({ gst_paise: 27000_00, to_pay_paise: 27000_00 });
+    expect(g.late).toMatchObject({ count: 2, filings: 2, paise: 27000_00, oldest_due_on: '2033-04-13' });
+
+    // Before the GSTR-3B's date, the months with their own PMT-06 are not in it.
+    const early = at('2033-07-01');
+    expect(early.returns.find(r => r.key === 'gstr3b:2033-Q1')).toMatchObject({ separate_paise: 18000_00, to_pay_paise: 9000_00 });
+    expect(early.late).toMatchObject({ count: 3, paise: 9000_00 + 9000_00 }); // Q4 3B (nothing) + April and May
+
+    // "Up to March" marks only the tracked Jan–Mar returns.
+    expect(gst.markPaidUpTo(db, { month: '2033-03' }, '2033-08-01')).toBe(2);
+    expect(at('2033-08-01').returns.find(r => r.key === 'gstr3b:2033-Q4')).toMatchObject({ filed_on: '2033-04-22', filed_note: 'Marked paid up to Mar 2033' });
+
+    // Paying April's PMT-06 comes off the quarter's GSTR-3B.
+    gst.markFiled(db, { return_type: 'pmt06', period_key: '2033-04', filed_on: '2033-05-20', note: 'CPIN 123' }, '2033-08-01');
+    g = at('2033-08-01');
+    expect(g.returns.find(r => r.key === 'gstr3b:2033-Q1')).toMatchObject({ paid_before_paise: 9000_00, to_pay_paise: 18000_00 });
+    expect(g.returns.find(r => r.key === 'gstr1:2033-Q1')).toMatchObject({ pays: false, to_pay_paise: 0 });
+    expect(g.late).toMatchObject({ count: 1, filings: 1, paise: 18000_00 });
+
+    // Marking the GSTR-3B paid settles May's PMT-06 with it.
+    gst.markFiled(db, { return_type: 'gstr3b', period_key: '2033-Q1', filed_on: '2033-07-30' }, '2033-08-01');
+    expect(at('2033-08-01').returns.find(r => r.key === 'pmt06:2033-05')).toMatchObject({ filed_on: '2033-07-30', filed_note: 'Paid with GSTR-3B' });
+    gst.unmarkFiled(db, { return_type: 'gstr3b', period_key: '2033-Q1' });
+
+    // Up to May: just May's PMT-06 (the quarter ends in June). Then up to June: the quarter's two returns.
+    expect(gst.markPaidUpTo(db, { month: '2033-05' }, '2033-08-01')).toBe(1);
+    expect(at('2033-08-01').returns.find(r => r.key === 'gstr3b:2033-Q1').to_pay_paise).toBe(9000_00);
+    expect(gst.markPaidUpTo(db, { month: '2033-06' }, '2033-08-01')).toBe(2);
+    expect(at('2033-08-01').late).toMatchObject({ count: 0, filings: 0, paise: 0 });
+    // Running again marks nothing; a month not over is refused.
+    expect(gst.markPaidUpTo(db, { month: '2033-06' }, '2033-08-01')).toBe(0);
+    expect(() => gst.markPaidUpTo(db, { month: '2033-08' }, '2033-08-01')).toThrow(/is over/);
+    expect(() => gst.markPaidUpTo(db, { month: 'July' }, '2033-08-01')).toThrow(/like 2026-07/);
   });
 });

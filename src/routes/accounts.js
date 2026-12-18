@@ -10,6 +10,7 @@
  *   GET  /api/accounts/summary                  revenue, received, owed, GST by month with return dates, what is missing
  *   PUT  /api/accounts/gst-plan                 { gst_filing: monthly|quarterly|'', gst_remind_days, gstr1_day?, gstr3b_day?, pmt06_day? }
  *   POST /api/accounts/gst-returns/filed        { return_type, period_key, filed_on?, note? }   (and /unfiled)
+ *   POST /api/accounts/gst-returns/paid-up-to   { month: 'YYYY-MM', note? }   every tracked return up to that month
  *   POST /api/accounts/services                 PUT /api/accounts/services/:id   (what we sell: name, HSN/SAC, price, GST %)
  *   GET  /api/accounts/clients/:id/billing
  *   PUT  /api/accounts/clients/:id/billing      only the fields sent change: price, cycle, auto-draft, auto-send,
@@ -149,6 +150,12 @@ router.post('/gst-returns/filed', handle((req) => {
   const r = gst.markFiled(db, { ...(req.body || {}), userId: req.user.id });
   log(req, 'gst_return_filed', 'gst_filing', null, { return_type: r.return_type, period_key: r.period_key, filed_on: r.filed_on });
   return summary(db);
+}));
+
+router.post('/gst-returns/paid-up-to', handle((req) => {
+  const marked = gst.markPaidUpTo(db, { month: req.body?.month, note: req.body?.note, userId: req.user.id });
+  log(req, 'gst_returns_paid_up_to', 'gst_filing', null, { month: req.body?.month, marked });
+  return { ...summary(db), marked };
 }));
 
 router.post('/gst-returns/unfiled', handle((req) => {

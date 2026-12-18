@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react';
-import { card, muted, label, inr, day, overdueStyle, post, todayISO, smallBtn, input } from './accountsShared.js';
+import { ChevronDown, ChevronRight, AlertTriangle, Check, Undo2 } from 'lucide-react';
+import { card, muted, label, inr, day, overdueStyle, post, todayISO, smallBtn, input, pill } from './accountsShared.js';
 
 /**
  * The top of Accounts: revenue, money in, profit (green), what we owe in GST
@@ -30,7 +30,11 @@ function Tile({ name, value, sub, tone, onClick }) {
   );
 }
 
-/** One return in the compliance panel, with Mark filed / Undo. */
+const RED = '#f87171';
+const YELLOW = '#fbbf24';
+const GREEN = '#4ade80';
+
+/** One return in the GST list, with Mark paid (or filed, for GSTR-1) and Undo. */
 function ReturnRow({ r, onChanged, showToast }) {
   const [marking, setMarking] = useState(false);
   const [f, setF] = useState({ filed_on: todayISO(), note: '' });
@@ -42,26 +46,44 @@ function ReturnRow({ r, onChanged, showToast }) {
     finally { setBusy(false); }
   };
   const id = { return_type: r.return_type, period_key: r.period_key };
+  const done = r.pays ? 'Paid' : 'Filed';
+  const status = r.filed_on
+    ? { text: `${done} ${day(r.filed_on)}`, color: GREEN }
+    : r.with_gstr3b === 'due' ? { text: 'Pay with GSTR-3B', color: RED }
+    : r.overdue ? { text: `Late, was due ${day(r.due_on)}`, color: RED }
+      : { text: `Due ${day(r.due_on)}${r.days_left <= 7 ? ` (${r.days_left === 0 ? 'today' : `${r.days_left}d`})` : ''}`, color: r.days_left <= 7 ? YELLOW : null };
+  const detail = !r.pays
+    ? `Filing only · ${r.invoices} invoice${r.invoices === 1 ? '' : 's'}${r.in_progress ? ' so far' : ''}`
+    : r.with_gstr3b === 'due'
+      ? `Not paid: its ${inr(r.gst_paise)} is now in the ${r.gstr3b_period_label} GSTR-3B`
+    : r.paid_before_paise || r.separate_paise
+      ? `${inr(r.gst_paise)} GST in the quarter${r.paid_before_paise ? ` less ${inr(r.paid_before_paise)} paid by PMT-06` : ''}${r.separate_paise ? ` less ${inr(r.separate_paise)} on its own PMT-06` : ''}`
+      : `${inr(r.gst_paise)} GST on ${r.invoices} invoice${r.invoices === 1 ? '' : 's'}${r.in_progress ? ' so far' : ''}`;
   return (
-    <div style={{ borderTop: '1px solid var(--border-subtle)', padding: '6px 0' }}>
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(170px, 1.2fr) minmax(150px, 1fr) minmax(200px, 1.6fr) 110px', gap: '10px', fontSize: '0.85rem', alignItems: 'center' }}>
-        <strong>{r.name} · {r.period_label}</strong>
-        <span style={r.overdue ? overdueStyle : r.filed_on ? muted : undefined}>
-          {r.filed_on ? `Filed ${day(r.filed_on)}` : r.overdue ? `Was due ${day(r.due_on)}` : `Due ${day(r.due_on)}${r.days_left <= 7 ? ` (${r.days_left === 0 ? 'today' : `${r.days_left}d`})` : ''}`}
-        </span>
-        <span style={muted}>{inr(r.gst_paise)} GST on {r.invoices} invoice{r.invoices === 1 ? '' : 's'}{r.in_progress ? ' so far' : ''}</span>
-        <span style={{ justifySelf: 'end' }}>
-          {r.filed_on
-            ? <button className="btn btn-secondary" style={smallBtn} disabled={busy} onClick={() => act('/gst-returns/unfiled', id, 'Marked not filed')}>Undo</button>
-            : !marking && !r.in_progress && <button className="btn btn-secondary" style={smallBtn} onClick={() => setMarking(true)}>Mark filed</button>}
-        </span>
+    <div style={{ borderTop: '1px solid var(--border-subtle)', padding: '8px 0' }}>
+      <div className="acc-row">
+        <div className="acc-row-main">
+          <strong>{r.name}<span style={{ ...muted, display: 'block', fontWeight: 400 }}>{r.period_label}</span></strong>
+          <span style={muted}>{detail}{r.filed_note ? ` · ${r.filed_note}` : ''}</span>
+        </div>
+        <div className="acc-row-end">
+          <span style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+            {r.pays && r.with_gstr3b !== 'due' && <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', color: r.overdue ? RED : undefined }}>{inr(r.to_pay_paise)}</span>}
+            <span style={{ ...(status.color ? pill(status.color) : muted), whiteSpace: 'nowrap' }}>{status.text}</span>
+          </span>
+          <span>
+            {r.filed_on
+              ? <button className="btn btn-secondary" style={smallBtn} disabled={busy} onClick={() => act('/gst-returns/unfiled', id, `Marked not ${done.toLowerCase()}`)}><Undo2 size={13} /> Undo</button>
+              : !marking && !r.in_progress && r.with_gstr3b !== 'due' && <button className="btn btn-primary" style={smallBtn} onClick={() => setMarking(true)}><Check size={13} /> {r.pays ? 'Mark paid' : 'Mark filed'}</button>}
+          </span>
+        </div>
       </div>
       {marking && (
-        <div style={{ display: 'flex', gap: '6px', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', marginTop: '6px' }}>
-          <span style={muted}>Filed on</span>
+        <div style={{ display: 'flex', gap: '6px', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', marginTop: '8px' }}>
+          <span style={muted}>{done} on</span>
           <input type="date" style={{ ...input, width: 'auto', padding: '5px 8px' }} value={f.filed_on} onChange={e => setF({ ...f, filed_on: e.target.value })} />
-          <input style={{ ...input, width: '180px', padding: '5px 8px' }} value={f.note} onChange={e => setF({ ...f, note: e.target.value })} placeholder="ARN or note (optional)" />
-          <button className="btn btn-primary" style={smallBtn} disabled={busy} onClick={() => act('/gst-returns/filed', { ...id, ...f }, `${r.name} marked filed`)}>Save</button>
+          <input style={{ ...input, width: '200px', padding: '5px 8px' }} value={f.note} onChange={e => setF({ ...f, note: e.target.value })} placeholder={r.pays ? 'Challan (CPIN/CIN) or note' : 'ARN or note (optional)'} />
+          <button className="btn btn-primary" style={smallBtn} disabled={busy} onClick={() => act('/gst-returns/filed', { ...id, ...f }, `${r.name} · ${r.period_label}: marked ${done.toLowerCase()}`)}>Save</button>
           <button className="btn btn-secondary" style={smallBtn} onClick={() => setMarking(false)}>Cancel</button>
         </div>
       )}
@@ -69,11 +91,47 @@ function ReturnRow({ r, onChanged, showToast }) {
   );
 }
 
+/** "Paid everything up to <month>": for returns paid before this list existed. */
+function PaidUpTo({ onChanged, showToast }) {
+  const [month, setMonth] = useState('');
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    if (!month) return;
+    const [y, m] = month.split('-');
+    const name = new Date(Date.UTC(+y, +m - 1, 1)).toLocaleString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    if (!window.confirm(`Mark every GST return up to ${name} as paid (and GSTR-1s as filed), each on its due date?`)) return;
+    setBusy(true);
+    try {
+      const r = await post('/gst-returns/paid-up-to', { month });
+      onChanged(r);
+      showToast?.(r.marked ? `${r.marked} return${r.marked === 1 ? '' : 's'} marked up to ${name}` : `Nothing left to mark up to ${name}`, 'success');
+      setMonth('');
+    } catch (e) { showToast?.(e.message, 'error'); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', fontSize: '0.82rem' }}>
+      <span style={muted}>Already paid some before this list? Mark everything up to</span>
+      <input type="month" style={{ ...input, width: 'auto', padding: '5px 8px' }} value={month} max={todayISO().slice(0, 7)} onChange={e => setMonth(e.target.value)} />
+      <button className="btn btn-secondary" style={smallBtn} disabled={!month || busy} onClick={run}>Mark paid</button>
+    </div>
+  );
+}
+
 export default function SummaryBar({ summary: s, onOpenSetup, onOpenPeople, onChanged, showToast }) {
   const [open, setOpen] = useState(false);
   if (!s) return null;
-  const gst = s.gst || { plan: {}, returns: [] };
-  const nextReturn = gst.returns.find(r => !r.filed_on && r.return_type !== 'gstr1') || gst.returns.find(r => !r.filed_on);
+  const gst = s.gst || { plan: {}, returns: [], late: {} };
+  const late = gst.late || {};
+  const upcoming = gst.returns.filter(r => !r.filed_on && !r.overdue && !r.with_gstr3b);
+  const nextReturn = upcoming.find(r => r.pays) || upcoming[0];
+  // Late first (oldest at the top), then what is coming, then what is done (newest first).
+  const ordered = [
+    ...gst.returns.filter(r => !r.filed_on && (r.overdue || r.with_gstr3b === 'due')),
+    ...gst.returns.filter(r => !r.filed_on && !r.overdue && r.with_gstr3b !== 'due'),
+    ...gst.returns.filter(r => r.filed_on).reverse(),
+  ];
+  const openGst = () => setOpen(true);
   // The return still to file soonest: last month's until its 20th, then this month's.
   const due = s.returns.find(r => !r.gstr3b_past) || s.returns[s.returns.length - 1];
   const profit = s.profit;
@@ -95,9 +153,17 @@ export default function SummaryBar({ summary: s, onOpenSetup, onOpenPeople, onCh
           sub={profit.month.people_paise
             ? `After ${inr(profit.month.people_paise)} staff & freelancers · ${s.fy.label}: ${inr(profit.fy.profit_paise)}`
             : `No staff or freelancer pay added yet · ${s.fy.label}: ${inr(profit.fy.profit_paise)}`} />}
-        {nextReturn
-          ? <Tile name={`GST due ${day(nextReturn.due_on)}`} value={inr(nextReturn.gst_paise)} sub={`${nextReturn.name} · ${nextReturn.period_label}${nextReturn.in_progress ? ' so far' : ''}`}
-            tone={nextReturn.overdue ? 'red' : nextReturn.gst_paise > 0 ? 'yellow' : null} />
+        {late.count > 0 || late.filings > 0
+          ? <Tile name="GST late" value={inr(late.paise)} tone="red" onClick={openGst}
+            sub={[
+              late.count ? `${late.count} payment${late.count === 1 ? '' : 's'} late since ${day(late.oldest_due_on)}` : null,
+              late.filings ? `${late.filings} GSTR-1 not filed` : null,
+              nextReturn ? `next ${inr(nextReturn.to_pay_paise)} by ${day(nextReturn.due_on)}` : null,
+            ].filter(Boolean).join(' · ')} />
+          : nextReturn
+          ? <Tile name={`GST due ${day(nextReturn.due_on)}`} value={inr(nextReturn.to_pay_paise)} onClick={openGst}
+            sub={`${nextReturn.name} · ${nextReturn.period_label}${nextReturn.in_progress ? ' so far' : ''}`}
+            tone={nextReturn.to_pay_paise > 0 ? 'yellow' : null} />
           : <Tile name={`GST due ${day(due.gstr3b_due)}`} value={inr(due.gst_paise)} sub={`${due.month_name}${due.in_progress ? ' so far' : ''} · GSTR-3B${gst.plan.filing ? '' : ' · monthly dates'}`}
             tone={due.gst_paise > 0 ? 'yellow' : null} />}
         {people && <Tile name="Staff & freelancers due" value={inr(people.paise)} onClick={onOpenPeople}
@@ -111,7 +177,8 @@ export default function SummaryBar({ summary: s, onOpenSetup, onOpenPeople, onCh
         <button onClick={() => setOpen(!open)} style={{ all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', width: '100%' }}>
           {open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
           <strong style={{ fontSize: '0.9rem' }}>GST and compliance</strong>
-          <span style={{ ...muted, marginLeft: 'auto' }}>
+          <span style={{ ...muted, marginLeft: 'auto', textAlign: 'right' }}>
+            {(late.count > 0 || late.filings > 0) && <span style={{ color: RED }}>{inr(late.paise)} GST late · </span>}
             {s.checks.length ? <span style={overdueStyle}><AlertTriangle size={12} style={{ verticalAlign: '-2px' }} /> {s.checks.length} thing{s.checks.length === 1 ? '' : 's'} missing for GST invoices</span> : 'Nothing missing'}
             {s.drafts.count > 0 && ` · ${s.drafts.count} draft${s.drafts.count === 1 ? '' : 's'} waiting (${inr(s.drafts.paise)})`}
           </span>
@@ -121,10 +188,13 @@ export default function SummaryBar({ summary: s, onOpenSetup, onOpenPeople, onCh
             {gst.plan.filing ? (
               <div>
                 <div style={{ ...label, color: 'var(--text-muted)', marginBottom: '2px' }}>
-                  Returns ({gst.plan.filing === 'quarterly' ? 'quarterly, QRMP' : 'monthly'}) · on Today {gst.plan.remind_days} days before
+                  GST returns since {day(gst.track_from)} ({gst.plan.filing === 'quarterly' ? 'quarterly, QRMP' : 'monthly'}) · on Today {gst.plan.remind_days} days before
                 </div>
                 {gst.returns.length === 0 && <span style={muted}>Nothing due in the next 75 days.</span>}
-                {gst.returns.map(r => <ReturnRow key={r.key} r={r} onChanged={onChanged} showToast={showToast} />)}
+                {ordered.map(r => <ReturnRow key={r.key} r={r} onChanged={onChanged} showToast={showToast} />)}
+                <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '10px', marginTop: '2px' }}>
+                  <PaidUpTo onChanged={onChanged} showToast={showToast} />
+                </div>
               </div>
             ) : (
               <>
