@@ -13,9 +13,19 @@
  *
  * The amount shown is the GST on the invoices we issued in the period (output
  * tax). What is actually paid is less any input tax credit; the CA has that.
+ * Quarterly: a month's PMT-06 not paid by the time the quarter's GSTR-3B is
+ * due is paid with the GSTR-3B instead ("goes with GSTR-3B"), so it is not
+ * counted twice; once the GSTR-3B is marked paid, so are the PMT-06s it
+ * carried. A GSTR-3B's "to pay" is the quarter's GST less the PMT-06s paid
+ * (and, before its date, less those still to be paid on their own).
+ * GSTR-1 is a filing only: nothing to pay.
+ *
+ * Every return due from the start of the financial year reminders were
+ * switched on in is tracked: one not marked paid (or filed) after its due date
+ * is late. "Paid up to" marks a run of past returns at once.
  */
 
-import { AccountsError, GST_STATES, gstinState, todayIST, addDays, parseIsoDate, formatDate } from './util.js';
+import { AccountsError, GST_STATES, gstinState, todayIST, addDays, parseIsoDate, formatDate, financialYear } from './util.js';
 
 /** States whose quarterly GSTR-3B is due on the 22nd; everyone else the 24th. */
 const QRMP_22 = new Set(['22', '23', '24', '26', '27', '29', '30', '31', '32', '33', '34', '35', '36', '37']);
@@ -28,6 +38,12 @@ const pad = (n) => String(n).padStart(2, '0');
 const nextYm = (y, m) => (m === 12 ? [y + 1, 1] : [y, m + 1]);
 const ymDay = ([y, m], d) => `${y}-${pad(m)}-${pad(d)}`;
 const monthEnd = (y, m) => `${y}-${pad(m)}-${pad(new Date(Date.UTC(y, m, 0)).getUTCDate())}`;
+
+/** 1 April of the financial year a date is in. */
+const fyStart = (date) => `20${financialYear(date).slice(0, 2)}-04-01`;
+
+/** Returns due on or after this are tracked: from 1 April of the year reminders were switched on in. */
+export const trackFrom = (plan, today) => fyStart(plan.since || today);
 
 /** The filing settings with the usual days filled in. */
 export function gstPlan(settings) {
@@ -119,39 +135,85 @@ function allReturns(plan, today) {
 }
 
 /**
- * The returns worth showing, with their amounts and filed state:
- * window 'today' — not filed, due on or after reminders started, and inside
- * the reminder window (or overdue); window 'panel' — the same plus the ones
- * due in the next 75 days and those filed in the last 60.
+ * The returns worth showing, with their amounts and paid / filed state:
+ * window 'today' — not done, tracked, and inside the reminder window (or
+ * late); window 'panel' — every tracked return due up to 75 days ahead,
+ * done or not. `late` totals what is past its date and not marked.
  */
 export function gstReturns(db, settings, { today = todayIST(), window = 'today' } = {}) {
   const plan = gstPlan(settings);
-  if (!plan.filing) return { plan, returns: [] };
+  const late = { paise: 0, count: 0, filings: 0, oldest_due_on: null };
+  if (!plan.filing) return { plan, returns: [], late, track_from: null };
   const filed = new Map(db.prepare('SELECT * FROM gst_filings').all().map(r => [`${r.return_type}:${r.period_key}`, r]));
+  const from = trackFrom(plan, today);
   const remindFrom = addDays(today, plan.remind_days);
+  const all = allReturns(plan, today);
+  // GST per month, for the PMT-06 payments that come off a quarter's GSTR-3B.
+  const monthGst = new Map();
+  const gstOfMonth = (key) => {
+    if (!monthGst.has(key)) {
+      const [y, m] = key.split('-').map(Number);
+      const end = monthEnd(y, m);
+      monthGst.set(key, gstIn(db, `${key}-01`, end < today ? end : today).gst_paise);
+    }
+    return monthGst.get(key);
+  };
+  const isFiled = (x) => filed.get(`${x.return_type}:${x.period_key}`) || null;
+  // The quarter's GSTR-3B a PMT-06 month belongs to.
+  const quarter3b = (p) => all.find(q => q.return_type === 'gstr3b' && q.from <= p.from && q.to >= p.to);
   const returns = [];
-  for (const r of allReturns(plan, today)) {
-    const f = filed.get(`${r.return_type}:${r.period_key}`) || null;
-    const started = !plan.since || r.due_on >= plan.since;
+  for (const r of all) {
+    let f = isFiled(r);
+    let withReturn = null; // a PMT-06 settled by, or left to, the GSTR-3B
+    const q = r.return_type === 'pmt06' ? quarter3b(r) : null;
+    if (r.return_type === 'pmt06' && !f) {
+      const fq = q && isFiled(q);
+      if (fq) { f = { filed_on: fq.filed_on, note: 'Paid with GSTR-3B' }; withReturn = 'paid'; }
+      else if (q && q.due_on < today) withReturn = 'due';
+    }
+    const tracked = r.due_on >= from;
     let show;
-    if (window === 'today') show = !f && started && r.due_on <= remindFrom;
-    else show = f ? r.due_on >= addDays(today, -60) : (started && r.due_on <= remindFrom) || (r.due_on > today && r.due_on <= addDays(today, 75));
+    if (window === 'today') show = !f && !withReturn && tracked && r.due_on <= remindFrom;
+    else show = tracked && r.due_on <= addDays(today, 75);
     if (!show) continue;
-    // Tax for a quarter is what its invoices carried; a period not over yet counts invoices so far.
+    // Tax for a period is what its invoices carried; a period not over yet counts invoices so far.
     const g = gstIn(db, r.from, r.to < today ? r.to : today);
+    let toPay = r.return_type === 'gstr1' ? 0 : g.gst_paise;
+    let paidBefore = 0;
+    let separate = 0;
+    if (r.return_type === 'gstr3b' && plan.filing === 'quarterly') {
+      for (const p of all) {
+        if (p.return_type !== 'pmt06' || p.from < r.from || p.to > r.to) continue;
+        if (isFiled(p)) paidBefore += gstOfMonth(p.period_key);
+        else if (r.due_on >= today) separate += gstOfMonth(p.period_key); // still paid on its own
+      }
+      toPay = Math.max(0, g.gst_paise - paidBefore - separate);
+    }
+    const overdue = !f && !withReturn && r.due_on < today;
+    if (overdue) {
+      if (r.return_type === 'gstr1') late.filings += 1;
+      else { late.count += 1; late.paise += toPay; }
+      if (!late.oldest_due_on) late.oldest_due_on = r.due_on;
+    }
     returns.push({
       ...r,
       key: `${r.return_type}:${r.period_key}`,
       name: RETURN_NAMES[r.return_type],
+      pays: r.return_type !== 'gstr1',
       in_progress: r.to >= today,
-      overdue: !f && r.due_on < today,
+      overdue,
+      with_gstr3b: withReturn,
+      gstr3b_period_label: q?.period_label || null,
       days_left: Math.round((Date.parse(`${r.due_on}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000),
       filed_on: f?.filed_on || null,
       filed_note: f?.note || null,
       ...g,
+      paid_before_paise: paidBefore,
+      separate_paise: separate,
+      to_pay_paise: toPay,
     });
   }
-  return { plan, returns };
+  return { plan, returns, late, track_from: from };
 }
 
 export function markFiled(db, { return_type, period_key, filed_on, note = null, userId = null }, today = todayIST()) {
@@ -167,6 +229,32 @@ export function markFiled(db, { return_type, period_key, filed_on, note = null, 
     ON CONFLICT(return_type, period_key) DO UPDATE SET filed_on = excluded.filed_on, note = excluded.note, created_by = excluded.created_by`)
     .run(return_type, period_key, r.due_on, date, note ? String(note).trim().slice(0, 255) || null : null, userId);
   return { ...r, filed_on: date };
+}
+
+/**
+ * Mark every tracked return for a period ending by the end of `month`
+ * ('2026-07') paid or filed, on its due date (or today, if that is sooner),
+ * unless already marked. Returns how many were marked.
+ */
+export function markPaidUpTo(db, { month, note = null, userId = null }, today = todayIST()) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(month || ''))) throw new AccountsError('Choose a month, like 2026-07.');
+  const [y, m] = month.split('-').map(Number);
+  const end = monthEnd(y, m);
+  if (end >= today) throw new AccountsError('Choose a month that is over.');
+  const settings = db.prepare('SELECT * FROM billing_settings WHERE id = 1').get();
+  const plan = gstPlan(settings);
+  if (!plan.filing) throw new AccountsError('Set how you file GST in Setup first.');
+  const from = trackFrom(plan, today);
+  const text = (note ? String(note).trim().slice(0, 255) : '') || `Marked paid up to ${MONTHS[m - 1]} ${y}`;
+  const ins = db.prepare(`INSERT OR IGNORE INTO gst_filings (return_type, period_key, due_on, filed_on, note, created_by) VALUES (?, ?, ?, ?, ?, ?)`);
+  let marked = 0;
+  db.transaction(() => {
+    for (const r of allReturns(plan, today)) {
+      if (r.to > end || r.due_on < from) continue;
+      marked += ins.run(r.return_type, r.period_key, r.due_on, r.due_on < today ? r.due_on : today, text, userId).changes;
+    }
+  }).immediate();
+  return marked;
 }
 
 export function unmarkFiled(db, { return_type, period_key }) {
