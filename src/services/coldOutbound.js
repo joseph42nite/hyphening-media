@@ -7,11 +7,15 @@
  *   007 approves or rejects each → approved leads export as CSV for the
  *     client's sending tool (Titan or other mailboxes on secondary domains,
  *     connected to Instantly / Smartlead, or sent by hand)
+ *   Or, with sending tool "titan", the Ops Center sends them itself from the
+ *     client's Titan mailboxes and reads the replies (outboundTitan.js), dry
+ *     run until an admin turns it off; it records what happens through
+ *     recordEvent below, like any sending tool.
  *   The sending tool and the client's own booking tool post replies, bounces,
  *     unsubscribes and bookings to POST /api/outbound/events with the client's
  *     events key → the lead moves on; bounces and unsubscribes are suppressed.
  *
- * Nothing here sends email. Not the backlink outreach in outreach.js: that
+ * Nothing in this file sends email. Not the backlink outreach in outreach.js: that
  * one asks sites for links; this one sells the client's product.
  */
 
@@ -19,7 +23,7 @@ import crypto from 'crypto';
 import db from '../../database.js';
 
 export const MAILBOX_PROVIDERS = ['titan', 'google', 'microsoft', 'zoho', 'other'];
-export const SENDING_TOOLS = ['manual', 'instantly', 'smartlead', 'other'];
+export const SENDING_TOOLS = ['manual', 'titan', 'instantly', 'smartlead', 'other'];
 export const BOOKING_METHODS = ['own_tool', 'booking_link', 'reply_only'];
 export const DATA_SOURCES = ['directories', 'dataforseo', 'apollo', 'manual'];
 export const SUPPRESSION_REASONS = ['customer', 'unsubscribed', 'bounced', 'complaint', 'competitor', 'do_not_contact'];
@@ -94,6 +98,11 @@ function serializeSettings(row) {
     lead_source_notes: s.lead_source_notes || '',
     weekly_new_prospects: s.weekly_new_prospects ?? 30,
     has_events_key: !!s.events_key,
+    // Titan sending switches (outboundTitan.js); changed only by an admin, never by this save.
+    dry_run: row ? s.dry_run !== 0 : true,
+    paused: !!s.paused,
+    // The spreadsheet import's last sequence template (outboundImport.js).
+    sequence_template: parse(s.sequence_template, []),
     updated_by: s.updated_by || null,
     updated_at: s.updated_at || null,
   };
@@ -288,19 +297,24 @@ const cleanSequence = (seq) => (Array.isArray(seq) ? seq : []).slice(0, 6).map((
  * with the reason, never stored.
  */
 export function addLeadsFromRun(clientId, runId, leads = []) {
+  return insertLeads(clientId, leads, { runId });
+}
+
+/** The checks and insert behind addLeadsFromRun and the spreadsheet import (outboundImport.js). */
+export function insertLeads(clientId, leads = [], { runId = null, max = MAX_PROSPECTS_PER_RUN } = {}) {
   const settings = getOutboundSettings(clientId);
   const excluded = new Set(settings.excluded_countries.map((c) => c.toLowerCase()));
   const knownDomains = new Set(db.prepare('SELECT domain FROM outbound_leads WHERE client_id = ? AND domain IS NOT NULL').all(clientId).map((r) => r.domain));
   const insert = db.prepare(`
     INSERT OR IGNORE INTO outbound_leads (client_id, company, domain, country, industry, size_band, contact_name, contact_title,
-      contact_email, email_status, linkedin_url, signal, why_prospect, source_urls, score, tier, confidence, sequence, run_id)
+      contact_email, email_status, linkedin_url, signal, why_prospect, source_urls, score, tier, confidence, sequence, run_id, city, phone)
     VALUES (@client_id, @company, @domain, @country, @industry, @size_band, @contact_name, @contact_title,
-      @contact_email, @email_status, @linkedin_url, @signal, @why_prospect, @source_urls, @score, @tier, @confidence, @sequence, @run_id)
+      @contact_email, @email_status, @linkedin_url, @signal, @why_prospect, @source_urls, @score, @tier, @confidence, @sequence, @run_id, @city, @phone)
   `);
   const skipped = [];
   let added = 0;
   db.transaction(() => {
-    for (const l of (Array.isArray(leads) ? leads : []).slice(0, MAX_PROSPECTS_PER_RUN)) {
+    for (const l of (Array.isArray(leads) ? leads : []).slice(0, max)) {
       const company = str(l?.company, 200);
       const email = normEmail(l?.contact_email);
       const domain = normDomain(l?.domain) || normDomain(email);
@@ -322,6 +336,7 @@ export function addLeadsFromRun(clientId, runId, leads = []) {
         tier: [1, 2, 3].includes(Number(l?.tier)) ? Number(l.tier) : null,
         confidence: ['high', 'medium', 'low'].includes(l?.confidence) ? l.confidence : null,
         sequence: JSON.stringify(sequence), run_id: runId,
+        city: str(l?.city, 80), phone: str(l?.phone, 40),
       });
       if (r.changes) { added++; if (domain) knownDomains.add(domain); } else skipped.push({ lead: label, reason: 'email already a lead' });
     }
@@ -421,6 +436,12 @@ export function listEvents(clientId, limit = 50) {
   `).all(clientId, Math.min(Math.max(parseInt(limit, 10) || 50, 1), 200));
 }
 
+/** The sender line, postal address and opt-out line every cold email ends with. */
+export function emailFooter(settings) {
+  return [settings.sender_name && `${settings.sender_name}${settings.sender_title ? `, ${settings.sender_title}` : ''}`,
+    settings.postal_address, settings.opt_out_text || 'Not relevant? Reply "no" and I won\'t email again.'].filter(Boolean).join('\n');
+}
+
 const csvCell = (v) => {
   let s = v == null ? '' : String(v);
   // A cell starting with = + - @ runs as a formula in a spreadsheet.
@@ -439,8 +460,7 @@ export function exportApprovedCsv(clientId, { markInSequence = false, by = 'staf
   const leads = db.prepare("SELECT * FROM outbound_leads WHERE client_id = ? AND status = 'approved' ORDER BY id").all(clientId).map(serializeLead)
     .filter((l) => !isSuppressed(clientId, l.contact_email, l.domain));
   const steps = Math.max(1, ...leads.map((l) => l.sequence.length));
-  const footer = [settings.sender_name && `${settings.sender_name}${settings.sender_title ? `, ${settings.sender_title}` : ''}`,
-    settings.postal_address, settings.opt_out_text || 'Not relevant? Reply "no" and I won\'t email again.'].filter(Boolean).join('\n');
+  const footer = emailFooter(settings);
   const head = ['email', 'first_name', 'last_name', 'company_name', 'website', 'title', 'country'];
   for (let i = 1; i <= steps; i++) head.push(`step_${i}_day`, `step_${i}_subject`, `step_${i}_body`);
   const rows = [head.join(',')];

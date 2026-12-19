@@ -2,12 +2,15 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Play, RefreshCw, CheckCircle, XCircle, Download, Key, AlertTriangle } from 'lucide-react';
 import { API_BASE } from '../../api.js';
 import { api, card, muted, label } from './blogMonitorShared.js';
+import OutboundTitanCard from './OutboundTitanCard.jsx';
+import OutboundImportCard from './OutboundImportCard.jsx';
 
 /**
  * The Outbound tab: the Client Brain cards and cold outbound for any
  * marketing client. Cards say exactly what to add before they can run;
  * every lead and email waits here for approval; approved leads export as CSV
- * for the client's sending tool; replies, bounces and bookings come back
+ * for the client's sending tool (or, with sending tool Titan, the Ops Center
+ * sends them itself: OutboundTitanCard); replies, bounces and bookings come back
  * through the events link. Server side: src/routes/growth.js.
  */
 const STATUS_VIEWS = [
@@ -132,7 +135,7 @@ function LeadRow({ lead, open, onToggle, onDecide, onSave, onEvent, isAdmin }) {
         <div>
           {lead.score && <span style={{ ...pill(SCORE_COLOR[lead.score]), marginRight: '6px' }}>{lead.score}{lead.tier ? ` · T${lead.tier}` : ''}</span>}
           <strong>{lead.company}</strong>
-          <span style={muted}> · {lead.contact_name || 'general address'}{lead.contact_title ? `, ${lead.contact_title}` : ''} · {lead.contact_email}{lead.country ? ` · ${lead.country}` : ''}</span>
+          <span style={muted}> · {lead.contact_name || 'general address'}{lead.contact_title ? `, ${lead.contact_title}` : ''} · {lead.contact_email}{lead.phone ? ` · ${lead.phone}` : ''}{lead.city ? ` · ${lead.city}` : ''}{lead.country ? ` · ${lead.country}` : ''}</span>
           {lead.email_status !== 'valid' && <span style={{ ...muted, color: lead.email_status === 'invalid' ? '#f87171' : '#facc15' }}> · email {lead.email_status}</span>}
         </div>
         <span style={muted}>{lead.status.replace(/_/g, ' ')}{lead.last_event_at ? ` · ${when(lead.last_event_at)}` : ''}</span>
@@ -349,6 +352,9 @@ export default function OutboundTab({ auth, clients = [], showToast }) {
           ))}
         </div>
       )}
+
+      {!outboundBlocked && <OutboundImportCard key={`import${clientId}`} base={base} isAdmin={isAdmin} showToast={showToast} onChange={load} />}
+      {!outboundBlocked && <OutboundTitanCard key={clientId} base={base} isAdmin={isAdmin} showToast={showToast} onChange={load} />}
 
       {!outboundBlocked && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '20px' }}>
