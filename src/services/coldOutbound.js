@@ -101,6 +101,8 @@ function serializeSettings(row) {
     // Titan sending switches (outboundTitan.js); changed only by an admin, never by this save.
     dry_run: row ? s.dry_run !== 0 : true,
     paused: !!s.paused,
+    // The spreadsheet import's last sequence template (outboundImport.js).
+    sequence_template: parse(s.sequence_template, []),
     updated_by: s.updated_by || null,
     updated_at: s.updated_at || null,
   };
@@ -295,19 +297,24 @@ const cleanSequence = (seq) => (Array.isArray(seq) ? seq : []).slice(0, 6).map((
  * with the reason, never stored.
  */
 export function addLeadsFromRun(clientId, runId, leads = []) {
+  return insertLeads(clientId, leads, { runId });
+}
+
+/** The checks and insert behind addLeadsFromRun and the spreadsheet import (outboundImport.js). */
+export function insertLeads(clientId, leads = [], { runId = null, max = MAX_PROSPECTS_PER_RUN } = {}) {
   const settings = getOutboundSettings(clientId);
   const excluded = new Set(settings.excluded_countries.map((c) => c.toLowerCase()));
   const knownDomains = new Set(db.prepare('SELECT domain FROM outbound_leads WHERE client_id = ? AND domain IS NOT NULL').all(clientId).map((r) => r.domain));
   const insert = db.prepare(`
     INSERT OR IGNORE INTO outbound_leads (client_id, company, domain, country, industry, size_band, contact_name, contact_title,
-      contact_email, email_status, linkedin_url, signal, why_prospect, source_urls, score, tier, confidence, sequence, run_id)
+      contact_email, email_status, linkedin_url, signal, why_prospect, source_urls, score, tier, confidence, sequence, run_id, city, phone)
     VALUES (@client_id, @company, @domain, @country, @industry, @size_band, @contact_name, @contact_title,
-      @contact_email, @email_status, @linkedin_url, @signal, @why_prospect, @source_urls, @score, @tier, @confidence, @sequence, @run_id)
+      @contact_email, @email_status, @linkedin_url, @signal, @why_prospect, @source_urls, @score, @tier, @confidence, @sequence, @run_id, @city, @phone)
   `);
   const skipped = [];
   let added = 0;
   db.transaction(() => {
-    for (const l of (Array.isArray(leads) ? leads : []).slice(0, MAX_PROSPECTS_PER_RUN)) {
+    for (const l of (Array.isArray(leads) ? leads : []).slice(0, max)) {
       const company = str(l?.company, 200);
       const email = normEmail(l?.contact_email);
       const domain = normDomain(l?.domain) || normDomain(email);
@@ -329,6 +336,7 @@ export function addLeadsFromRun(clientId, runId, leads = []) {
         tier: [1, 2, 3].includes(Number(l?.tier)) ? Number(l.tier) : null,
         confidence: ['high', 'medium', 'low'].includes(l?.confidence) ? l.confidence : null,
         sequence: JSON.stringify(sequence), run_id: runId,
+        city: str(l?.city, 80), phone: str(l?.phone, 40),
       });
       if (r.changes) { added++; if (domain) knownDomains.add(domain); } else skipped.push({ lead: label, reason: 'email already a lead' });
     }

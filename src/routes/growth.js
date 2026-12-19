@@ -24,6 +24,7 @@ import {
   cardsFor, queueGrowthRun, cancelGrowthRun, getGrowthRun, applyGrowthRun, listRecommendations, setRecommendationStatus, MONITORS,
 } from '../services/growth.js';
 import { titanState, setSendSwitches, saveMailbox, testMailbox } from '../services/outboundTitan.js';
+import { importLeads } from '../services/outboundImport.js';
 import db from '../../database.js';
 
 const router = Router();
@@ -129,6 +130,20 @@ router.post('/:id/outbound/leads/:leadId/event', authorize('admin'), guard((req,
 }));
 
 router.get('/:id/outbound/events', authorize(...READ), guard((req, res) => res.json({ events: listEvents(id(req), req.query.limit), types: EVENT_TYPES })));
+
+/**
+ * A spreadsheet of contacts (CSV text) and one sequence template → leads to approve.
+ * { csv, sequence: [{ day, subject, body }], preview } ; preview stores nothing.
+ */
+router.post('/:id/outbound/import', authorize('admin'), guard((req, res) => {
+  const preview = req.body?.preview === true;
+  importLeads(id(req), { csv: req.body?.csv, sequence: req.body?.sequence, preview })
+    .then((r) => {
+      if (r.status === 200 && !preview) audit(req, 'outbound_import', 'outbound_lead', { added: r.added, skipped: r.skipped.length });
+      send(res, r);
+    })
+    .catch((err) => { console.error('[GROWTH] outbound import:', err); res.status(500).json({ error: 'Internal server error' }); });
+}));
 
 /** Approved leads as CSV for the sending tool. ?mark=1 also marks them in sequence. */
 router.get('/:id/outbound/export.csv', authorize('admin'), guard((req, res) => {

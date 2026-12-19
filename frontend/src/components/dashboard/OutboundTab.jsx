@@ -3,6 +3,7 @@ import { Play, RefreshCw, CheckCircle, XCircle, Download, Key, AlertTriangle } f
 import { API_BASE } from '../../api.js';
 import { api, card, muted, label } from './blogMonitorShared.js';
 import OutboundTitanCard from './OutboundTitanCard.jsx';
+import OutboundImportCard from './OutboundImportCard.jsx';
 
 /**
  * The Outbound tab: the Client Brain cards and cold outbound for any
@@ -134,7 +135,7 @@ function LeadRow({ lead, open, onToggle, onDecide, onSave, onEvent, isAdmin }) {
         <div>
           {lead.score && <span style={{ ...pill(SCORE_COLOR[lead.score]), marginRight: '6px' }}>{lead.score}{lead.tier ? ` · T${lead.tier}` : ''}</span>}
           <strong>{lead.company}</strong>
-          <span style={muted}> · {lead.contact_name || 'general address'}{lead.contact_title ? `, ${lead.contact_title}` : ''} · {lead.contact_email}{lead.country ? ` · ${lead.country}` : ''}</span>
+          <span style={muted}> · {lead.contact_name || 'general address'}{lead.contact_title ? `, ${lead.contact_title}` : ''} · {lead.contact_email}{lead.phone ? ` · ${lead.phone}` : ''}{lead.city ? ` · ${lead.city}` : ''}{lead.country ? ` · ${lead.country}` : ''}</span>
           {lead.email_status !== 'valid' && <span style={{ ...muted, color: lead.email_status === 'invalid' ? '#f87171' : '#facc15' }}> · email {lead.email_status}</span>}
         </div>
         <span style={muted}>{lead.status.replace(/_/g, ' ')}{lead.last_event_at ? ` · ${when(lead.last_event_at)}` : ''}</span>
@@ -352,6 +353,7 @@ export default function OutboundTab({ auth, clients = [], showToast }) {
         </div>
       )}
 
+      {!outboundBlocked && <OutboundImportCard key={`import${clientId}`} base={base} isAdmin={isAdmin} showToast={showToast} onChange={load} />}
       {!outboundBlocked && <OutboundTitanCard key={clientId} base={base} isAdmin={isAdmin} showToast={showToast} onChange={load} />}
 
       {!outboundBlocked && (
