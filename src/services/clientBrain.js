@@ -146,9 +146,27 @@ export function restoreBrainVersion(clientId, version, by) {
   return saveBrain(clientId, { sections, claims: parse(v.claims, []), learnings: parse(v.learnings, []) }, { by, note: `restored version ${version}` });
 }
 
-/** Sections with nothing in them, by key. */
+const UNKNOWN = /unknown:?\s*ask the client/i;
+
+/**
+ * True when a section only says it isn't known: a run writes "Unknown: ask the
+ * client" for what it couldn't find, and that must not pass as an answer. A
+ * person's own "No proof yet" does count: that is a decision.
+ */
+export function onlyUnknown(value) {
+  const s = text(value, MAX_SECTION);
+  if (!UNKNOWN.test(s)) return false;
+  return s.split('\n').filter((l) => !UNKNOWN.test(l)).join(' ').replace(/[\s|:*-]+/g, ' ').trim().length < 40;
+}
+
+/** Sections with nothing in them, or nothing but "unknown", by key. */
 export function missingSections(brain, keys = SECTION_KEYS) {
-  return keys.filter((k) => !text(brain.sections?.[k], MAX_SECTION));
+  return keys.filter((k) => !text(brain.sections?.[k], MAX_SECTION) || onlyUnknown(brain.sections[k]));
+}
+
+/** Sections that are filled but still have something to ask the client. */
+export function partlyUnknown(brain) {
+  return BRAIN_SECTIONS.filter((s) => UNKNOWN.test(brain.sections?.[s.key] || '') && !onlyUnknown(brain.sections[s.key])).map((s) => s.label);
 }
 
 function onboardingVoice(clientId) {

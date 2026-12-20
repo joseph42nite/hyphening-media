@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Check, X, ExternalLink, Moon, MessageSquare, ChevronDown, ChevronRight, RefreshCw, Copy } from 'lucide-react';
+import { Check, ExternalLink, Moon, MessageSquare, ChevronDown, ChevronRight, RefreshCw, Copy } from 'lucide-react';
 import { api, card, muted, label } from './blogMonitorShared.js';
 import FixNoteBox from './FixNoteBox.jsx';
+import { SkipButton, copyText, doneStyle } from './taskActions.jsx';
 
 /**
  * Site changes waiting on a person, for the SEO Monitor's selected client, in
@@ -17,55 +18,18 @@ const BUCKET_HINT = {
   retry: 'The bot made these but the build broke, a review rule caught a slip (a title too long, a claim word), or the deploy failed. Fix tonight tries again; add a note to steer it.',
   by_hand: "The bot can't do these: the file is off-limits to it, it needs facts that aren't in the code, or the night review wants a person to confirm what it says. Each says why. Make the change, then mark it done.",
 };
-const doneStyle = { border: '1px solid rgba(34, 197, 94, 0.4)', background: 'rgba(34, 197, 94, 0.2)', color: '#4ade80', fontWeight: 700 };
-const notDoingStyle = { border: '1px solid rgba(239, 68, 68, 0.4)', background: 'rgba(239, 68, 68, 0.18)', color: '#f87171', fontWeight: 700 };
-const inputStyle = { padding: '4px 8px', border: '1px solid rgba(223, 231, 224, 0.18)', borderRadius: '6px', fontSize: '0.75rem', background: 'rgba(5, 7, 10, 0.85)', color: 'var(--text-primary)', width: '180px' };
 const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body || {}) });
 
 /** A by-hand item as plain text, ready to paste into a ticket, a chat or a coding session. */
 function itemText(item, n) {
   return [
-    `${n ? `${n}. ` : ''}[${item.priority}${item.fleet === 'ads' ? ' · Ads' : ''}] ${item.issue}`,
+    `${n ? `${n}. ` : ''}[${item.priority}${item.fleet === 'ads' ? ' · Ads' : item.fleet === 'growth' ? ' · Outbound' : ''}] ${item.issue}`,
     item.page_url && `Page: ${item.page_url}`,
     item.campaign && `Campaign: ${item.campaign}`,
-    `What to change: ${item.steps}`,
+    item.steps && `What to change: ${item.steps}`,
     item.why && `Why the bot couldn't: ${item.why}`,
-    `(Finding ${item.key}, from the ${item.card} audit)`,
+    `(Finding ${item.key}, from ${item.fleet === 'growth' ? item.card : `the ${item.card} audit`})`,
   ].filter(Boolean).join('\n');
-}
-
-async function copyText(text, showToast, what) {
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch {
-    // Clipboard API blocked (e.g. not https): fall back to a hidden textarea.
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand('copy');
-    document.body.removeChild(ta);
-    if (!ok) return showToast('Could not copy: your browser blocked the clipboard', 'error');
-  }
-  showToast(`Copied ${what}`, 'success');
-}
-
-/** "Not doing" with its reason box, for an item or a whole bucket. */
-function SkipButton({ label: text, disabled, onSkip }) {
-  const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState('');
-  if (!open) return <button className="btn" style={notDoingStyle} disabled={disabled} onClick={() => setOpen(true)}><X size={13} /> {text}</button>;
-  const save = () => { if (reason.trim()) { onSkip(reason.trim()); setOpen(false); setReason(''); } };
-  return (
-    <span style={{ display: 'inline-flex', gap: '6px', flexWrap: 'wrap' }}>
-      <input autoFocus value={reason} onChange={e => setReason(e.target.value)} placeholder="Why not?" style={inputStyle}
-        onKeyDown={e => { if (e.key === 'Enter') save(); if (e.key === 'Escape') setOpen(false); }} />
-      <button className="btn btn-secondary" disabled={disabled || !reason.trim()} onClick={save}>Save</button>
-      <button className="btn btn-secondary" onClick={() => setOpen(false)}>Cancel</button>
-    </span>
-  );
 }
 
 function Item({ item, busy, act, showToast }) {
@@ -81,6 +45,7 @@ function Item({ item, busy, act, showToast }) {
         <div style={{ display: 'flex', gap: '8px', alignItems: 'baseline', flexWrap: 'wrap' }}>
           <span style={{ ...label, color: PRIORITY_COLOR[item.priority] }}>{item.priority}</span>
           {item.fleet === 'ads' && <span style={{ ...label, color: '#60a5fa' }}>Ads</span>}
+          {item.fleet === 'growth' && <span style={{ ...label, color: '#a5b4fc' }}>Outbound</span>}
           <strong style={{ fontSize: '0.9rem', overflowWrap: 'anywhere' }}>{item.issue}</strong>
         </div>
         <div style={{ fontSize: '0.85rem', marginTop: '4px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.steps}</div>
@@ -192,7 +157,7 @@ export default function SiteChangeBuckets({ showToast, clientId, clientName, onC
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', alignItems: 'flex-start' }}>
         <div>
           <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, textTransform: 'uppercase' }}>Site changes{clientName ? ` — ${clientName}` : ''}</h3>
-          <span style={muted}>Night fixes that need you, from the SEO and ads audits.</span>
+          <span style={muted}>Night fixes that need you, from the SEO and ads audits, and website changes the Outbound runs recommend.</span>
         </div>
         <button className="btn btn-secondary" onClick={load} title="Refresh"><RefreshCw size={14} /></button>
       </div>

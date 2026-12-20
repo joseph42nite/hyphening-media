@@ -11,7 +11,9 @@
  *   by_hand    every other failed fix: the file it needs is off-limits to the
  *              bot, it needs facts that aren't in the code (hours, map pin,
  *              case studies), the reviewer wants a person to confirm what it
- *              says, or it is unclear. A person does it.
+ *              says, or it is unclear. A person does it. Website changes the
+ *              Brain and Outbound runs recommend are here too (growthTasks.js,
+ *              key 'growth-<id>'); the night worker never takes those.
  *
  * The split reads fix_error: the worker writes the first two kinds with fixed
  * wording (scripts/seo_fix_worker.mjs). These are not Manual tasks, which keep
@@ -20,6 +22,7 @@
 
 import db from '../../database.js';
 import { recKey, parseRecKey, approveFixTonight } from './seoNight.js';
+import { openGrowthTasks, parseGrowthKey, closeGrowthTask } from './growthTasks.js';
 
 export const BUCKETS = [
   { key: 'needs_ok', label: 'Needs your OK' },
@@ -58,6 +61,7 @@ export function failedBucket(fixError) {
 }
 
 export function bucketOf(rec) {
+  if (rec.fleet === 'growth') return 'by_hand';
   if (rec.status === 'needs_007') return 'needs_ok';
   if (rec.status === 'fix_failed') return failedBucket(rec.fix_error);
   return null;
@@ -78,6 +82,7 @@ function rows(clientId) {
       WHERE r.superseded_by_audit_id IS NULL AND r.status IN ('needs_007', 'fix_failed') ${where}
     `).all(...args).map((r) => ({ ...r, fleet })));
   }
+  out.push(...openGrowthTasks(['site_change'], clientId));
   return out;
 }
 
@@ -86,7 +91,7 @@ const byUrgency = (a, b) => (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.
 /** One client's buckets: { buckets: [{ key, label, items }], total }. */
 export function listSiteChanges(clientId) {
   const items = rows(clientId).sort(byUrgency).map((r) => ({
-    key: String(recKey(r.fleet, r.id)),
+    key: r.key || String(recKey(r.fleet, r.id)),
     fleet: r.fleet,
     bucket: bucketOf(r),
     card: r.card,
@@ -145,10 +150,16 @@ export function closeSiteChange(key, how, { note = '', user } = {}) {
   const m = BUCKET_KEY.exec(String(key));
   if (m) {
     const items = bucketItems(Number(m[2]), m[1]);
-    if (!items.length) return { status: 409, error: 'Nothing left in this bucket' };
-    db.transaction(() => { for (const { k, rec } of items) close(k.table, rec.id); })();
-    return { status: 200, closed: items.length };
+    const growth = m[1] === 'by_hand' ? openGrowthTasks(['site_change'], Number(m[2])) : [];
+    if (!items.length && !growth.length) return { status: 409, error: 'Nothing left in this bucket' };
+    db.transaction(() => {
+      for (const { k, rec } of items) close(k.table, rec.id);
+      for (const g of growth) closeGrowthTask(g.id, how, { note: text, user });
+    })();
+    return { status: 200, closed: items.length + growth.length };
   }
+  const growthId = parseGrowthKey(key);
+  if (growthId) return closeGrowthTask(growthId, how, { note: text, user });
   const found = load(key);
   if (!found) return { status: 404, error: 'Site change not found' };
   if (!['needs_007', 'fix_failed'].includes(found.rec.status)) return { status: 409, error: `This is already ${found.rec.status}` };
@@ -169,7 +180,7 @@ export function retryAllTonight(clientId, user) {
 
 /** One line per client for the morning brief. */
 export function siteChangeSummaryLines() {
-  const clients = db.prepare('SELECT id, name FROM crm_clients WHERE is_active = 1 AND (seo_enabled = 1 OR ads_enabled = 1) ORDER BY id').all();
+  const clients = db.prepare('SELECT id, name FROM crm_clients WHERE is_active = 1 AND (seo_enabled = 1 OR ads_enabled = 1 OR outbound_enabled = 1) ORDER BY id').all();
   return clients.map((c) => {
     const n = countSiteChanges(c.id);
     const parts = [

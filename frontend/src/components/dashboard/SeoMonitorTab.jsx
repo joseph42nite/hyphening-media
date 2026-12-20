@@ -1939,6 +1939,14 @@ export default function SeoMonitorTab({ clients, showToast }) {
                               <> · found at #{comp.discovered_position ?? '?'} for “{comp.discovered_for_query}”</>
                             )}
                           </div>
+                          {comp.status === 'discovered' && comp.suggested_reason && (
+                            <div style={{ fontSize: '0.75rem', marginTop: '4px', color: '#fbbf24', overflowWrap: 'anywhere' }}>
+                              Suggested by Outbound: {comp.suggested_reason}{comp.suggested_replaces ? ` Could replace ${comp.suggested_replaces}: decide in the Outbound tab.` : ''}
+                            </div>
+                          )}
+                          {isRejected && comp.replaced_by && (
+                            <div style={{ fontSize: '0.75rem', marginTop: '4px', color: 'rgba(223, 231, 224, 0.6)' }}>Replaced by {comp.replaced_by}</div>
+                          )}
                           {isApproved && (
                             <div style={{ fontSize: '0.75rem', marginTop: '4px', fontWeight: 600, color: comp.gap ? '#4ade80' : 'rgba(223, 231, 224, 0.5)' }}
                               title="Latest backlink gap report against this competitor">

@@ -3,8 +3,8 @@
  * Growth worker: runs the Client Brain and Outbound monitor cards.
  *
  * Claims queued runs (claim_growth_runs). For each one it writes the client's
- * Brain as .agents/product-marketing.md and the run's facts as job.json into a
- * fresh folder, runs headless Claude with the marketing-skills plugin, reads
+ * Brain as .agents/product-marketing.md, what the other pages know about the
+ * client as .agents/research.md and the run's facts as job.json into a fresh folder, runs headless Claude with the marketing-skills plugin, reads
  * result.json and posts it back (submit_growth_result), or the reason it
  * couldn't (fail_growth_run). The sending-domain check needs no AI and runs
  * here directly. Nothing is emailed; leads wait for approval in the Outbound tab.
@@ -63,6 +63,7 @@ export async function runJob(job, { hookFn = hook, claude = runClaude, domains =
   try {
     await mkdir(path.join(dir, '.agents'), { recursive: true });
     await writeFile(path.join(dir, '.agents/product-marketing.md'), job.brain_markdown || '', 'utf8');
+    await writeFile(path.join(dir, '.agents/research.md'), job.research_markdown || 'No research on file yet.\n', 'utf8');
     await writeFile(path.join(dir, 'job.json'), JSON.stringify(jobFacts(job), null, 2), 'utf8');
     await log(job.run_id, `${job.card_key} for ${job.client.name}: running ${job.skills.join(', ')}`);
     const started = Date.now();

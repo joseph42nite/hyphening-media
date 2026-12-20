@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { RefreshCw, Check, X, ExternalLink } from 'lucide-react';
+import { RefreshCw, Check, X, ExternalLink, Copy } from 'lucide-react';
 import { api, card, muted, label } from './blogMonitorShared.js';
 import OutreachPanel from './OutreachPanel.jsx';
 import { gapSummary } from './outreachShared.js';
+import { copyText } from './taskActions.jsx';
 
 /**
- * Manual tasks: every open SEO and ads finding a person has to do by hand, one
+ * Manual tasks: every open SEO and ads finding a person has to do by hand, and
+ * what the Brain and Outbound runs need from the client or a person, one
  * client at a time: Outreach first (emails to send, OutreachPanel), then the
  * tasks grouped by where the work happens. Backlinks & off-site opens with which approved
  * competitors have had a backlink gap check. Shares the SEO Monitor's client
@@ -37,7 +39,7 @@ function GapLine({ competitors }) {
   );
 }
 
-function TaskRow({ task, isAdmin, assignees, busy, onAssign, onDone, onSkip }) {
+function TaskRow({ task, isAdmin, assignees, busy, onAssign, onDone, onSkip, onCopy }) {
   const [skipping, setSkipping] = useState(false);
   const [reason, setReason] = useState('');
   const disabled = busy === task.key;
@@ -76,6 +78,7 @@ function TaskRow({ task, isAdmin, assignees, busy, onAssign, onDone, onSkip }) {
         )}
         {!skipping ? (
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            <button className="btn btn-secondary" onClick={() => onCopy(task)} title="Copy this task as text"><Copy size={13} /> Copy</button>
             <button className="btn" style={doneStyle} disabled={disabled} onClick={() => onDone(task)}><Check size={13} /> Done</button>
             <button className="btn" style={notDoingStyle} disabled={disabled} onClick={() => setSkipping(true)}><X size={13} /> Not doing</button>
           </div>
@@ -135,6 +138,7 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
   const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body || {}) });
 
   const handlers = {
+    onCopy: (t) => copyText([t.issue, t.steps, t.page_url && `Page: ${t.page_url}`].filter(Boolean).join('\n'), showToast, 'the task'),
     onAssign: (t, to) => act(t, () => post(`/api/manual-tasks/${t.key}/assign`, { assigned_to: to }), to ? `Assigned to ${shortName(to)}` : 'Unassigned'),
     onDone: (t) => act(t, () => post(`/api/manual-tasks/${t.key}/done`), 'Marked done'),
     onSkip: (t, reason) => act(t, () => post(`/api/manual-tasks/${t.key}/skip`, { reason }), 'Marked not doing'),
@@ -149,7 +153,7 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
           <div style={{ minWidth: 0 }}>
             <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, textTransform: 'uppercase' }}>Manual tasks</h3>
-            <span style={muted}>Work a person has to do outside our code: Business Profile, directories and backlinks, GA4 and Search Console settings, ad accounts, the client's team. Site changes are in the SEO Monitor. Code changes go to the night fixes, new articles to the Keywords panel, and re-checks run on their own.</span>
+            <span style={muted}>Work a person has to do outside our code: Business Profile, directories and backlinks, GA4 and Search Console settings, ad accounts, the client's team, and what Outbound needs from the client. Site changes are in the SEO Monitor. Code changes go to the night fixes, new articles to the Keywords panel, and re-checks run on their own.</span>
           </div>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <select className="form-control" style={{ ...selectStyle, minWidth: '180px', fontSize: '0.85rem', fontWeight: 600 }} value={clientId} onChange={e => pickClient(e.target.value)}>

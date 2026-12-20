@@ -7,6 +7,8 @@
  *         Business Profile, Search Console, content...).
  *   Ads   the card marked it ad-account or business work (kind), or the night
  *         worker sorted it "not_code".
+ * Brain and Outbound: recommendations to ask the client or do by hand
+ *         (growthTasks.js, key 'growth-<id>').
  * Site changes (needing your OK, or failed night fixes) are not here: they
  * are in the SEO Monitor's Site changes buckets (src/services/siteChanges.js).
  * Findings a newer audit of the same card replaced (superseded) are left out.
@@ -16,8 +18,11 @@
 
 import db from '../../database.js';
 import { parseRecKey, recKey } from './seoNight.js';
+import { openGrowthTasks, parseGrowthKey, closeGrowthTask, assignGrowthTask } from './growthTasks.js';
 
 export const AREAS = [
+  { key: 'client', label: 'Ask the client' },
+  { key: 'outbound', label: 'Outbound' },
   { key: 'offsite', label: 'Backlinks & off-site' },
   { key: 'gbp', label: 'Google Business Profile' },
   { key: 'google', label: 'Search Console & analytics' },
@@ -45,6 +50,7 @@ export function assignees() {
 }
 
 export function areaFor(rec, fleet) {
+  if (fleet === 'growth') return rec.kind === 'ask_client' ? 'client' : 'outbound';
   if (WORKER_AREAS.includes(rec.manual_area)) return rec.manual_area;
   if (fleet === 'ads' && (rec.kind === 'ad_account' || rec.kind === 'business')) return rec.kind;
   if (fleet === 'ads') return 'ad_account';
@@ -67,7 +73,7 @@ function rows(clientId) {
     SELECT ${FIELDS}, r.kind, r.campaign_name, r.platform, a.agent_type AS card FROM ads_recommendations r
     JOIN ads_audits a ON a.id = r.audit_id WHERE ${ADS_MANUAL} ${where}
   `).all(...args).map((r) => ({ ...r, fleet: 'ads' }));
-  return [...seo, ...ads];
+  return [...seo, ...ads, ...openGrowthTasks(['ask_client', 'by_hand'], clientId)];
 }
 
 /**
@@ -77,7 +83,7 @@ function rows(clientId) {
  */
 export function listManualTasks(clientId) {
   const single = rows(clientId).map((r) => ({
-    key: String(recKey(r.fleet, r.id)),
+    key: r.key || String(recKey(r.fleet, r.id)),
     fleet: r.fleet,
     card: r.fleet === 'ads' ? `ads ${r.card}` : r.card,
     area: areaFor(r, r.fleet),
@@ -146,10 +152,12 @@ function withGroup({ k, rec }) {
 }
 
 export function assignManualTask(key, email) {
-  const found = load(key);
-  if (!found) return { status: 404, error: 'Task not found' };
+  const growthId = parseGrowthKey(key);
+  const found = growthId ? null : load(key);
+  if (!growthId && !found) return { status: 404, error: 'Task not found' };
   const to = email ? String(email).trim().toLowerCase() : null;
   if (to && !assignees().includes(to)) return { status: 400, error: `Can only assign to ${assignees().join(' or ')}` };
+  if (growthId) return assignGrowthTask(growthId, to);
   const set = db.prepare(`UPDATE ${found.k.table} SET assigned_to = ? WHERE id = ?`);
   for (const id of withGroup(found)) set.run(to, id);
   return { status: 200 };
@@ -157,6 +165,8 @@ export function assignManualTask(key, email) {
 
 /** done: the work is finished (completed). skip: not doing it, reason required (ignored). Applies to a merged task's whole group. */
 export function closeManualTask(key, how, { note = '', user } = {}) {
+  const growthId = parseGrowthKey(key);
+  if (growthId) return closeGrowthTask(growthId, how, { note, user });
   const found = load(key);
   if (!found) return { status: 404, error: 'Task not found' };
   if (found.rec.status !== 'open') return { status: 409, error: `This task is already ${found.rec.status}` };
@@ -174,7 +184,7 @@ export function closeManualTask(key, how, { note = '', user } = {}) {
 
 /** One line per client for the morning brief. */
 export function manualSummaryLines() {
-  const clients = db.prepare('SELECT id, name FROM crm_clients WHERE is_active = 1 AND (seo_enabled = 1 OR ads_enabled = 1) ORDER BY id').all();
+  const clients = db.prepare('SELECT id, name FROM crm_clients WHERE is_active = 1 AND (seo_enabled = 1 OR ads_enabled = 1 OR outbound_enabled = 1) ORDER BY id').all();
   return clients.map((c) => {
     const n = countManualTasks(c.id);
     return n.total ? `- ${c.name}: ${n.total} manual task(s), ${n.high} High` : null;

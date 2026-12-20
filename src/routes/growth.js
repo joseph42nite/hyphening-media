@@ -21,8 +21,10 @@ import {
   MAILBOX_PROVIDERS, SENDING_TOOLS, BOOKING_METHODS, DATA_SOURCES, SUPPRESSION_REASONS, EVENT_TYPES, DEFAULT_EXCLUDED,
 } from '../services/coldOutbound.js';
 import {
-  cardsFor, queueGrowthRun, cancelGrowthRun, getGrowthRun, applyGrowthRun, listRecommendations, setRecommendationStatus, MONITORS,
+  cardsFor, queueGrowthRun, cancelGrowthRun, getGrowthRun, applyGrowthRun, MONITORS,
 } from '../services/growth.js';
+import { listRecommendations, closeGrowthTask, reopenGrowthTask, setGrowthTaskKind } from '../services/growthTasks.js';
+import { contextFor, listCompetitorSuggestions, approvedCompetitors, decideCompetitor } from '../services/marketingContext.js';
 import { titanState, setSendSwitches, saveMailbox, testMailbox } from '../services/outboundTitan.js';
 import { importLeads } from '../services/outboundImport.js';
 import db from '../../database.js';
@@ -209,9 +211,9 @@ router.get('/:id/growth/runs/:runId', authorize(...READ), guard((req, res) => {
   return run ? res.json({ run }) : res.status(404).json({ error: 'Run not found' });
 }));
 
-/** Put a run's Brain proposal into the Brain: { keys } to choose sections (default: empty ones only). */
+/** Put a run's Brain proposal into the Brain: { keys, claims } to choose (default: empty sections, every sourced claim). */
 router.post('/:id/growth/runs/:runId/apply', authorize('admin'), guard((req, res) => {
-  const r = applyGrowthRun(id(req), parseInt(req.params.runId, 10), { keys: req.body?.keys }, who(req));
+  const r = applyGrowthRun(id(req), parseInt(req.params.runId, 10), { keys: req.body?.keys, claims: req.body?.claims }, who(req));
   if (r.status === 200) audit(req, 'growth_run_apply', 'client_brain', { run: req.params.runId, ...r.applied });
   send(res, r, (x) => ({ brain: x.brain, applied: x.applied }));
 }));
@@ -220,8 +222,33 @@ router.get('/:id/growth/recommendations', authorize(...READ), guard((req, res) =
   res.json({ recommendations: listRecommendations(id(req), { monitor: req.query.monitor, status: req.query.status ?? 'open' }) });
 }));
 
+/** { status: done | dismissed | open, note } closes or reopens it; { kind } moves it to another list. */
 router.patch('/:id/growth/recommendations/:recId', authorize('admin'), guard((req, res) => {
-  send(res, setRecommendationStatus(id(req), parseInt(req.params.recId, 10), req.body?.status));
+  const rec = parseInt(req.params.recId, 10);
+  const { status, note, kind } = req.body || {};
+  const opts = { clientId: id(req), user: req.user, note };
+  let r;
+  if (kind !== undefined) r = setGrowthTaskKind(rec, kind, opts);
+  else if (status === 'done') r = closeGrowthTask(rec, 'done', opts);
+  else if (status === 'dismissed') r = closeGrowthTask(rec, 'skip', opts);
+  else if (status === 'open') r = reopenGrowthTask(rec, opts);
+  else r = { status: 400, error: 'status must be done, dismissed or open' };
+  if (r.status === 200) audit(req, 'growth_recommendation_update', 'growth_recommendation', { rec, status, kind });
+  send(res, r);
+}));
+
+// ------------------------------------------------------------ in sync with the other pages
+
+/** What a run would read from the other pages right now, and the competitor suggestions waiting. */
+router.get('/:id/growth/context', authorize(...READ), guard((req, res) => {
+  res.json({ ...contextFor(id(req)), suggestions: listCompetitorSuggestions(id(req)), competitors: approvedCompetitors(id(req)) });
+}));
+
+/** { decision: add | replace | reject, replaces: domain }. Changes the one list SEO, Ads, link outreach and Outbound share. */
+router.post('/:id/growth/competitors/:competitorId/decide', authorize('admin'), guard((req, res) => {
+  const r = decideCompetitor(id(req), parseInt(req.params.competitorId, 10), req.body?.decision, { replaces: req.body?.replaces });
+  if (r.status === 200) audit(req, `competitor_${req.body.decision}`, 'client_competitor', { domain: r.domain, replaced: r.replaced });
+  send(res, r, (x) => ({ domain: x.domain, replaced: x.replaced }));
 }));
 
 export default router;
