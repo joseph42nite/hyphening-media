@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Play, RefreshCw, CheckCircle, XCircle, Download, Key, AlertTriangle } from 'lucide-react';
 import { API_BASE } from '../../api.js';
 import { api, card, muted, label } from './blogMonitorShared.js';
-import OutboundTitanCard from './OutboundTitanCard.jsx';
+import OutboundMailboxCard from './OutboundMailboxCard.jsx';
 import OutboundImportCard from './OutboundImportCard.jsx';
 import OutboundContextCard from './OutboundContextCard.jsx';
 import OutboundTasksCard from './OutboundTasksCard.jsx';
@@ -12,8 +12,8 @@ import ProposalReview from './ProposalReview.jsx';
  * The Outbound tab: the Client Brain cards and cold outbound for any
  * marketing client. Cards say exactly what to add before they can run;
  * every lead and email waits here for approval; approved leads export as CSV
- * for the client's sending tool (or, with sending tool Titan, the Ops Center
- * sends them itself: OutboundTitanCard); replies, bounces and bookings come back
+ * for the client's sending tool (or, with sending tool "Ops Center", the Ops Center
+ * sends them itself: OutboundMailboxCard); replies, bounces and bookings come back
  * through the events link. OutboundContextCard shows what the runs read from
  * the other pages; OutboundTasksCard is the recommendations, shared with
  * Manual tasks and Site changes. Server side: src/routes/growth.js.
@@ -324,7 +324,7 @@ export default function OutboundTab({ auth, clients = [], showToast }) {
       <OutboundTasksCard key={`tasks${clientId}`} base={base} clientName={client?.name} recs={recs} closed={closedRecs} isAdmin={isAdmin} busy={busy} act={act} showToast={showToast} />
 
       {!outboundBlocked && <OutboundImportCard key={`import${clientId}`} base={base} isAdmin={isAdmin} showToast={showToast} onChange={load} />}
-      {clientId && !outboundBlocked && <OutboundTitanCard key={clientId} base={base} isAdmin={isAdmin} showToast={showToast} onChange={load} />}
+      {clientId && !outboundBlocked && <OutboundMailboxCard key={clientId} base={base} isAdmin={isAdmin} showToast={showToast} onChange={load} />}
 
       {!outboundBlocked && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '20px' }}>
