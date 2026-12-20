@@ -44,6 +44,7 @@ const PROMPTS = {
     'Use the `product-marketing` skill from the marketing-skills plugin, and `customer-research` for the customer language section.',
     'Propose every section of the context doc from the client\'s website (read the homepage and the main product, pricing, about and case-study pages) and what the doc already says.',
     'Keep existing text that is good; fill gaps; mark anything you could not find as "Unknown: ask the client" rather than guessing. When you found nothing at all for a section, that phrase is the whole section: no filler around it.',
+    'Lines under "From brand and voice onboarding" are the client\'s own answers. Do not repeat or reword them: for that section write only what they leave out, or leave it out of "sections" when they cover it.',
     'Competitors: start from the ones in research.md. Proof: only results, numbers, named customers or case studies; product features are not proof.',
     'Claims: list only claims you can point to a page for, with that page as the source. Note limits the page gives (which plan includes it, what is an optional extra) in the claim itself.',
     ...RECS,
@@ -64,7 +65,9 @@ const PROMPTS = {
     '3. Score each hot, warm or cold, and tier 1 to 3, with one line on why them and the signal that makes now a good time.',
     `4. Draft a sequence of 3 emails (days 0, 3 and 8) per the cold-email skill: plain text, first email under about 80 words, subject 2 to 4 lowercase words, no links in email 1, one low-friction ask, written to that person and company. The ask: ${job.outbound.offer || 'see job.json'}.`,
     `   Booking: ${job.outbound.booking_method === 'booking_link' ? 'offer to send a time or a booking link in a reply; never paste the link in email 1' : job.outbound.booking_method === 'own_tool' ? 'offer to send a time to meet (the client books it in their own tool)' : 'ask for a reply'}.`,
-    `   Sign off as ${job.outbound.sender_name || 'the sender'}${job.outbound.sender_title ? `, ${job.outbound.sender_title}` : ''}, first name only. Do not add an address, unsubscribe line or signature block: we add the footer.`,
+    job.outbound.sending_tool === 'titan'
+      ? '   Several people send these, so end on the ask: no sign-off, no sender name or role anywhere in the email, no address, unsubscribe line or signature block. We add the name and role of whoever sends it.'
+      : `   Sign off as ${job.outbound.sender_name || 'the sender'}${job.outbound.sender_title ? `, ${job.outbound.sender_title}` : ''}, first name only. Do not add an address, unsubscribe line or signature block: we add the footer.`,
     '   Choose each angle from the problems in the context doc, what buyers search for and where competitors leave a gap (research.md). Say only what we do; leave the competitor out of the email.',
     ...RECS,
     'result.json: {"leads": [{"company": "...", "domain": "...", "country": "...", "industry": "...", "size_band": "...", "contact_name": "...", "contact_title": "...", "contact_email": "...", "email_status": "unverified", "linkedin_url": null, "signal": "...", "why_prospect": "...", "source_urls": ["https://..."], "score": "hot|warm|cold", "tier": 1, "confidence": "high|medium|low", "sequence": [{"day": 0, "subject": "...", "body": "..."}, {"day": 3, "subject": "...", "body": "..."}, {"day": 8, "subject": "...", "body": "..."}]}], "recommendations": [{"title": "...", "detail": "...", "priority": "high|medium|low", "kind": "ask_client|by_hand|site_change", "page_url": "the page to change, or null"}], "competitor_suggestions": [{"name": "...", "url": "https://...", "reason": "...", "source_url": "https://...", "replaces": "domain or null"}], "summary": "two lines: how many found, where, what was hard"}',

@@ -14,7 +14,7 @@ const pill = (color) => ({ display: 'inline-block', padding: '2px 8px', borderRa
 const btn = { padding: '4px 10px', fontSize: '0.78rem' };
 const when = (t) => (t ? new Date(`${String(t).replace(' ', 'T')}${/Z$/.test(t) ? '' : 'Z'}`).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '');
 const KIND = { sent: ['Sent', '#4ade80'], dry_run: ['Dry run', '#a5b4fc'], failed: ['Failed', '#f87171'], reply: ['Reply', '#facc15'], auto_reply: ['Out of office', 'var(--text-muted)'], bounce: ['Bounce', '#f87171'], unsubscribe: ['Unsubscribe', '#f87171'] };
-const EMPTY = { email: '', from_name: '', username: '', password: '', start_date: '', cap_start: 5, cap_step: 2, smtp_host: '', smtp_port: 465, imap_host: '', imap_port: 993 };
+const EMPTY = { email: '', from_name: '', from_title: '', username: '', password: '', start_date: '', cap_start: 5, cap_step: 2, smtp_host: '', smtp_port: 465, imap_host: '', imap_port: 993 };
 
 /** Where each provider's mailboxes log in. `hint` is what its login usually needs. */
 const PROVIDERS = {
@@ -122,7 +122,7 @@ export default function OutboundMailboxCard({ base, isAdmin, showToast, onChange
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', flexWrap: 'wrap' }}>
               <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                 <strong>{m.email}</strong> {!m.is_active && <span style={pill('var(--text-muted)')}>Not in use</span>}
-                <div style={muted}>{m.from_name} · {provider?.name || m.smtp_host}{m.has_password ? '' : ' · no password'}</div>
+                <div style={muted}>{m.from_name}{m.from_title ? `, ${m.from_title}` : ' (no role yet)'} · {provider?.name || m.smtp_host}{m.has_password ? '' : ' · no password'}</div>
               </div>
               {isAdmin && (
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
@@ -164,6 +164,7 @@ export default function OutboundMailboxCard({ base, isAdmin, showToast, onChange
             </Field>
             <Field name="Address (on a sending domain)"><input className="form-control" placeholder="name@sending-domain.com" {...f('email')} /></Field>
             <Field name="From name"><input className="form-control" placeholder="Joseph George" {...f('from_name')} /></Field>
+            <Field name="Role (in the signature)"><input className="form-control" placeholder="e.g. Founder" {...f('from_title')} /></Field>
             <Field name={form.id && form.has_password ? 'Password (saved; type to change)' : 'Password'}><input className="form-control" type="password" autoComplete="new-password" {...f('password')} /></Field>
           </Group>
           {form.provider && <p style={{ ...muted, margin: '8px 0 0' }}>{PROVIDERS[form.provider]?.hint || OTHER_HINT}</p>}

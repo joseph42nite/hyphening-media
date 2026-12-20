@@ -44,6 +44,25 @@ describe('Client Brain', () => {
   });
 });
 
+describe('Brand and voice answers in the Brain', () => {
+  it('count as the answer, each under one section, so nothing is asked twice', () => {
+    const c = Number(db.prepare(`INSERT INTO crm_clients (name, client_type, website_url, client_group, brand_audience_primary, brand_positioning, brand_editorial_do, brand_competitor_differentiation)
+      VALUES ('Onboarded', 'marketing', 'https://onboarded.example', 'b2b_saas', 'Forwarders in India', 'Air cargo specialists', '["Use plain words"]', '[{"name":"Acme","differentiator":"faster"}]')`).run().lastInsertRowid);
+    const brain = brainSvc.getBrain(c);
+    expect(brainSvc.missingSections(brain, ['target_audience', 'differentiation', 'competitors', 'brand_voice', 'pains'])).toEqual(['pains']);
+    const md = brainSvc.renderBrainMarkdown(c);
+    expect(md).toMatch(/## Ideal customer\n\nFrom brand and voice onboarding:\n- Primary audience: Forwarders in India/);
+    expect(md).toMatch(/## Voice\n\nFrom brand and voice onboarding:\n- Always: Use plain words/);
+    expect(md.match(/Forwarders in India/g)).toHaveLength(1);
+    expect(md).toMatch(/- How we differ: Acme: faster/);
+    expect(brainSvc.getBrain(saas).onboarding).toEqual({});
+  });
+  it('a paragraph that ends with an open question is still an answer', () => {
+    expect(brainSvc.onlyUnknown('Retyping the same shipment data into several airline portals. Real customer words: Unknown: ask the client.')).toBe(false);
+    expect(brainSvc.onlyUnknown('Testimonials: Unknown: ask the client.')).toBe(true);
+  });
+});
+
 describe('outbound setup', () => {
   it('refuses the main website domain as a sending domain', () => {
     const r = ob.saveOutboundSettings(saas, { sending_domains: ['mail.testfreight.example'] });
@@ -114,6 +133,8 @@ describe('a prospects run, start to finish', () => {
     expect(job.wanted).toBe(30);
     expect(jobFacts(job).brain_markdown).toBeUndefined();
     expect(buildPrompt(job)).toMatch(/Never guess an address/);
+    expect(buildPrompt(job)).toMatch(/Sign off as Asha/);
+    expect(buildPrompt({ ...job, outbound: { ...job.outbound, sending_tool: 'titan' } })).toMatch(/no sign-off, no sender name/);
     expect(buildPrompt(job)).toMatch(/UAE, India/);
   });
 
