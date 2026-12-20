@@ -125,6 +125,8 @@ function requirement(key, ctx) {
       return db.prepare('SELECT 1 FROM outbound_mailboxes WHERE client_id = ? AND is_active = 1').get(client.id) ? null
         : { key, label: 'A mailbox to send from', where: 'Outbound → Send from your mailboxes' };
     }
+    // Replies come back to the mailbox that sent the email, so no separate reply address is needed.
+    if (k === 'reply_owner_email' && ob.sending_tool === 'titan') return null;
     if (k === 'booking') ok = !!ob.booking_method && (ob.booking_method !== 'booking_link' || !!ob.booking_url);
     else if (Array.isArray(ob[k])) ok = ob[k].length > 0;
     else ok = !!ob[k];

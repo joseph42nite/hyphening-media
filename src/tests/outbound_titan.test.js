@@ -289,9 +289,9 @@ describe('mailboxes', () => {
     const box = (i) => db.prepare('SELECT * FROM outbound_mailboxes WHERE id = ?').get(i);
     const a = titan.buildEmail(c, l, box(mb), 1);
     expect(a.from).toContain('Omkar R');
-    expect(a.text).toContain('\n\nOmkar R, Sales lead\nMumbai 400001');
+    expect(a.text).toMatch(/\n\nOmkar R, Sales lead\n[^\n]+\nMumbai 400001/);
     expect(a.text).not.toContain('Shared');
-    expect(titan.buildEmail(c, l, box(second.id), 1).text).toContain('\n\nEugene F\nMumbai');
+    expect(titan.buildEmail(c, l, box(second.id), 1).text).toContain(`\n\nEugene F\n${db.prepare('SELECT name FROM crm_clients WHERE id = ?').get(c).name}\nMumbai`);
     titan.saveMailbox(c, { is_active: 0 }, mb);
     expect(box(mb).from_title).toBe('Sales lead');
     titan.saveMailbox(c, { from_title: '' }, mb);

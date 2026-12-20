@@ -141,10 +141,12 @@ export default function OutboundSetupForm({ settingsPath, customersPath, variant
         )}
       </div>
 
-      <div style={grid}>
+      {form.sending_tool === 'titan' ? (
+        <p style={{ margin: 0, fontSize: '0.8rem', ...ui.muted }}>Replies come back to the mailbox that sent the email, and show in the Outbound tab.</p>
+      ) : <div style={grid}>
         <div><label style={label}>Who answers replies</label><input className={ui.input} style={{ width: '100%' }} placeholder="Name" {...f('reply_owner_name')} /></div>
         <div><label style={label}>Their email</label><input type="email" className={ui.input} style={{ width: '100%' }} {...f('reply_owner_email')} /><span style={hint}>Positive replies go to a person, always.</span></div>
-      </div>
+      </div>}
 
       <div style={grid}>
         <div><label style={label}>Postal address for the footer</label><textarea className={ui.input} rows="2" style={{ width: '100%' }} {...f('postal_address')} /><span style={hint}>Required in commercial email in many countries.</span></div>
