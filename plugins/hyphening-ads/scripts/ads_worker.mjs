@@ -53,7 +53,7 @@ if (!SECRET) {
 }
 
 /**
- * The claude-ads skill that serves a run.
+ * The paid-ads skill that serves a run (the plugin was called claude-ads before 3.0.0).
  *
  * Taken from the claim, never derived. claude-ads names the full audit
  * 'ads-audit' while our card is 'audit', and every scheme that derives one from
@@ -94,7 +94,7 @@ async function buildPrompt(job) {
   ]);
 
   return [
-    `Use the \`${skillFor(job)}\` skill from the claude-ads plugin.`,
+    `Use the \`paid-ads:${skillFor(job)}\` skill from the paid-ads plugin.`,
     '',
     `You are running it for **${job.client_name}**, card "${job.agent_label}"`,
     `${job.platform ? `on ${job.platform}, ` : ''}for ${job.period_month}.`,

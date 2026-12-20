@@ -48,6 +48,12 @@ describe('versions', () => {
   });
 });
 
+describe('the paid-ads rename', () => {
+  it('tracks the installed paid-ads plugin under the claude-ads key', () => {
+    expect(p.PLUGINS['claude-ads'].install_id).toBe('paid-ads@ai-marketing-hub-claude-ads');
+  });
+});
+
 describe('from report to update', () => {
   let jobId;
 

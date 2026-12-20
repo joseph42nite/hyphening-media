@@ -5,7 +5,10 @@ by a skill from [AgriciDaniel/claude-ads](https://github.com/AgriciDaniel/claude
 — the same author as the `claude-seo` plugin already serving the SEO Monitor, so
 both fleets now work the same way end to end.
 
-This directory is **not** a plugin. It is the bridge between claude-ads and the
+The plugin was called `claude-ads` until 3.0.0 renamed it to `paid-ads`; the
+repo and marketplace kept the old name.
+
+This directory is **not** a plugin. It is the bridge between paid-ads and the
 Ops Center: the fact pack that feeds it, the reply contract that gets results
 back, and the worker that runs it.
 
@@ -13,7 +16,7 @@ back, and the worker that runs it.
 
 ```bash
 claude plugin marketplace add agricidaniel/claude-ads
-claude plugin install claude-ads@ai-marketing-hub-claude-ads
+claude plugin install paid-ads@ai-marketing-hub-claude-ads
 ```
 
 Then the worker, on the machine that will run the analyses:
@@ -40,7 +43,7 @@ Dashboard / scheduler
   └─ POST /api/clients/:id/ads/trigger/:agentType
        └─ row in ads_agent_runs (status: queued)   ← the dedupe slot
             └─ worker: claim_ads_runs  ────────────→ skill name + fact pack
-                 └─ claude CLI runs the claude-ads skill
+                 └─ claude CLI runs the paid-ads skill
                       └─ create_ads_audit  ────────→ ads_audits + ads_recommendations
                            └─ SSE → the dashboard card flips
 ```
@@ -113,6 +116,12 @@ Both plugins were audited before use (2026-09-21):
   telemetry, no author callback, no dynamic code execution, no access to `.ssh`,
   `.aws`, `.netrc` or the keychain. Its skills explicitly treat supplied exports
   and pages as untrusted data and refuse instructions embedded in them.
+  Audited at v2. For `paid-ads` 3.0.0 (2026-12-20) only a pattern scan of its
+  Python was done: no hooks, no `eval`/`exec` or shell calls, no telemetry, no
+  credential-folder access.
+- **paid-ads 3.x on an Intel Mac:** its local `claude-ads-core` tools have no
+  managed install there. The worker does not need them: it allows no shell
+  commands and the fact pack arrives already calculated.
 - **claude-seo** ships one `PostToolUse` hook that validates JSON-LD locally
   with no network access. It reads only the API credentials you provide, and
   every outbound host is a named API: Moz, Bing Webmaster, DataForSEO, Common
