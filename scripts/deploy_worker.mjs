@@ -92,7 +92,10 @@ export async function toolingOnlyGap(repo, manifest, serverHead, remoteHead) {
 
 /** rsync arguments for uploading <wt>/<local_dir> to <alias>:<remote_dir>. */
 export function rsyncArgs(d, wt) {
-  const args = ['-az', '--delete', '--itemize-changes', '-e', `ssh ${SSH_OPTS.join(' ')}`];
+  // --checksum: by default rsync skips a file whose size and modified time (to
+  // the second) match the server's, so a rollback built within a second of the
+  // deploy left the old .deployed-commit, and any same-sized page, live.
+  const args = ['-az', '--checksum', '--delete', '--itemize-changes', '-e', `ssh ${SSH_OPTS.join(' ')}`];
   // Protected paths on the server are neither deleted nor replaced: folders and files that aren't the site's.
   for (const p of d.protect || []) args.push('--filter', `P ${p}`);
   for (const p of d.exclude || []) args.push('--exclude', p);
