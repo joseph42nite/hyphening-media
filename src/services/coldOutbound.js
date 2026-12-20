@@ -260,10 +260,26 @@ export function isSuppressed(clientId, email, domain) {
  */
 export function contactBlock(clientId, email, domain) {
   if (isSuppressed(clientId, email, domain)) return 'on the do-not-contact list';
+  if (onDomains(competitorDomains(clientId), email, domain)) return 'a competitor';
+  if (onDomains(linkOutreachDomains(clientId), email, domain)) return 'already being contacted for a link';
+  return null;
+}
+
+/** Whether the email or domain is one of these domains, or under one. */
+function onDomains(list, email, domain) {
   const hosts = [normDomain(domain), normDomain(email)].filter(Boolean);
-  const hit = (list) => hosts.some((h) => list.some((d) => h === d || h.endsWith(`.${d}`)));
-  if (hit(competitorDomains(clientId))) return 'a competitor';
-  if (hit(linkOutreachDomains(clientId))) return 'already being contacted for a link';
+  return hosts.some((h) => list.some((d) => h === d || h.endsWith(`.${d}`)));
+}
+
+/**
+ * The same check for a lead already approved, before each send and at export:
+ * { stop: reason } ends it; { hold: reason } waits, because a competitor a run
+ * only suggested is still for a person to decide. Null: fine to send.
+ */
+export function sendBlock(clientId, email, domain) {
+  if (isSuppressed(clientId, email, domain)) return { stop: 'on the do-not-contact list' };
+  if (onDomains(competitorDomains(clientId, { decided: true }), email, domain)) return { stop: 'a competitor' };
+  if (onDomains(competitorDomains(clientId), email, domain)) return { hold: 'suggested as a competitor' };
   return null;
 }
 
@@ -490,7 +506,7 @@ const csvCell = (v) => {
 export function exportApprovedCsv(clientId, { markInSequence = false, by = 'staff' } = {}) {
   const settings = getOutboundSettings(clientId);
   const leads = db.prepare("SELECT * FROM outbound_leads WHERE client_id = ? AND status = 'approved' ORDER BY id").all(clientId).map(serializeLead)
-    .filter((l) => !isSuppressed(clientId, l.contact_email, l.domain));
+    .filter((l) => !sendBlock(clientId, l.contact_email, l.domain));
   const steps = Math.max(1, ...leads.map((l) => l.sequence.length));
   const footer = emailFooter(settings);
   const head = ['email', 'first_name', 'last_name', 'company_name', 'website', 'title', 'country'];

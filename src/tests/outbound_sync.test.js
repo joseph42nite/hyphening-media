@@ -161,6 +161,21 @@ describe('who may be emailed, and what it may say', () => {
     const l = ob.listLeads(id).find((x) => x.company === 'Co later');
     expect(ob.decideLead(id, l.id, 'approve').error).toMatch(/a competitor/);
   });
+
+  it('checks again before sending: a confirmed competitor stops, a suggested one waits', () => {
+    ob.insertLeads(id, [lead('midway')]);
+    const l = ob.listLeads(id).find((x) => x.company === 'Co midway');
+    expect(ob.decideLead(id, l.id, 'approve').status).toBe(200);
+    const inCsv = () => ob.exportApprovedCsv(id).csv.includes('a@midway.example');
+    expect(inCsv()).toBe(true);
+    ctx.suggestCompetitors(id, [{ name: 'Midway', url: 'midway.example', reason: 'r', source_url: 'https://x.example' }]);
+    expect(ob.sendBlock(id, 'a@midway.example')).toEqual({ hold: 'suggested as a competitor' });
+    expect(inCsv()).toBe(false);
+    ctx.decideCompetitor(id, comp('midway.example').id, 'reject');
+    expect(inCsv()).toBe(true);
+    ctx.decideCompetitor(id, competitor('newrival.example', 'discovered'), 'add');
+    expect(ob.sendBlock(id, 'a@newrival.example')).toEqual({ stop: 'a competitor' });
+  });
 });
 
 describe('one recommendation, every page', () => {

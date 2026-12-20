@@ -27,7 +27,7 @@
 import crypto from 'crypto';
 import db from '../../database.js';
 import { encrypt, decrypt } from './encryption.js';
-import { getOutboundSettings, recordEvent, isSuppressed, emailFooter, normEmail, normDomain } from './coldOutbound.js';
+import { getOutboundSettings, recordEvent, sendBlock, emailFooter, normEmail, normDomain } from './coldOutbound.js';
 
 const MAX_FAILURES = 3;
 const POLL_LOOKBACK_DAYS = 14;
@@ -263,10 +263,9 @@ function nextLead(clientId, mailbox, now, dryRun) {
       db.prepare('UPDATE outbound_leads SET next_send_at = NULL WHERE id = ?').run(l.id);
       continue;
     }
-    if (isSuppressed(clientId, l.contact_email, l.domain)) {
-      db.prepare("UPDATE outbound_leads SET send_stopped = 'on the do-not-contact list', next_send_at = NULL WHERE id = ?").run(l.id);
-      continue;
-    }
+    const block = sendBlock(clientId, l.contact_email, l.domain);
+    if (block?.stop) db.prepare('UPDATE outbound_leads SET send_stopped = ?, next_send_at = NULL WHERE id = ?').run(block.stop, l.id);
+    if (block) continue;
     if (dryRun && db.prepare("SELECT 1 FROM outbound_messages WHERE lead_id = ? AND kind = 'dry_run' AND step = ?").get(l.id, l.send_step + 1)) continue;
     return l;
   }

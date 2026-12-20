@@ -134,12 +134,15 @@ export function contextFor(clientId) {
 
 // ------------------------------------------------------------ competitors
 
-/** Domains that are never a prospect: approved competitors, swapped-out ones, and suggestions waiting for a decision. */
-export function competitorDomains(clientId) {
+/**
+ * Domains that are never a prospect: approved competitors, swapped-out ones,
+ * and suggestions waiting for a decision (left out with { decided: true }).
+ */
+export function competitorDomains(clientId, { decided = false } = {}) {
   return db.prepare(`
     SELECT domain FROM client_competitors
-    WHERE client_id = ? AND (status = 'approved' OR replaced_by IS NOT NULL OR (status = 'discovered' AND suggested_at IS NOT NULL))
-  `).all(clientId).map((r) => r.domain);
+    WHERE client_id = ? AND (status = 'approved' OR replaced_by IS NOT NULL OR (? = 0 AND status = 'discovered' AND suggested_at IS NOT NULL))
+  `).all(clientId, decided ? 1 : 0).map((r) => r.domain);
 }
 
 /** Sites the link outreach is already writing to (outreach.js): a sales email on top would clash. */
