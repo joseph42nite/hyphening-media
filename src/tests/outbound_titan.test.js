@@ -109,7 +109,7 @@ describe('approval, tool and pause', () => {
   it('sends nothing unless the sending tool is Titan, or when paused', async () => {
     const other = setup({ tool: 'instantly' });
     lead(other.c);
-    expect((await titan.sendDueForClient(other.c, WED_11)).reason).toBe('sending tool is not Titan');
+    expect((await titan.sendDueForClient(other.c, WED_11)).reason).toBe('sending tool is not the Ops Center');
     const p = setup();
     lead(p.c);
     titan.setSendSwitches(p.c, { paused: true }, 'test');
@@ -266,6 +266,40 @@ describe('mailboxes', () => {
     expect(r.mailbox.password_enc).toBeUndefined();
     expect(r.mailbox).toMatchObject({ has_password: true, smtp_host: 'smtp.titan.email', smtp_port: 465, imap_host: 'imap.titan.email', imap_port: 993 });
     expect(db.prepare('SELECT password_enc FROM outbound_mailboxes WHERE id = ?').get(r.mailbox.id).password_enc).not.toContain('secret-pw');
+  });
+  it('editing with a blank login keeps using the address, and repairs one saved as "null"', () => {
+    const { c, mb } = setup();
+    const get = () => db.prepare('SELECT * FROM outbound_mailboxes WHERE id = ?').get(mb);
+    const listed = titan.listMailboxes(c)[0];
+    expect(titan.saveMailbox(c, { ...listed, username: null, password: '' }, mb).status).toBe(200);
+    expect(get().username).toBeNull();
+    expect(titan.smtpOptions(get()).auth).toEqual({ user: listed.email, pass: 'pw' });
+    db.prepare("UPDATE outbound_mailboxes SET username = 'null' WHERE id = ?").run(mb);
+    expect(titan.imapOptions(get()).auth.user).toBe(listed.email);
+    expect(titan.listMailboxes(c)[0].username).toBeNull();
+    titan.saveMailbox(c, { username: 'null' }, mb);
+    expect(get().username).toBeNull();
+  });
+  it('works with any provider and never connects without TLS', () => {
+    const { c, mb } = setup();
+    const get = () => db.prepare('SELECT * FROM outbound_mailboxes WHERE id = ?').get(mb);
+    titan.saveMailbox(c, { smtp_host: 'smtpout.secureserver.net', imap_host: 'imap.secureserver.net' }, mb);
+    expect(titan.smtpOptions(get())).toMatchObject({ host: 'smtpout.secureserver.net', port: 465, secure: true });
+    expect(titan.imapOptions(get())).toMatchObject({ host: 'imap.secureserver.net', port: 993, secure: true });
+    titan.saveMailbox(c, { smtp_port: 587, imap_port: 143 }, mb);
+    expect(titan.smtpOptions(get())).toMatchObject({ secure: false, requireTLS: true });
+    expect(titan.imapOptions(get())).toMatchObject({ secure: false, doSTARTTLS: true });
+  });
+  it('shows the mail server\'s reason, and forgets a test once the login changes', async () => {
+    const { c, mb } = setup();
+    const result = () => titan.listMailboxes(c)[0].last_test_result;
+    titan._setFactories({ imap: async () => ({ connect: async () => { throw Object.assign(new Error('Command failed'), { responseText: 'Invalid credentials', authenticationFailed: true }); } }) });
+    await titan.testMailbox(c, mb);
+    expect(result()).toBe('SMTP ok; IMAP failed: Invalid credentials');
+    titan.saveMailbox(c, { from_name: 'New Name' }, mb);
+    expect(result()).toContain('Invalid credentials');
+    titan.saveMailbox(c, { password: 'new' }, mb);
+    expect(result()).toBeNull();
   });
   it('a client cannot turn dry run off by saving the setup form', () => {
     const { c } = setup({ live: false });

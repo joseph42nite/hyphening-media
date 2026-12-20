@@ -1,6 +1,8 @@
 /**
- * Outbound's "Titan (automatic)" sending tool: the Ops Center sends approved
- * leads' drafted sequences from the client's own Titan mailboxes and reads
+ * Outbound's "Ops Center (automatic)" sending tool, stored as 'titan' (the
+ * first provider it supported). It works with any mailbox that takes a
+ * password over SMTP and IMAP: GoDaddy, Titan, Google, Zoho and others. The
+ * Ops Center sends approved leads' drafted sequences from the client's own mailboxes and reads
  * those inboxes for replies and bounces. Part of cold outbound
  * (coldOutbound.js), not a separate system: leads, sequences, approval, the
  * do-not-contact list and the footer are Outbound's own, and every sent,
@@ -123,9 +125,12 @@ export function unsubscribeByToken(clientId, leadId, token) {
 // ------------------------------------------------------------ mailboxes
 const mailboxKey = () => process.env.OUTBOUND_MAILBOX_KEY || process.env.CLIENT_CREDENTIALS_KEY || '';
 
+/** The saved login, or null for "use the address". An older save could store an empty login as the text "null". */
+const loginName = (m) => (m.username && m.username !== 'null' ? m.username : null);
+
 function publicMailbox(m, clientCap, now = new Date()) {
   const { password_enc, ...rest } = m;
-  return { ...rest, has_password: !!password_enc, cap_today: dailyCap(m, clientCap, now), sent_today: sentToday(m.id, now) };
+  return { ...rest, username: loginName(m), has_password: !!password_enc, cap_today: dailyCap(m, clientCap, now), sent_today: sentToday(m.id, now) };
 }
 
 export function listMailboxes(clientId, now = new Date()) {
@@ -139,12 +144,12 @@ export function saveMailbox(clientId, body = {}, mailboxId = null) {
   if (!client) return { status: 404, error: 'Client not found' };
   const cur = mailboxId ? db.prepare('SELECT * FROM outbound_mailboxes WHERE id = ? AND client_id = ?').get(mailboxId, clientId) : {};
   if (mailboxId && !cur) return { status: 404, error: 'Mailbox not found' };
-  const pick = (k, d) => (body[k] !== undefined && body[k] !== '' ? body[k] : (cur[k] ?? d));
+  const pick = (k, d) => (body[k] != null && body[k] !== '' ? body[k] : (cur[k] ?? d));
   const int = (v, d) => (Number.isFinite(parseInt(v, 10)) ? Math.max(0, parseInt(v, 10)) : d);
   const m = {
     email: normEmail(pick('email', '')),
     from_name: String(pick('from_name', '')).trim().slice(0, 120),
-    username: body.username !== undefined ? (String(body.username).trim() || null) : (cur.username ?? null),
+    username: body.username !== undefined ? loginName({ username: String(body.username ?? '').trim() }) : loginName(cur),
     smtp_host: String(pick('smtp_host', 'smtp.titan.email')).trim(),
     smtp_port: int(pick('smtp_port', 465), 465),
     imap_host: String(pick('imap_host', 'imap.titan.email')).trim(),
@@ -166,11 +171,15 @@ export function saveMailbox(clientId, body = {}, mailboxId = null) {
     if (!mailboxKey()) return { status: 400, error: 'Set OUTBOUND_MAILBOX_KEY on the server before saving a mailbox password' };
     passwordEnc = encrypt(String(body.password), mailboxKey());
   }
+  // A test result only counts for the login it was run with.
+  const loginChanged = !!mailboxId && (!!body.password || m.username !== (cur.username ?? null)
+    || ['email', 'smtp_host', 'smtp_port', 'imap_host', 'imap_port'].some(k => m[k] !== cur[k]));
   try {
     if (mailboxId) {
       db.prepare(`UPDATE outbound_mailboxes SET email = @email, from_name = @from_name, username = @username, smtp_host = @smtp_host,
         smtp_port = @smtp_port, imap_host = @imap_host, imap_port = @imap_port, start_date = @start_date, cap_start = @cap_start,
         cap_step = @cap_step, is_active = @is_active, password_enc = @password_enc WHERE id = @id`).run({ ...m, password_enc: passwordEnc, id: mailboxId });
+      if (loginChanged) db.prepare('UPDATE outbound_mailboxes SET last_test_at = NULL, last_test_result = NULL, last_poll_error = NULL WHERE id = ?').run(mailboxId);
     } else {
       mailboxId = db.prepare(`INSERT INTO outbound_mailboxes (client_id, email, from_name, username, smtp_host, smtp_port, imap_host, imap_port,
         start_date, cap_start, cap_step, is_active, password_enc) VALUES (@client_id, @email, @from_name, @username, @smtp_host, @smtp_port,
@@ -187,12 +196,28 @@ export function saveMailbox(clientId, body = {}, mailboxId = null) {
 function auth(m) {
   if (!m.password_enc) throw new Error('No password saved for this mailbox');
   if (!mailboxKey()) throw new Error('OUTBOUND_MAILBOX_KEY is not set on the server');
-  return { user: m.username || m.email, pass: decrypt(m.password_enc, mailboxKey()) };
+  return { user: loginName(m) || m.email, pass: decrypt(m.password_enc, mailboxKey()) };
+}
+
+/** Always encrypted: TLS from the start on the usual ports (465, 993), otherwise STARTTLS is required. */
+export function smtpOptions(m) {
+  const secure = m.smtp_port === 465;
+  return { host: m.smtp_host, port: m.smtp_port, secure, ...(secure ? {} : { requireTLS: true }), auth: auth(m) };
+}
+export function imapOptions(m) {
+  const secure = m.imap_port === 993;
+  return { host: m.imap_host, port: m.imap_port, secure, ...(secure ? {} : { doSTARTTLS: true }), auth: auth(m), logger: false };
+}
+
+/** The mail server's own words: imapflow's message is only "Command failed" and keeps the reason in responseText. */
+export function mailError(err) {
+  const reason = err?.responseText || err?.message || String(err);
+  return err?.authenticationFailed && !/auth|login|credential|password/i.test(reason) ? `Login rejected: ${reason}` : reason;
 }
 
 // Swappable in tests, so nothing reaches a real mail server.
-let makeTransport = async (m) => (await import('nodemailer')).default.createTransport({ host: m.smtp_host, port: m.smtp_port, secure: true, auth: auth(m) });
-let makeImap = async (m) => new (await import('imapflow')).ImapFlow({ host: m.imap_host, port: m.imap_port, secure: true, auth: auth(m), logger: false });
+let makeTransport = async (m) => (await import('nodemailer')).default.createTransport(smtpOptions(m));
+let makeImap = async (m) => new (await import('imapflow')).ImapFlow(imapOptions(m));
 export function _setFactories({ transport, imap } = {}) {
   if (transport) makeTransport = transport;
   if (imap) makeImap = imap;
@@ -203,8 +228,8 @@ export async function testMailbox(clientId, mailboxId) {
   const m = db.prepare('SELECT * FROM outbound_mailboxes WHERE id = ? AND client_id = ?').get(mailboxId, clientId);
   if (!m) return { status: 404, error: 'Mailbox not found' };
   const out = { smtp: 'ok', imap: 'ok' };
-  try { const t = await makeTransport(m); await t.verify(); t.close?.(); } catch (err) { out.smtp = `failed: ${err.message}`; }
-  try { const c = await makeImap(m); await c.connect(); await c.logout(); } catch (err) { out.imap = `failed: ${err.message}`; }
+  try { const t = await makeTransport(m); await t.verify(); t.close?.(); } catch (err) { out.smtp = `failed: ${mailError(err).slice(0, 220)}`; }
+  try { const c = await makeImap(m); await c.connect(); await c.logout(); } catch (err) { out.imap = `failed: ${mailError(err).slice(0, 220)}`; }
   db.prepare("UPDATE outbound_mailboxes SET last_test_at = datetime('now'), last_test_result = ? WHERE id = ?").run(`SMTP ${out.smtp}; IMAP ${out.imap}`.slice(0, 500), m.id);
   return { status: 200, ...out };
 }
@@ -316,7 +341,7 @@ export async function sendDueForClient(clientId, now = new Date()) {
   const client = db.prepare('SELECT outbound_enabled FROM crm_clients WHERE id = ?').get(clientId);
   const settings = getOutboundSettings(clientId);
   if (!client?.outbound_enabled) { out.reason = 'outbound is off'; return out; }
-  if (settings.sending_tool !== 'titan') { out.reason = 'sending tool is not Titan'; return out; }
+  if (settings.sending_tool !== 'titan') { out.reason = 'sending tool is not the Ops Center'; return out; }
   if (settings.paused) { out.reason = 'paused'; return out; }
   if (!isSendingWindow(now)) { out.reason = 'outside sending hours'; return out; }
   const dryRun = isDryRun(clientId);
@@ -465,7 +490,7 @@ export async function pollOutboundMailboxes(now = new Date()) {
     const boxes = db.prepare(`SELECT * FROM outbound_mailboxes WHERE is_active = 1 AND password_enc IS NOT NULL AND client_id IN (${ids.map(() => '?').join(',')})`).all(...ids);
     for (const m of boxes) {
       try { await pollMailbox(m, now); } catch (err) {
-        db.prepare('UPDATE outbound_mailboxes SET last_poll_error = ?, last_polled_at = ? WHERE id = ?').run(String(err.message).slice(0, 300), sqlTime(now), m.id);
+        db.prepare('UPDATE outbound_mailboxes SET last_poll_error = ?, last_polled_at = ? WHERE id = ?').run(mailError(err).slice(0, 300), sqlTime(now), m.id);
         console.warn(`[OUTBOUND-TITAN] Inbox check failed for mailbox #${m.id}:`, err.message);
       }
     }
@@ -479,13 +504,13 @@ export function titanState(clientId, now = new Date()) {
   const client = db.prepare('SELECT outbound_enabled FROM crm_clients WHERE id = ?').get(clientId) || {};
   const mailboxes = listMailboxes(clientId, now);
   const missing = [];
-  if (settings.sending_tool !== 'titan') missing.push('Choose "Titan (automatic)" as the sending tool in Outbound setup');
+  if (settings.sending_tool !== 'titan') missing.push('Choose "Ops Center (automatic)" as the sending tool in Outbound setup');
   if (!client.outbound_enabled) missing.push('Switch outbound on for this client');
   if (!mailboxKey()) missing.push('Server: set OUTBOUND_MAILBOX_KEY (64 hex characters) so mailbox passwords can be stored');
   if (!process.env.OUTBOUND_UNSUBSCRIBE_BASE_URL) missing.push('Server: set OUTBOUND_UNSUBSCRIBE_BASE_URL for the one-click unsubscribe link');
   if (!process.env.OUTBOUND_UNSUBSCRIBE_SECRET) missing.push('Server: set OUTBOUND_UNSUBSCRIBE_SECRET (signs unsubscribe links)');
   if (!settings.postal_address) missing.push('Outbound setup: postal address for the footer');
-  if (!mailboxes.length) missing.push('Add a Titan mailbox on a sending domain');
+  if (!mailboxes.length) missing.push('Add a mailbox on a sending domain');
   for (const m of mailboxes.filter(x => x.is_active)) {
     if (!m.has_password) missing.push(`${m.email}: add the password`);
     else if (!/SMTP ok; IMAP ok/.test(m.last_test_result || '')) missing.push(`${m.email}: run Test connection until SMTP and IMAP both say ok`);
