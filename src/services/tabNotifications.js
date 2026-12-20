@@ -99,7 +99,6 @@ function countDueAudits(since) {
         GROUP BY client_id, audit_type
       ) a ON a.client_id = c.id AND a.audit_type = conf.audit_type
       WHERE c.is_active = 1
-        AND c.client_type != 'artist_curation'
         AND c.website_url IS NOT NULL
         AND conf.stale_after_days < ?
         AND conf.audit_type NOT IN (${placeholders})

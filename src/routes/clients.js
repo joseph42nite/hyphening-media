@@ -138,6 +138,9 @@ router.post('/', authorize('admin'), (req, res) => {
     if (!name) {
       return res.status(400).json({ error: 'Client name is required' });
     }
+    if (client_type && client_type !== 'marketing') {
+      return res.status(400).json({ error: 'Every client here is a marketing client' });
+    }
 
     const result = db.prepare(`
       INSERT INTO crm_clients (
@@ -148,7 +151,7 @@ router.post('/', authorize('admin'), (req, res) => {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       name,
-      client_type || 'marketing',
+      'marketing',
       contact_person || null,
       contact_email || null,
       contact_phone || null,
@@ -170,7 +173,7 @@ router.post('/', authorize('admin'), (req, res) => {
       action: 'create',
       entityType: 'client',
       entityId: result.lastInsertRowid,
-      diff: { name, client_type, parent_id },
+      diff: { name, parent_id },
       ip: req.ip,
     });
 
@@ -199,7 +202,7 @@ router.patch('/:id', authorize('admin'), (req, res) => {
     if (!client) return res.status(404).json({ error: 'Client not found' });
 
     const allowedFields = [
-      'name', 'client_type', 'contact_person', 'contact_email', 'contact_phone',
+      'name', 'contact_person', 'contact_email', 'contact_phone',
       'is_active', 'portal_enabled', 'parent_id',
       'website_url', 'instagram_url', 'youtube_url',
       // Per-client, never a shared default: a global Search Console property
@@ -225,6 +228,7 @@ router.patch('/:id', authorize('admin'), (req, res) => {
         if (field === 'parent_id') {
           val = val && !isNaN(parseInt(val)) ? parseInt(val) : null;
         }
+        if (field === 'is_active') val = val ? 1 : 0;
         if (field === 'is_ecommerce') val = val ? 1 : 0;
         if (field === 'client_group') {
           if (val === '' || val == null) val = null;
@@ -791,6 +795,8 @@ router.post('/:id/portal/pin', authorize('admin'), (req, res) => {
 /**
  * DELETE /api/clients/:id
  * Permanently delete a client and all associated resources. Admins only.
+ * A client with invoices is refused: they are billing and GST records, so it can
+ * only become a past client (is_active = 0).
  */
 router.delete('/:id', authorize('admin'), (req, res) => {
   try {
@@ -799,7 +805,16 @@ router.delete('/:id', authorize('admin'), (req, res) => {
       return res.status(404).json({ error: 'Client not found' });
     }
 
-    const clientId = parseInt(req.params.id);
+    const clientId = client.id;
+
+    const invoices = db.prepare('SELECT COUNT(*) AS n FROM invoices WHERE client_id = ?').get(clientId).n;
+    if (invoices > 0) {
+      return res.status(409).json({
+        error: `"${client.name}" has ${invoices} invoice${invoices === 1 ? '' : 's'} in Accounts, which must be kept for your billing and GST records, so it can't be deleted.`,
+        code: 'HAS_INVOICES',
+        invoice_count: invoices,
+      });
+    }
 
     const deleteTransaction = db.transaction(() => {
       // 1. Unlink any child clients referencing this client as parent

@@ -14,7 +14,7 @@ async function seed() {
     console.log('No client found. Creating "Artisan Coffee Co."...');
     const insertClient = db.prepare(`
       INSERT INTO crm_clients (name, client_type, contact_person, contact_email)
-      VALUES ('Artisan Coffee Co.', 'both', 'Rahul Sharma', 'rahul@artisancoffee.in')
+      VALUES ('Artisan Coffee Co.', 'marketing', 'Rahul Sharma', 'rahul@artisancoffee.in')
     `);
     const clientResult = insertClient.run();
     client = { id: clientResult.lastInsertRowid, name: 'Artisan Coffee Co.' };

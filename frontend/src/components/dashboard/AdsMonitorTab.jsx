@@ -127,8 +127,6 @@ const KIND_GROUPS = [
 ];
 
 export default function AdsMonitorTab({ auth, clients, showToast }) {
-  const marketingClients = clients.filter(c => c.client_type === 'marketing');
-
   const [selectedClientId, setSelectedClientId] = useState(
     () => localStorage.getItem('ads_monitor_selected_client_id') || ''
   );
@@ -215,6 +213,10 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
   }, [showToast]);
 
   useEffect(() => { fetchOverview(); }, [fetchOverview]);
+  // The remembered client may have been deleted or moved to Past clients.
+  useEffect(() => {
+    if (selectedClientId && clients.length && !clients.some(c => String(c.id) === String(selectedClientId))) setSelectedClientId('');
+  }, [clients, selectedClientId]);
   useEffect(() => { if (selectedClientId) fetchClient(selectedClientId); }, [selectedClientId, fetchClient]);
 
   // Live updates. Same event contract as the SEO fleet, different event names.
@@ -427,7 +429,7 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
     else groups.needsData.push(agent);
   }
 
-  const selectedClient = marketingClients.find(c => String(c.id) === String(selectedClientId));
+  const selectedClient = clients.find(c => String(c.id) === String(selectedClientId));
 
   return (
     <div>
@@ -518,7 +520,7 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
             }}
           >
             <option value="">Select a client…</option>
-            {marketingClients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
 
           {monthsAvailable.length > 1 && (
@@ -600,7 +602,7 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
             <SiteChangesPanel
               showToast={showToast}
               clientId={selectedClientId}
-              clientName={marketingClients.find(c => String(c.id) === String(selectedClientId))?.name}
+              clientName={clients.find(c => String(c.id) === String(selectedClientId))?.name}
             />
           )}
 

@@ -499,7 +499,7 @@ export default function MarketingDataTab({
             style={{ maxWidth: '280px', fontWeight: 'bold' }}
           >
             {!selectedClientForReports && <option value="">Select a client</option>}
-            {clients.filter(c => c.client_type !== 'artist_curation').map(c => (
+            {clients.map(c => (
               <option key={c.id} value={c.id}>
                 {c.parent_name ? `${c.parent_name} - ${c.name}` : c.name}
               </option>

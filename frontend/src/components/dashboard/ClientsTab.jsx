@@ -53,7 +53,7 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
   const [showClientModal, setShowClientModal] = useState(false);
   const [editingClient, setEditingClient] = useState(null);
   const [clientFormData, setClientFormData] = useState({
-    name: '', client_type: 'marketing', contact_person: '', contact_email: '', contact_phone: '',
+    name: '', contact_person: '', contact_email: '', contact_phone: '',
     parent_id: '', website_url: '', is_ecommerce: false, client_group: '', instagram_url: '', youtube_url: '', gsc_property: '', ga4_property_id: '',
     google_ads_customer_id: '', google_ads_login_customer_id: '', meta_ads_account_id: ''
   });
@@ -72,7 +72,7 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
   // collapsible dropdown instead of separate flat rows.
   const childrenByParent = {};
   clients.forEach(c => {
-    if (c.parent_id) {
+    if (c.parent_id && c.is_active !== 0) {
       if (!childrenByParent[c.parent_id]) childrenByParent[c.parent_id] = [];
       childrenByParent[c.parent_id].push(c);
     }
@@ -85,14 +85,22 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
   // check the whole subtree, not just direct children.
   const subtreeMatchesSearch = (c) => matchesSearch(c) || (childrenByParent[c.id] || []).some(subtreeMatchesSearch);
 
-  const topLevelClients = clients.filter(c => !c.parent_id).filter(subtreeMatchesSearch);
+  // A company whose parent is a past client still needs its own row.
+  const activeIds = new Set(clients.filter(c => c.is_active !== 0).map(c => c.id));
+  const topLevelClients = clients
+    .filter(c => activeIds.has(c.id) && !activeIds.has(c.parent_id))
+    .filter(subtreeMatchesSearch);
+
+  const pastClients = clients.filter(c => c.is_active === 0);
+  const matchingPastClients = pastClients.filter(matchesSearch);
+  const [showPast, setShowPast] = useState(false);
+  const pastOpen = showPast || (!!q && matchingPastClients.length > 0);
 
   const openClientModal = (client = null) => {
     if (client) {
       setEditingClient(client);
       setClientFormData({
         name: client.name,
-        client_type: client.client_type,
         contact_person: client.contact_person || '',
         contact_email: client.contact_email || '',
         contact_phone: client.contact_phone || '',
@@ -111,7 +119,7 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
     } else {
       setEditingClient(null);
       setClientFormData({
-        name: '', client_type: 'marketing', contact_person: '', contact_email: '', contact_phone: '',
+        name: '', contact_person: '', contact_email: '', contact_phone: '',
         parent_id: '', website_url: '', is_ecommerce: false, client_group: '', instagram_url: '', youtube_url: '', gsc_property: '', ga4_property_id: '',
         google_ads_customer_id: '', google_ads_login_customer_id: '', meta_ads_account_id: ''
       });
@@ -283,6 +291,24 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
     showToast('Kickoff prompt copied — paste it into a Claude session to run blog-cluster/blog-calendar manually (no automated worker exists for this yet)', 'success');
   };
 
+  const setClientActive = async (client, active) => {
+    try {
+      const res = await fetch(`${API_BASE}/api/clients/${client.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_active: active ? 1 : 0 }),
+        credentials: 'include'
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to update client');
+      showToast(active ? `${client.name} is an active client again` : `${client.name} moved to Past clients`, 'success');
+      setShowClientModal(false);
+      fetchClients();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
   const handleDeleteClient = async (client) => {
     if (!client) return;
     const confirmed = window.confirm(
@@ -296,6 +322,14 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
         credentials: 'include'
       });
       const data = await res.json();
+      if (res.status === 409 && data.code === 'HAS_INVOICES') {
+        if (client.is_active === 0) {
+          showToast(`${data.error} It stays in Past clients.`, 'error');
+        } else if (window.confirm(`${data.error}\n\nMove it to Past clients instead? It leaves every list and dropdown, its client portal closes, and its invoices stay in Accounts. You can restore it later.`)) {
+          await setClientActive(client, false);
+        }
+        return;
+      }
       if (!res.ok) throw new Error(data.error || 'Failed to delete client');
       showToast(`Client "${client.name}" deleted successfully`, 'success');
       setShowClientModal(false);
@@ -328,7 +362,6 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
           )}
         </div>
       </td>
-      <td><span className="badge badge-info">{client.client_type}</span></td>
       <td>
         <div>{client.contact_person}</div>
         <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{client.contact_email}</div>
@@ -360,7 +393,7 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
               {client.portal_enabled ? 'Disable' : 'Enable'}
             </button>
           </div>
-          {client.portal_enabled && (
+          {!!client.portal_enabled && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
               {client.portal_token ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
@@ -375,20 +408,18 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
                   >
                     Copy Portal Link
                   </button>
-                  {(client.client_type === 'marketing' || client.client_type === 'both') && (
-                    <button
-                      onClick={() => {
-                        const url = `${window.location.origin}/api/portal/${client.portal_token}/leads/capture`;
-                        navigator.clipboard.writeText(url);
-                        showToast('Lead capture webhook URL copied!', 'success');
-                      }}
-                      className="btn btn-primary"
-                      style={{ padding: '4px 8px', fontSize: '0.75rem', width: 'fit-content', background: '#0ea5e9', border: 'none' }}
-                      title="Copy Lead Capture Webhook API URL for Ads Manager"
-                    >
-                      Copy Webhook URL
-                    </button>
-                  )}
+                  <button
+                    onClick={() => {
+                      const url = `${window.location.origin}/api/portal/${client.portal_token}/leads/capture`;
+                      navigator.clipboard.writeText(url);
+                      showToast('Lead capture webhook URL copied!', 'success');
+                    }}
+                    className="btn btn-primary"
+                    style={{ padding: '4px 8px', fontSize: '0.75rem', width: 'fit-content', background: '#0ea5e9', border: 'none' }}
+                    title="Copy Lead Capture Webhook API URL for Ads Manager"
+                  >
+                    Copy Webhook URL
+                  </button>
                 </div>
               ) : (
                 <button
@@ -416,7 +447,7 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
             { field: 'blog_enabled', label: 'Blog' },
             { field: 'seo_enabled', label: 'SEO' },
             { field: 'ads_enabled', label: 'Ads' },
-            ...(['marketing', 'both'].includes(client.client_type) ? [{ field: 'outbound_enabled', label: 'Outbound' }] : []),
+            { field: 'outbound_enabled', label: 'Outbound' },
           ].map(({ field, label }) => (
             <div key={field} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <span className={`badge badge-${client[field] ? 'success' : 'muted'}`} style={{ minWidth: '28px', textAlign: 'center' }}>
@@ -497,7 +528,6 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
           <thead>
             <tr>
               <th>Name</th>
-              <th>Type</th>
               <th>Contact Info</th>
               <th>Links</th>
               <th>Client Portal</th>
@@ -508,7 +538,7 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
           <tbody>
             {topLevelClients.length === 0 ? (
               <tr>
-                <td colSpan={7} style={{ textAlign: 'center', padding: '24px', color: 'var(--text-muted)' }}>No clients found</td>
+                <td colSpan={6} style={{ textAlign: 'center', padding: '24px', color: 'var(--text-muted)' }}>No clients found</td>
               </tr>
             ) : (
               topLevelClients.map(client => renderClientTree(client))
@@ -517,24 +547,75 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
         </table>
       </div>
 
+      {pastClients.length > 0 && (
+        <div style={{ marginTop: '20px' }}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            aria-expanded={pastOpen}
+            onClick={() => setShowPast(v => !v)}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+          >
+            {pastOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />} Past clients ({pastClients.length})
+          </button>
+          {pastOpen && (
+            <>
+              <p style={{ margin: '10px 0', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                Left out of every other tab and dropdown. Their invoices stay in Accounts, so a client with invoices can't be deleted.
+              </p>
+              <div className="table-container">
+                <table>
+                  <thead>
+                    <tr><th>Name</th><th>Contact Info</th><th>Actions</th></tr>
+                  </thead>
+                  <tbody>
+                    {matchingPastClients.length === 0 ? (
+                      <tr>
+                        <td colSpan={3} style={{ textAlign: 'center', padding: '24px', color: 'var(--text-muted)' }}>No past clients match</td>
+                      </tr>
+                    ) : matchingPastClients.map(client => (
+                      <tr key={client.id}>
+                        <td style={{ fontWeight: 'bold' }}>{client.name}</td>
+                        <td>
+                          <div>{client.contact_person}</div>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{client.contact_email}</div>
+                        </td>
+                        <td>
+                          <div style={{ display: 'flex', gap: '8px' }}>
+                            <button onClick={() => setClientActive(client, true)} className="btn btn-secondary" style={{ padding: '6px 10px', fontSize: '0.8rem' }}>
+                              Restore
+                            </button>
+                            <button onClick={() => openClientModal(client)} className="btn btn-secondary" style={{ padding: '6px 10px', fontSize: '0.8rem' }}>
+                              Edit
+                            </button>
+                            <button
+                              onClick={() => handleDeleteClient(client)}
+                              className="btn btn-danger"
+                              style={{ padding: '6px 10px', fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                              title={`Delete ${client.name}`}
+                            >
+                              <Trash2 size={13} /> Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
       {showClientModal && (
         <div className="modal-overlay" onClick={() => setShowClientModal(false)}>
           <div className="modal-content glass-premium" onClick={e => e.stopPropagation()} style={{ textAlign: 'left', width: '100%', maxWidth: '700px', maxHeight: '90vh', overflowY: 'auto' }}>
             <h2>{editingClient ? 'Edit Client' : 'Add Client'}</h2>
             <form onSubmit={handleClientSubmit} style={{ marginTop: '20px' }}>
-              <div className="form-grid-2">
-                <div className="form-group">
-                  <label className="form-label">Client Name</label>
-                  <input type="text" className="form-control" value={clientFormData.name} onChange={e => setClientFormData({...clientFormData, name: e.target.value})} required />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Client Type</label>
-                  <select className="form-control" value={clientFormData.client_type} onChange={e => setClientFormData({...clientFormData, client_type: e.target.value})}>
-                    <option value="marketing">Marketing</option>
-                    <option value="artist_curation">Artist Curation</option>
-                    <option value="both">Both</option>
-                  </select>
-                </div>
+              <div className="form-group" style={{ marginBottom: '16px' }}>
+                <label className="form-label">Client Name</label>
+                <input type="text" className="form-control" value={clientFormData.name} onChange={e => setClientFormData({...clientFormData, name: e.target.value})} required />
               </div>
 
               <div className="form-group" style={{ marginBottom: '16px' }}>
@@ -864,9 +945,7 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
               </div>
             </div>
 
-            {['marketing', 'both'].includes(onboardingClient.client_type) && (
-              <ClientBillingCard clientId={onboardingClient.id} showToast={showToast} />
-            )}
+            <ClientBillingCard clientId={onboardingClient.id} showToast={showToast} />
 
             <GoogleAccessCard basePath={`/api/clients/${onboardingClient.id}/google-access`} variant="admin" showToast={showToast} />
 
@@ -878,13 +957,11 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
 
             <ClientBlogPipelineSection client={onboardingClient} showToast={showToast} />
 
-            {['marketing', 'both'].includes(onboardingClient.client_type) && (
-              <BrainEditor basePath={`/api/clients/${onboardingClient.id}/brain`} variant="admin" showToast={showToast} />
-            )}
+            <BrainEditor basePath={`/api/clients/${onboardingClient.id}/brain`} variant="admin" showToast={showToast} />
             {onboardingClient.outbound_enabled ? (
               <OutboundSetupForm settingsPath={`/api/clients/${onboardingClient.id}/outbound/settings`}
                 customersPath={`/api/clients/${onboardingClient.id}/outbound/suppression`} variant="admin" showToast={showToast} />
-            ) : ['marketing', 'both'].includes(onboardingClient.client_type) && (
+            ) : (
               <p style={{ margin: '12px 0', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                 Switch Outbound on for this client to add its cold email setup here.
               </p>

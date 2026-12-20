@@ -352,14 +352,13 @@ export default function SeoMonitorTab({ clients, showToast }) {
   
   // Default to first active client if stored is missing or invalid
   useEffect(() => {
-    const activeClients = clients.filter(c => c.client_type !== 'artist_curation');
-    if (activeClients.length > 0) {
+    if (clients.length > 0) {
       const stored = localStorage.getItem('seo_monitor_selected_client_id');
-      const isValidStored = activeClients.some(c => String(c.id) === String(stored));
+      const isValidStored = clients.some(c => String(c.id) === String(stored));
       if (isValidStored) {
         setSelectedClientId(String(stored));
       } else {
-        const firstId = String(activeClients[0].id);
+        const firstId = String(clients[0].id);
         setSelectedClientId(firstId);
         localStorage.setItem('seo_monitor_selected_client_id', firstId);
       }
@@ -902,7 +901,7 @@ export default function SeoMonitorTab({ clients, showToast }) {
     // DataForSEO calls on a comparison nobody asked for, and running it against
     // every approved competitor would multiply the cost of this button by the
     // length of that list. It stays a deliberate, single-target run.
-    const activeAgents = getFilteredAgents().filter(agent =>
+    const activeAgents = visibleAgents.filter(agent =>
       agent.agentType !== 'full' &&
       agent.agentType !== 'backlink_gap' &&
       // A full-store crawl is a deliberate single run, never part of a bulk click.
@@ -941,21 +940,7 @@ export default function SeoMonitorTab({ clients, showToast }) {
     }
   };
 
-  // Filters applicable agents by client type.
-  //
-  // Only for cases where the skill makes no sense at all for this client type —
-  // e-commerce SEO for an artist-curation client is a structural mismatch, not
-  // a missing-data gap. Contrast with 'local' below, which is data-dependent
-  // and rendered instead, not filtered: a client missing a phone number can add
-  // one, so hiding the card outright left no way to discover why it was gone.
-  const getFilteredAgents = () => {
-    if (!selectedClient) return [];
-    return agents.filter(agent => {
-      const type = agent.agentType;
-      if (type === 'ecommerce' && selectedClient.client_type === 'artist_curation') return false;
-      return true;
-    });
-  };
+  const visibleAgents = selectedClient ? agents : [];
 
   // The backlink_gap card describes one comparison: this client against the
   // competitor picked in its dropdown. The server's status row is the latest
@@ -989,7 +974,7 @@ export default function SeoMonitorTab({ clients, showToast }) {
   // phone on file would be auditing incomplete data — but the fix is one CRM
   // field, so this is surfaced on the card rather than hidden.
   const clientUnavailableReason = (agentType) => {
-    if (agentType === 'local' && selectedClient?.client_type === 'marketing' && !selectedClient?.contact_phone) {
+    if (agentType === 'local' && !selectedClient?.contact_phone) {
       return 'Add a contact phone number to unlock local SEO audits.';
     }
     return null;
@@ -1069,8 +1054,8 @@ export default function SeoMonitorTab({ clients, showToast }) {
                 value={selectedClientId}
                 onChange={e => selectClient(e.target.value)}
               >
-                {clients.filter(c => c.client_type !== 'artist_curation').map(c => (
-                  <option key={c.id} value={c.id}>{c.name} ({c.client_type})</option>
+                {clients.map(c => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
               </select>
             </div>
@@ -1152,10 +1137,10 @@ export default function SeoMonitorTab({ clients, showToast }) {
             )}
 
             <h3 style={{ marginBottom: '14px', fontWeight: 700, fontSize: '1.15rem', color: 'var(--text-primary)', fontFamily: 'Space Grotesk, sans-serif' }}>
-              Agent Fleet Matrix ({getFilteredAgents().length} active)
+              Agent Fleet Matrix ({visibleAgents.length} active)
             </h3>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '14px', marginBottom: '28px' }}>
-              {getFilteredAgents().map(rawAgent => {
+              {visibleAgents.map(rawAgent => {
                 const agent = cardView(rawAgent);
                 const run = activeRuns[agent.agentType];
                 const isRunning = !!run;

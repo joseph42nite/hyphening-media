@@ -255,7 +255,7 @@ export default function TasksTab({
                 style={{ width: '100%', flexGrow: 1, fontWeight: 'bold' }}
               >
                 <option value="">All Clients</option>
-                {clients.map(c => (
+                {clients.filter(c => c.is_active !== 0).map(c => (
                   <option key={c.id} value={c.id}>
                     {c.parent_name ? `${c.parent_name} - ${c.name}` : c.name}
                   </option>
@@ -476,7 +476,7 @@ export default function TasksTab({
                     onChange={e => setTaskFormData({...taskFormData, client_id: e.target.value})}
                   >
                     <option value="">Select Client</option>
-                    {clients.map(c => (
+                    {clients.filter(c => c.is_active !== 0 || String(c.id) === String(taskFormData.client_id)).map(c => (
                       <option key={c.id} value={c.id}>
                         {c.parent_name ? `${c.parent_name} - ${c.name}` : c.name}
                       </option>

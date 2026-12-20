@@ -426,7 +426,7 @@ async function syncEvidence(client, { customerId, opts, months, since, until }) 
 export async function syncAllClients({ monthsBack = 3 } = {}) {
   const clients = db.prepare(`
     SELECT id, name FROM crm_clients
-    WHERE client_type = 'marketing' AND google_ads_customer_id IS NOT NULL
+    WHERE is_active = 1 AND google_ads_customer_id IS NOT NULL
       AND TRIM(google_ads_customer_id) != '' AND ads_enabled = 1
   `).all();
 
