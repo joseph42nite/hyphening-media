@@ -2,9 +2,11 @@
  * Prompts and checks for scripts/growth_worker.mjs, kept apart so tests can
  * read them without running Claude.
  *
- * Every prompt points the model at two files the worker writes into its
+ * Every prompt points the model at three files the worker writes into its
  * working folder: .agents/product-marketing.md (the client's Brain, which
- * every marketing-skills skill reads first) and job.json (this run's facts).
+ * every marketing-skills skill reads first), .agents/research.md (what the
+ * other pages know: competitors, SEO findings, keywords, writer brief, posts,
+ * past recommendations) and job.json (this run's facts).
  * The model writes its answer to result.json.
  */
 
@@ -13,8 +15,11 @@ import { resolveMx, resolveTxt } from 'dns/promises';
 const HEADER = (job) => [
   `You are working for Hyphening Media, a marketing agency, on the client ${job.client.name} (${job.client.website_url || 'no website on file'}).`,
   'Read .agents/product-marketing.md first: it is the client\'s approved marketing context. This run\'s facts are in job.json.',
+  'Then read .agents/research.md: what the agency already found out (competitors, SEO findings, buyer keywords, the writer brief, posts, past recommendations). Start from it instead of researching the same things again.',
   'Rules:',
   '- Only make product claims listed under "Approved claims" in that file. Never invent numbers, customers or results.',
+  '- research.md is background, not approved claims. Competitor facts in it are dated and may be wrong now: use them to choose an angle. Never name a competitor, or say anything about one, in an email or a reply.',
+  '- The "never write" rules in its writer brief, and "Never say" in the context doc, apply to everything you write.',
   '- Research with WebSearch and WebFetch on public pages only. No logins, no LinkedIn or Google Maps scraping, no CAPTCHAs, no forms.',
   '- Never send an email, post, sign up or contact anyone.',
   '- Write your answer as one JSON object to result.json in this folder, and nothing else to disk.',
@@ -24,6 +29,13 @@ const HEADER = (job) => [
   '',
 ].join('\n');
 
+// For every card that can recommend something.
+const RECS = [
+  'Recommendations: don\'t repeat one listed in research.md as open or not doing; raise a done one again only if you can see the problem is back.',
+  'Each recommendation\'s kind: ask_client (only the client can answer or approve it), site_change (a change to the client\'s website; give page_url), or by_hand (anything else a person does).',
+  'competitor_suggestions: only a company clearly more relevant to this ideal customer than one already tracked, or an obvious one missing. Say why, with the page you saw. "replaces" is the tracked domain it should take the place of, or null to add it. Usually this list is empty. Never suggest one the client or agency turned down. A person decides.',
+];
+
 const SECTION_KEYS = ['product_overview', 'target_audience', 'personas', 'pains', 'competitors', 'differentiation', 'objections',
   'switching_forces', 'customer_language', 'brand_voice', 'proof_points', 'goals', 'paid_ads'];
 
@@ -31,14 +43,17 @@ const PROMPTS = {
   brain_build: () => [
     'Use the `product-marketing` skill from the marketing-skills plugin, and `customer-research` for the customer language section.',
     'Propose every section of the context doc from the client\'s website (read the homepage and the main product, pricing, about and case-study pages) and what the doc already says.',
-    'Keep existing text that is good; fill gaps; mark anything you could not find as "Unknown: ask the client" rather than guessing.',
-    'Claims: list only claims you can point to a page for, with that page as the source.',
-    `result.json: {"sections": {${SECTION_KEYS.map((k) => `"${k}": "..."`).join(', ')}}, "claims": [{"claim": "...", "source": "https://..."}], "open_questions": ["..."], "recommendations": [{"title": "...", "detail": "...", "priority": "high|medium|low"}], "summary": "two lines"}`,
+    'Keep existing text that is good; fill gaps; mark anything you could not find as "Unknown: ask the client" rather than guessing. When you found nothing at all for a section, that phrase is the whole section: no filler around it.',
+    'Competitors: start from the ones in research.md. Proof: only results, numbers, named customers or case studies; product features are not proof.',
+    'Claims: list only claims you can point to a page for, with that page as the source. Note limits the page gives (which plan includes it, what is an optional extra) in the claim itself.',
+    ...RECS,
+    `result.json: {"sections": {${SECTION_KEYS.map((k) => `"${k}": "..."`).join(', ')}}, "claims": [{"claim": "...", "source": "https://..."}], "open_questions": ["..."], "recommendations": [{"title": "...", "detail": "...", "priority": "high|medium|low", "kind": "ask_client|by_hand|site_change", "page_url": "the page to change, or null"}], "competitor_suggestions": [{"name": "...", "url": "https://...", "reason": "...", "source_url": "https://...", "replaces": "domain or null"}], "summary": "two lines"}`,
   ],
   competitor_research: () => [
-    'Use the `competitor-profiling` skill from the marketing-skills plugin. Profile the 3 to 5 competitors that matter most for the ideal customer in the context doc.',
+    'Use the `competitor-profiling` skill from the marketing-skills plugin. Profile the 3 to 5 competitors that matter most for the ideal customer in the context doc, starting from the ones tracked in research.md.',
     'Keep what you saw (with the page and date) apart from what you conclude. Pricing only if public.',
-    'result.json: {"competitors_section": "the Competitors section of the context doc, ready to paste", "profiles": [{"name": "...", "domain": "...", "positioning": "...", "pricing": "...", "strengths": "...", "weaknesses": "...", "sources": ["https://..."]}], "recommendations": [{"title": "...", "detail": "...", "priority": "high|medium|low"}], "summary": "two lines"}',
+    ...RECS,
+    'result.json: {"competitors_section": "the Competitors section of the context doc, ready to paste", "profiles": [{"name": "...", "domain": "...", "positioning": "...", "pricing": "...", "strengths": "...", "weaknesses": "...", "sources": ["https://..."]}], "recommendations": [{"title": "...", "detail": "...", "priority": "high|medium|low", "kind": "ask_client|by_hand|site_change", "page_url": "the page to change, or null"}], "competitor_suggestions": [{"name": "...", "url": "https://...", "reason": "...", "source_url": "https://...", "replaces": "domain or null"}], "summary": "two lines"}',
   ],
   outbound_prospects: (job) => [
     'Use the `prospecting` skill, then the `cold-email` skill, from the marketing-skills plugin.',
@@ -50,7 +65,9 @@ const PROMPTS = {
     `4. Draft a sequence of 3 emails (days 0, 3 and 8) per the cold-email skill: plain text, first email under about 80 words, subject 2 to 4 lowercase words, no links in email 1, one low-friction ask, written to that person and company. The ask: ${job.outbound.offer || 'see job.json'}.`,
     `   Booking: ${job.outbound.booking_method === 'booking_link' ? 'offer to send a time or a booking link in a reply; never paste the link in email 1' : job.outbound.booking_method === 'own_tool' ? 'offer to send a time to meet (the client books it in their own tool)' : 'ask for a reply'}.`,
     `   Sign off as ${job.outbound.sender_name || 'the sender'}${job.outbound.sender_title ? `, ${job.outbound.sender_title}` : ''}, first name only. Do not add an address, unsubscribe line or signature block: we add the footer.`,
-    'result.json: {"leads": [{"company": "...", "domain": "...", "country": "...", "industry": "...", "size_band": "...", "contact_name": "...", "contact_title": "...", "contact_email": "...", "email_status": "unverified", "linkedin_url": null, "signal": "...", "why_prospect": "...", "source_urls": ["https://..."], "score": "hot|warm|cold", "tier": 1, "confidence": "high|medium|low", "sequence": [{"day": 0, "subject": "...", "body": "..."}, {"day": 3, "subject": "...", "body": "..."}, {"day": 8, "subject": "...", "body": "..."}]}], "recommendations": [{"title": "...", "detail": "...", "priority": "high|medium|low"}], "summary": "two lines: how many found, where, what was hard"}',
+    '   Choose each angle from the problems in the context doc, what buyers search for and where competitors leave a gap (research.md). Say only what we do; leave the competitor out of the email.',
+    ...RECS,
+    'result.json: {"leads": [{"company": "...", "domain": "...", "country": "...", "industry": "...", "size_band": "...", "contact_name": "...", "contact_title": "...", "contact_email": "...", "email_status": "unverified", "linkedin_url": null, "signal": "...", "why_prospect": "...", "source_urls": ["https://..."], "score": "hot|warm|cold", "tier": 1, "confidence": "high|medium|low", "sequence": [{"day": 0, "subject": "...", "body": "..."}, {"day": 3, "subject": "...", "body": "..."}, {"day": 8, "subject": "...", "body": "..."}]}], "recommendations": [{"title": "...", "detail": "...", "priority": "high|medium|low", "kind": "ask_client|by_hand|site_change", "page_url": "the page to change, or null"}], "competitor_suggestions": [{"name": "...", "url": "https://...", "reason": "...", "source_url": "https://...", "replaces": "domain or null"}], "summary": "two lines: how many found, where, what was hard"}',
   ],
   outbound_replies: () => [
     'Use the `cold-email` skill from the marketing-skills plugin (its reply-handling guidance). job.json "replies" lists prospects who answered, with what they said and what we sent.',
@@ -63,7 +80,8 @@ const PROMPTS = {
     'job.json has this client\'s numbers ("stats"), the last 14 days of events and recent replies.',
     'Check the stop rules first: bounces over 2% means pause sending; under 1% replies after 300 contacted means stop and rework the angle or the list.',
     'Then say what worked and what didn\'t, with the numbers, and propose learnings for the context doc (status "testing" until proven).',
-    'result.json: {"health": "ok|warn|stop", "summary": "three lines", "learnings": [{"learning": "...", "evidence": "...", "applies_to": "cold-email", "status": "testing"}], "recommendations": [{"title": "...", "detail": "...", "priority": "high|medium|low"}]}',
+    ...RECS,
+    'result.json: {"health": "ok|warn|stop", "summary": "three lines", "learnings": [{"learning": "...", "evidence": "...", "applies_to": "cold-email", "status": "testing"}], "recommendations": [{"title": "...", "detail": "...", "priority": "high|medium|low", "kind": "ask_client|by_hand|site_change", "page_url": "the page to change, or null"}], "competitor_suggestions": [{"name": "...", "url": "https://...", "reason": "...", "source_url": "https://...", "replaces": "domain or null"}]}',
   ],
 };
 
@@ -73,9 +91,9 @@ export function buildPrompt(job) {
   return `${HEADER(job)}${body(job).join('\n')}\n`;
 }
 
-/** job.json for the model: the facts, without the Brain (it has the markdown). */
+/** job.json for the model: the facts, without the Brain and the research (it has the markdown). */
 export function jobFacts(job) {
-  const { brain_markdown: _md, brain: _b, ...facts } = job;
+  const { brain_markdown: _md, brain: _b, research_markdown: _r, ...facts } = job;
   return facts;
 }
 

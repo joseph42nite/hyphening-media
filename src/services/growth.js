@@ -17,8 +17,12 @@
  */
 
 import db from '../../database.js';
-import { getBrain, saveBrain, renderBrainMarkdown, missingSections, BRAIN_SECTIONS } from './clientBrain.js';
+import { getBrain, saveBrain, renderBrainMarkdown, missingSections, partlyUnknown, onlyUnknown, BRAIN_SECTIONS } from './clientBrain.js';
 import { getOutboundSettings, listSuppression, addLeadsFromRun, leadStats, serializeLead, MAX_PROSPECTS_PER_RUN } from './coldOutbound.js';
+import { addRecommendations, listRecommendations } from './growthTasks.js';
+import { contextFor, competitorDomains, linkOutreachDomains, suggestCompetitors } from './marketingContext.js';
+
+export { listRecommendations };
 
 export const STALE_RUN_MINUTES = 45;
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
@@ -102,7 +106,10 @@ function requirement(key, ctx) {
   if (key === 'claims') return brain.claims.length ? null : { key, label: 'At least one approved claim, with its source', where: brainWhere };
   if (key.startsWith('brain:')) {
     const k = key.slice(6);
-    return missingSections(brain, [k]).length ? { key, label: `Brain: ${sectionLabel[k] || k}`, where: brainWhere } : null;
+    if (!missingSections(brain, [k]).length) return null;
+    // "Unknown: ask the client" is a question, not an answer. No proof at all is fine once a person says so.
+    const hint = onlyUnknown(brain.sections[k]) ? ` (only says it is unknown${k === 'proof_points' ? '; if there is none, write "No proof yet"' : ''})` : '';
+    return { key, label: `Brain: ${sectionLabel[k] || k}${hint}`, where: brainWhere };
   }
   if (key.startsWith('ob:')) {
     const k = key.slice(3);
@@ -169,6 +176,8 @@ export function cardsFor(clientId, monitor) {
       key: c.key, monitor: c.monitor, label: c.label, about: c.about, skills: c.skills,
       stale_after_days: cfg.stale_after_days,
       unavailable: reason, missing, ready: !reason && !missing.length,
+      still_unknown: reason ? [] : partlyUnknown(ctx.brain),
+      empty_sections: c.monitor === 'brain' ? missingSections(ctx.brain) : undefined,
       live_run: live, last_run: runs.find((r) => r !== live) || null, last_done: lastDone,
       due: !reason && cfg.stale_after_days < 9999 && (age == null || age >= cfg.stale_after_days),
     };
@@ -213,6 +222,7 @@ function jobFor(run) {
   const job = {
     run_id: run.id, card_key: run.card_key, monitor: run.monitor, skills: card.skills, model: run.model || DEFAULT_MODEL,
     client, brain_markdown: renderBrainMarkdown(run.client_id), brain: getBrain(run.client_id),
+    research_markdown: contextFor(run.client_id)?.markdown || '',
   };
   if (run.monitor === 'outbound') {
     const ob = getOutboundSettings(run.client_id);
@@ -222,7 +232,7 @@ function jobFor(run) {
   if (run.card_key === 'outbound_prospects') {
     const ob = job.outbound;
     job.wanted = Math.min(ob.weekly_new_prospects || 30, MAX_PROSPECTS_PER_RUN);
-    job.suppression = listSuppression(run.client_id).map((s) => s.value);
+    job.suppression = [...new Set([...listSuppression(run.client_id).map((s) => s.value), ...competitorDomains(run.client_id), ...linkOutreachDomains(run.client_id)])];
     job.known_domains = db.prepare('SELECT DISTINCT domain FROM outbound_leads WHERE client_id = ? AND domain IS NOT NULL ORDER BY id DESC LIMIT 3000').all(run.client_id).map((r) => r.domain);
     job.rejected_examples = db.prepare("SELECT company, why_prospect FROM outbound_leads WHERE client_id = ? AND status = 'rejected' ORDER BY id DESC LIMIT 15").all(run.client_id);
   }
@@ -257,19 +267,6 @@ export function growthRunLog({ run_id, log } = {}) {
   return { success: true, summary: 'logged' };
 }
 
-function addRecommendations(run, recs) {
-  const insert = db.prepare('INSERT INTO growth_recommendations (run_id, client_id, monitor, card_key, title, detail, priority) VALUES (?, ?, ?, ?, ?, ?, ?)');
-  let n = 0;
-  for (const r of (Array.isArray(recs) ? recs : []).slice(0, 30)) {
-    const title = String(r?.title || '').trim().slice(0, 200);
-    if (!title) continue;
-    insert.run(run.id, run.client_id, run.monitor, run.card_key, title, r?.detail ? String(r.detail).slice(0, 4000) : null,
-      ['high', 'medium', 'low'].includes(r?.priority) ? r.priority : 'medium');
-    n++;
-  }
-  return n;
-}
-
 /** { run_id, summary, result, cost_usd, model } from the worker. */
 export function submitGrowthResult(payload = {}) {
   const run = db.prepare('SELECT * FROM growth_runs WHERE id = ?').get(payload.run_id);
@@ -291,11 +288,13 @@ export function submitGrowthResult(payload = {}) {
         title: `Reply to ${d.company || `lead #${d.lead_id}`}${d.category ? ` (${d.category})` : ''}`,
         detail: [d.suggested_reply, d.next_step && `Next: ${d.next_step}`].filter(Boolean).join('\n\n'),
         priority: d.category === 'positive' || d.category === 'meeting' ? 'high' : 'medium',
-      })));
+      })), 'reply');
       note = ` · ${drafts.length} reply draft(s)`;
     }
     const n = addRecommendations(run, result.recommendations);
     if (n) note += ` · ${n} recommendation(s)`;
+    const c = suggestCompetitors(run.client_id, result.competitor_suggestions);
+    if (c) note += ` · ${c} competitor(s) suggested`;
     db.prepare(`UPDATE growth_runs SET status = 'done', summary = ?, result = ?, cost_usd = ?, model = coalesce(?, model), finished_at = datetime('now') WHERE id = ?`)
       .run(String(payload.summary || '').slice(0, 2000) || null, JSON.stringify(result).slice(0, 400000),
         Number.isFinite(Number(payload.cost_usd)) ? Number(payload.cost_usd) : null, payload.model ? String(payload.model).slice(0, 80) : null, run.id);
@@ -314,12 +313,13 @@ export function failGrowthRun({ run_id, error } = {}) {
 // ------------------------------------------------------------ proposals
 
 /**
- * Put a finished run's proposal into the Brain. Brain sections: only the keys
- * asked for, or by default only sections that are empty now, so nothing a
- * person wrote is overwritten without them choosing it. Claims and learnings
+ * Put a finished run's proposal into the Brain. Brain sections: exactly the
+ * keys given, or with none given only sections that are empty now, so nothing
+ * a person wrote is overwritten without them choosing it. `claims` is the
+ * claim texts to approve (none given: every sourced one). Claims and learnings
  * are added, never replaced.
  */
-export function applyGrowthRun(clientId, runId, { keys } = {}, by = 'staff') {
+export function applyGrowthRun(clientId, runId, { keys, claims } = {}, by = 'staff') {
   const run = getGrowthRun(clientId, runId);
   if (!run) return { status: 404, error: 'Run not found' };
   if (run.status !== 'done') return { status: 409, error: `The run is ${run.status}` };
@@ -328,36 +328,24 @@ export function applyGrowthRun(clientId, runId, { keys } = {}, by = 'staff') {
   const sections = {};
   const proposed = { ...(proposal.sections || {}) };
   if (run.card_key === 'competitor_research' && proposal.competitors_section) proposed.competitors = proposal.competitors_section;
-  const want = Array.isArray(keys) && keys.length ? keys : Object.keys(proposed).filter((k) => missingSections(brain, [k]).length);
+  const want = Array.isArray(keys) ? keys : Object.keys(proposed).filter((k) => missingSections(brain, [k]).length);
   for (const k of want) if (proposed[k]) sections[k] = proposed[k];
 
   const have = new Set(brain.claims.map((c) => c.claim.toLowerCase()));
   const newClaims = (Array.isArray(proposal.claims) ? proposal.claims : []).filter((c) => c?.claim && c?.source && !have.has(String(c.claim).toLowerCase()));
+  const picked = Array.isArray(claims) ? new Set(claims.map(String)) : null;
+  const addClaims = picked ? newClaims.filter((c) => picked.has(String(c.claim))) : newClaims;
   const newLearnings = Array.isArray(proposal.learnings) ? proposal.learnings : [];
-  if (!Object.keys(sections).length && !newClaims.length && !newLearnings.length) return { status: 409, error: 'Nothing new to apply (sections already filled: pick them to overwrite)' };
+  if (!Object.keys(sections).length && !addClaims.length && !newLearnings.length) return { status: 409, error: 'Nothing picked to apply: tick a section or a claim' };
 
   const saved = saveBrain(clientId, {
     sections,
-    ...(newClaims.length ? { claims: [...brain.claims, ...newClaims] } : {}),
+    ...(addClaims.length ? { claims: [...brain.claims, ...addClaims] } : {}),
     ...(newLearnings.length ? { learnings: [...brain.learnings, ...newLearnings] } : {}),
   }, { by, note: `applied ${run.card_key} run #${run.id}` });
   if (saved.status !== 200) return saved;
   db.prepare("UPDATE growth_runs SET applied_at = datetime('now'), applied_by = ? WHERE id = ?").run(String(by).slice(0, 80), run.id);
-  return { status: 200, brain: saved.brain, applied: { sections: Object.keys(sections), claims: newClaims.length, learnings: newLearnings.length } };
-}
-
-export function listRecommendations(clientId, { monitor, status = 'open' } = {}) {
-  const where = ['client_id = ?'];
-  const params = [clientId];
-  if (monitor) { where.push('monitor = ?'); params.push(monitor); }
-  if (status) { where.push('status = ?'); params.push(status); }
-  return db.prepare(`SELECT * FROM growth_recommendations WHERE ${where.join(' AND ')} ORDER BY CASE priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, id DESC LIMIT 200`).all(...params);
-}
-
-export function setRecommendationStatus(clientId, id, status) {
-  if (!['open', 'done', 'dismissed'].includes(status)) return { status: 400, error: 'status must be open, done or dismissed' };
-  const r = db.prepare("UPDATE growth_recommendations SET status = ?, updated_at = datetime('now') WHERE id = ? AND client_id = ?").run(status, id, clientId);
-  return r.changes ? { status: 200 } : { status: 404, error: 'Not found' };
+  return { status: 200, brain: saved.brain, applied: { sections: Object.keys(sections), claims: addClaims.length, learnings: newLearnings.length } };
 }
 
 /** One line per marketing client with outbound on, for the morning brief. */

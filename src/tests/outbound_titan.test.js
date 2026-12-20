@@ -177,6 +177,17 @@ describe('sending', () => {
     expect(sendMail).toHaveBeenCalledTimes(1);
     expect(row(id).send_stopped).toBe('on the do-not-contact list');
   });
+  it('holds a company suggested as a competitor, and stops once a person confirms it', async () => {
+    const { c } = setup();
+    const id = lead(c);
+    db.prepare("INSERT INTO client_competitors (client_id, domain, url, status, suggested_at) VALUES (?, ?, 'https://x.test', 'discovered', datetime('now'))").run(c, row(id).domain);
+    expect((await titan.sendDueForClient(c, WED_11)).sent).toBe(0);
+    expect(row(id).send_stopped).toBe(null);
+    db.prepare("UPDATE client_competitors SET status = 'approved' WHERE client_id = ?").run(c);
+    expect((await titan.sendDueForClient(c, WED_11)).sent).toBe(0);
+    expect(row(id).send_stopped).toBe('a competitor');
+    expect(sendMail).not.toHaveBeenCalled();
+  });
   it('a hard SMTP rejection is a bounce event', async () => {
     const { c } = setup();
     const id = lead(c);

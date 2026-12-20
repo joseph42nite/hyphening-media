@@ -4,6 +4,9 @@ import { API_BASE } from '../../api.js';
 import { api, card, muted, label } from './blogMonitorShared.js';
 import OutboundTitanCard from './OutboundTitanCard.jsx';
 import OutboundImportCard from './OutboundImportCard.jsx';
+import OutboundContextCard from './OutboundContextCard.jsx';
+import OutboundTasksCard from './OutboundTasksCard.jsx';
+import ProposalReview from './ProposalReview.jsx';
 
 /**
  * The Outbound tab: the Client Brain cards and cold outbound for any
@@ -11,7 +14,9 @@ import OutboundImportCard from './OutboundImportCard.jsx';
  * every lead and email waits here for approval; approved leads export as CSV
  * for the client's sending tool (or, with sending tool Titan, the Ops Center
  * sends them itself: OutboundTitanCard); replies, bounces and bookings come back
- * through the events link. Server side: src/routes/growth.js.
+ * through the events link. OutboundContextCard shows what the runs read from
+ * the other pages; OutboundTasksCard is the recommendations, shared with
+ * Manual tasks and Site changes. Server side: src/routes/growth.js.
  */
 const STATUS_VIEWS = [
   { id: 'to_approve', label: 'To approve', statuses: ['to_approve'] },
@@ -34,9 +39,8 @@ const tabStyle = (active) => ({
   color: active ? 'var(--text-primary)' : 'var(--text-muted)', borderBottom: `2px solid ${active ? 'var(--accent)' : 'transparent'}`,
 });
 
-function CardRow({ c, onRun, onCancel, onApply, busy, isAdmin }) {
+function CardRow({ c, onRun, onCancel, onApply, busy, isAdmin, showToast }) {
   const [showApply, setShowApply] = useState(false);
-  const [keys, setKeys] = useState([]);
   const run = c.live_run || c.last_run;
   const done = c.last_done;
   const proposal = done?.result;
@@ -62,6 +66,7 @@ function CardRow({ c, onRun, onCancel, onApply, busy, isAdmin }) {
               </ul>
             </div>
           )}
+          {c.still_unknown?.length > 0 && c.ready && <p style={{ ...muted, margin: '4px 0 0' }}>Still has questions for the client: {c.still_unknown.join(', ')}</p>}
           {run?.status === 'failed' && run.error && <p style={{ margin: '6px 0 0', fontSize: '0.8rem', color: '#fca5a5' }}>{run.error}</p>}
           {done?.summary && <p style={{ margin: '6px 0 0', fontSize: '0.82rem', whiteSpace: 'pre-line' }}>{done.summary}</p>}
           {done?.result?.skipped?.length > 0 && (
@@ -91,33 +96,7 @@ function CardRow({ c, onRun, onCancel, onApply, busy, isAdmin }) {
       </div>
 
       {showApply && proposal && (
-        <div style={{ marginTop: '10px', padding: '10px', border: '1px solid var(--border-color)', borderRadius: '8px' }}>
-          {proposedKeys.length > 0 && (
-            <>
-              <div style={label}>Proposed sections</div>
-              <p style={{ ...muted, margin: '2px 0 8px' }}>Tick the sections to overwrite. Left unticked, only sections that are empty now are filled.</p>
-              {proposedKeys.map(k => (
-                <details key={k} style={{ marginBottom: '6px' }}>
-                  <summary style={{ cursor: 'pointer', fontSize: '0.82rem' }}>
-                    <input type="checkbox" checked={keys.includes(k)} onChange={e => setKeys(e.target.checked ? [...keys, k] : keys.filter(x => x !== k))} onClick={e => e.stopPropagation()} style={{ marginRight: '6px' }} />
-                    {k.replace(/_/g, ' ')}
-                  </summary>
-                  <pre style={{ whiteSpace: 'pre-wrap', fontSize: '0.78rem', margin: '6px 0 0 22px' }}>{k === 'competitors' && proposal.competitors_section ? proposal.competitors_section : proposal.sections?.[k]}</pre>
-                </details>
-              ))}
-            </>
-          )}
-          {proposal.claims?.length > 0 && <p style={{ fontSize: '0.8rem', margin: '6px 0' }}>Claims with a source are added: {proposal.claims.filter(x => x.source).length}</p>}
-          {proposal.learnings?.length > 0 && (
-            <ul style={{ fontSize: '0.8rem', margin: '6px 0', paddingLeft: '18px' }}>{proposal.learnings.map((l, i) => <li key={i}>{l.learning} <span style={muted}>({l.evidence})</span></li>)}</ul>
-          )}
-          {proposal.open_questions?.length > 0 && (
-            <><div style={label}>Ask the client</div><ul style={{ fontSize: '0.8rem', margin: '4px 0', paddingLeft: '18px' }}>{proposal.open_questions.map((q, i) => <li key={i}>{q}</li>)}</ul></>
-          )}
-          <button className="btn btn-primary" style={{ padding: '4px 12px', fontSize: '0.78rem', marginTop: '6px' }} onClick={() => onApply(done, keys).then(ok => ok && setShowApply(false))}>
-            Apply to the Brain
-          </button>
-        </div>
+        <ProposalReview run={done} keys={proposedKeys} empty={c.empty_sections || []} showToast={showToast} onApply={(keys, claims) => onApply(done, keys, claims).then(ok => ok && setShowApply(false))} />
       )}
     </div>
   );
@@ -129,6 +108,8 @@ function LeadRow({ lead, open, onToggle, onDecide, onSave, onEvent, isAdmin }) {
   const [detail, setDetail] = useState('');
   useEffect(() => { setSeq(lead.sequence); }, [lead]);
   const editable = lead.status === 'to_approve' && isAdmin;
+  const edited = JSON.stringify(seq) !== JSON.stringify(lead.sequence);
+  const banned = lead.phrase_hits || [];
   return (
     <div style={{ borderTop: '1px solid var(--border-color)', padding: '10px 0' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', cursor: 'pointer' }} onClick={onToggle}>
@@ -136,6 +117,7 @@ function LeadRow({ lead, open, onToggle, onDecide, onSave, onEvent, isAdmin }) {
           {lead.score && <span style={{ ...pill(SCORE_COLOR[lead.score]), marginRight: '6px' }}>{lead.score}{lead.tier ? ` · T${lead.tier}` : ''}</span>}
           <strong>{lead.company}</strong>
           <span style={muted}> · {lead.contact_name || 'general address'}{lead.contact_title ? `, ${lead.contact_title}` : ''} · {lead.contact_email}{lead.phone ? ` · ${lead.phone}` : ''}{lead.city ? ` · ${lead.city}` : ''}{lead.country ? ` · ${lead.country}` : ''}</span>
+          {banned.length > 0 && <span style={{ ...pill('#f87171'), marginLeft: '6px' }}>banned phrase</span>}
           {lead.email_status !== 'valid' && <span style={{ ...muted, color: lead.email_status === 'invalid' ? '#f87171' : '#facc15' }}> · email {lead.email_status}</span>}
         </div>
         <span style={muted}>{lead.status.replace(/_/g, ' ')}{lead.last_event_at ? ` · ${when(lead.last_event_at)}` : ''}</span>
@@ -148,6 +130,7 @@ function LeadRow({ lead, open, onToggle, onDecide, onSave, onEvent, isAdmin }) {
             <p style={{ ...muted, margin: '0 0 8px' }}>Sources: {lead.source_urls.map((u, i) => <a key={u} href={u} target="_blank" rel="noreferrer noopener" style={{ marginRight: '8px' }}>{i + 1}</a>)}</p>
           )}
           {lead.reply_note && <p style={{ margin: '0 0 8px', fontSize: '0.82rem', whiteSpace: 'pre-line' }}><strong>Their reply:</strong> {lead.reply_note}</p>}
+          {banned.length > 0 && <p style={{ margin: '0 0 8px', fontSize: '0.82rem', color: '#fca5a5' }}>This client never says {banned.map(b => `"${b}"`).join(', ')}. Reword it, then approve.</p>}
           {seq.map((s, i) => (
             <div key={i} style={{ marginBottom: '8px' }}>
               <div style={label}>Email {i + 1} · day {s.day}</div>
@@ -163,9 +146,9 @@ function LeadRow({ lead, open, onToggle, onDecide, onSave, onEvent, isAdmin }) {
           ))}
           {editable && (
             <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-              {JSON.stringify(seq) !== JSON.stringify(lead.sequence) && <button className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '0.78rem' }} onClick={() => onSave(lead, seq)}>Save edits</button>}
+              {edited && <button className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '0.78rem' }} onClick={() => onSave(lead, seq)}>Save edits</button>}
               <button className="btn btn-primary" style={{ padding: '4px 12px', fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                onClick={() => onDecide(lead, 'approve', JSON.stringify(seq) !== JSON.stringify(lead.sequence) ? seq : null)}><CheckCircle size={12} /> Approve</button>
+                disabled={banned.length > 0 && !edited} onClick={() => onDecide(lead, 'approve', edited ? seq : null)}><CheckCircle size={12} /> Approve</button>
               <button className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                 onClick={() => onDecide(lead, 'reject')}><XCircle size={12} /> Reject</button>
             </div>
@@ -194,6 +177,8 @@ export default function OutboundTab({ auth, clients = [], showToast }) {
   const [cards, setCards] = useState([]);
   const [leads, setLeads] = useState({ leads: [], stats: null });
   const [recs, setRecs] = useState([]);
+  const [closedRecs, setClosedRecs] = useState([]);
+  const [context, setContext] = useState(null);
   const [events, setEvents] = useState([]);
   const [dnc, setDnc] = useState([]);
   const [view, setView] = useState('to_approve');
@@ -220,18 +205,21 @@ export default function OutboundTab({ auth, clients = [], showToast }) {
     const parts = await Promise.allSettled([
       api(`${base}/growth/cards`), api(`${base}/outbound/leads`), api(`${base}/growth/recommendations`),
       api(`${base}/outbound/events?limit=30`), api(`${base}/outbound/suppression`),
+      api(`${base}/growth/recommendations?status=closed`), api(`${base}/growth/context`),
     ]);
     if (mine !== seq.current) return;
-    const [c, l, r, e, s] = parts.map(p => (p.status === 'fulfilled' ? p.value : null));
+    const [c, l, r, e, s, cr, cx] = parts.map(p => (p.status === 'fulfilled' ? p.value : null));
     if (c) setCards(c.cards);
     if (l) setLeads(l);
     if (r) setRecs(r.recommendations);
     if (e) setEvents(e.events);
     if (s) setDnc(s.entries);
+    if (cr) setClosedRecs(cr.recommendations);
+    if (cx) setContext(cx);
     const failed = parts.find(p => p.status === 'rejected');
     if (failed) showToast(failed.reason?.message || 'Some of the Outbound tab did not load', 'error');
   }, [base, clientId, showToast]);
-  useEffect(() => { setNewKey(null); setCards([]); setLeads({ leads: [], stats: null }); setRecs([]); setEvents([]); setDnc([]); }, [clientId]);
+  useEffect(() => { setNewKey(null); setCards([]); setLeads({ leads: [], stats: null }); setRecs([]); setClosedRecs([]); setContext(null); setEvents([]); setDnc([]); }, [clientId]);
   useEffect(() => { load(); }, [load]);
 
   const live = cards.some(c => c.live_run);
@@ -249,14 +237,13 @@ export default function OutboundTab({ auth, clients = [], showToast }) {
 
   const runCard = (c) => act(c.key, () => post(`/growth/run/${c.key}`), (d) => `${c.label} queued; ${d.starts === 'now' ? 'the Mac starts it now' : 'it starts when the Mac connects'}`);
   const cancelRun = (run) => act('cancel', () => post(`/growth/runs/${run.id}/cancel`), 'Cancelled');
-  const applyRun = (run, keys) => act('apply', () => post(`/growth/runs/${run.id}/apply`, { keys }), (d) => `Applied: ${d.applied.sections.length} section(s), ${d.applied.claims} claim(s), ${d.applied.learnings} learning(s)`);
+  const applyRun = (run, keys, claims) => act('apply', () => post(`/growth/runs/${run.id}/apply`, { keys, claims }), (d) => `Applied: ${d.applied.sections.length} section(s), ${d.applied.claims} claim(s), ${d.applied.learnings} learning(s)`);
   const decide = (lead, decision, seq) => act(`lead${lead.id}`, async () => {
     if (seq) await api(`${base}/outbound/leads/${lead.id}`, { method: 'PATCH', body: JSON.stringify({ sequence: seq }) });
     return post(`/outbound/leads/${lead.id}/decide`, { decision });
   }, decision === 'approve' ? `${lead.company} approved` : `${lead.company} rejected`);
   const saveLead = (lead, sequence) => act(`lead${lead.id}`, () => api(`${base}/outbound/leads/${lead.id}`, { method: 'PATCH', body: JSON.stringify({ sequence }) }), 'Saved');
   const recordEvent = (lead, type, detail) => act(`lead${lead.id}`, () => post(`/outbound/leads/${lead.id}/event`, { type, detail }), 'Recorded');
-  const setRec = (rec, status) => act(`rec${rec.id}`, () => api(`${base}/growth/recommendations/${rec.id}`, { method: 'PATCH', body: JSON.stringify({ status }) }));
   const rotateKey = async () => {
     if (!window.confirm('Make a new events key? A tool still using an older key stops working until you give it this one.')) return;
     await act('key', async () => { const d = await post('/outbound/events-key'); setNewKey(d.events_key); return d; }, 'New events key made: copy it now, it is shown once');
@@ -290,10 +277,12 @@ export default function OutboundTab({ auth, clients = [], showToast }) {
         <button className="btn btn-secondary" onClick={load} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}><RefreshCw size={14} /> Refresh</button>
       </div>
 
+      <OutboundContextCard context={context} isAdmin={isAdmin} busy={busy} act={act} post={post} />
+
       <div style={card}>
         <div style={label}>Client Brain</div>
         <p style={{ ...muted, margin: '4px 0 0' }}>The profile every marketing run reads. Edit it in Clients → Onboarding (or the client fills it in from their portal); these cards propose additions.</p>
-        {brainCards.map(c => <CardRow key={c.key} c={c} onRun={runCard} onCancel={cancelRun} onApply={applyRun} busy={busy} isAdmin={isAdmin} />)}
+        {brainCards.map(c => <CardRow key={c.key} c={c} onRun={runCard} onCancel={cancelRun} onApply={applyRun} busy={busy} isAdmin={isAdmin} showToast={showToast} />)}
       </div>
 
       <div style={card}>
@@ -309,7 +298,7 @@ export default function OutboundTab({ auth, clients = [], showToast }) {
         {!outboundBlocked && stats?.bounce_rate > 2 && (
           <p style={{ margin: '8px 0 0', fontSize: '0.85rem', color: '#fca5a5' }}><AlertTriangle size={14} style={{ verticalAlign: '-2px' }} /> Bounces are over 2%: pause sending and check the list and the domains.</p>
         )}
-        {!outboundBlocked && outboundCards.map(c => <CardRow key={c.key} c={c} onRun={runCard} onCancel={cancelRun} onApply={applyRun} busy={busy} isAdmin={isAdmin} />)}
+        {!outboundBlocked && outboundCards.map(c => <CardRow key={c.key} c={c} onRun={runCard} onCancel={cancelRun} onApply={applyRun} busy={busy} isAdmin={isAdmin} showToast={showToast} />)}
       </div>
 
       {!outboundBlocked && (
@@ -332,29 +321,10 @@ export default function OutboundTab({ auth, clients = [], showToast }) {
         </div>
       )}
 
-      {recs.length > 0 && (
-        <div style={card}>
-          <div style={label}>Recommendations and reply drafts</div>
-          {recs.map(r => (
-            <div key={r.id} style={{ borderTop: '1px solid var(--border-color)', padding: '8px 0', display: 'flex', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
-              <div style={{ flex: '1 1 320px' }}>
-                <span style={{ ...pill(r.priority === 'high' ? '#f87171' : r.priority === 'medium' ? '#facc15' : '#60a5fa'), marginRight: '6px' }}>{r.priority}</span>
-                <strong style={{ fontSize: '0.85rem' }}>{r.title}</strong>
-                {r.detail && <pre style={{ whiteSpace: 'pre-wrap', fontSize: '0.8rem', margin: '4px 0 0' }}>{r.detail}</pre>}
-              </div>
-              {isAdmin && (
-                <div style={{ display: 'flex', gap: '6px' }}>
-                  <button className="btn btn-secondary" style={{ padding: '2px 8px', fontSize: '0.75rem' }} onClick={() => setRec(r, 'done')}>Done</button>
-                  <button className="btn btn-secondary" style={{ padding: '2px 8px', fontSize: '0.75rem' }} onClick={() => setRec(r, 'dismissed')}>Dismiss</button>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
+      <OutboundTasksCard key={`tasks${clientId}`} base={base} clientName={client?.name} recs={recs} closed={closedRecs} isAdmin={isAdmin} busy={busy} act={act} showToast={showToast} />
 
       {!outboundBlocked && <OutboundImportCard key={`import${clientId}`} base={base} isAdmin={isAdmin} showToast={showToast} onChange={load} />}
-      {!outboundBlocked && <OutboundTitanCard key={clientId} base={base} isAdmin={isAdmin} showToast={showToast} onChange={load} />}
+      {clientId && !outboundBlocked && <OutboundTitanCard key={clientId} base={base} isAdmin={isAdmin} showToast={showToast} onChange={load} />}
 
       {!outboundBlocked && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '20px' }}>
@@ -376,7 +346,7 @@ export default function OutboundTab({ auth, clients = [], showToast }) {
 
           <div style={card}>
             <div style={label}>Do-not-contact ({dnc.length})</div>
-            <p style={{ ...muted, margin: '4px 0 8px' }}>Customers, unsubscribes and bounces. Checked when leads come in, when they are approved and again at export.</p>
+            <p style={{ ...muted, margin: '4px 0 8px' }}>Customers, unsubscribes and bounces. Competitors and sites our link outreach is writing to are left out on their own. Checked when leads come in, when they are approved and again at export.</p>
             {isAdmin && (
               <>
                 <textarea className="form-control" rows="3" placeholder="One email or domain per line" value={dncText} onChange={e => setDncText(e.target.value)} />

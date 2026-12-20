@@ -827,11 +827,12 @@ router.patch('/:id/seo/competitors/:competitorId', (req, res) => {
     db.prepare(`
       UPDATE client_competitors
       SET status = COALESCE(?, status),
+          replaced_by = CASE WHEN ? = 'approved' THEN NULL ELSE replaced_by END,
           label = COALESCE(?, label),
           notes = COALESCE(?, notes),
           updated_at = datetime('now')
       WHERE id = ?
-    `).run(status ?? null, label ?? null, notes ?? null, req.params.competitorId);
+    `).run(status ?? null, status ?? null, label ?? null, notes ?? null, req.params.competitorId);
 
     logAction({
       actorId: req.user.id,
@@ -878,7 +879,7 @@ router.post('/:id/seo/competitors', (req, res) => {
       INSERT INTO client_competitors (client_id, domain, url, label, status)
       VALUES (?, ?, ?, ?, 'approved')
       ON CONFLICT(client_id, domain) DO UPDATE SET
-        status = 'approved', label = COALESCE(excluded.label, label), updated_at = datetime('now')
+        status = 'approved', replaced_by = NULL, label = COALESCE(excluded.label, label), updated_at = datetime('now')
     `).run(req.params.id, domain, parsed.origin, label || null);
 
     res.json({ competitor: db.prepare('SELECT * FROM client_competitors WHERE client_id = ? AND domain = ?').get(req.params.id, domain), created: result.changes > 0 });

@@ -21,6 +21,8 @@
 
 import crypto from 'crypto';
 import db from '../../database.js';
+import { tabooHits } from '../../scripts/lib/writerBrief.mjs';
+import { competitorDomains, linkOutreachDomains } from './marketingContext.js';
 
 export const MAILBOX_PROVIDERS = ['titan', 'google', 'microsoft', 'zoho', 'other'];
 export const SENDING_TOOLS = ['manual', 'titan', 'instantly', 'smartlead', 'other'];
@@ -251,6 +253,44 @@ export function isSuppressed(clientId, email, domain) {
   return !!db.prepare(`SELECT 1 FROM outbound_suppression WHERE client_id = ? AND value IN (${values.map(() => '?').join(',')})`).get(clientId, ...values);
 }
 
+/**
+ * Why this contact can't be emailed, or null: the do-not-contact list, a
+ * competitor, or a site the link outreach is already writing to. Checked when
+ * a lead comes in and again when it is approved.
+ */
+export function contactBlock(clientId, email, domain) {
+  if (isSuppressed(clientId, email, domain)) return 'on the do-not-contact list';
+  if (onDomains(competitorDomains(clientId), email, domain)) return 'a competitor';
+  if (onDomains(linkOutreachDomains(clientId), email, domain)) return 'already being contacted for a link';
+  return null;
+}
+
+/** Whether the email or domain is one of these domains, or under one. */
+function onDomains(list, email, domain) {
+  const hosts = [normDomain(domain), normDomain(email)].filter(Boolean);
+  return hosts.some((h) => list.some((d) => h === d || h.endsWith(`.${d}`)));
+}
+
+/**
+ * The same check for a lead already approved, before each send and at export:
+ * { stop: reason } ends it; { hold: reason } waits, because a competitor a run
+ * only suggested is still for a person to decide. Null: fine to send.
+ */
+export function sendBlock(clientId, email, domain) {
+  if (isSuppressed(clientId, email, domain)) return { stop: 'on the do-not-contact list' };
+  if (onDomains(competitorDomains(clientId, { decided: true }), email, domain)) return { stop: 'a competitor' };
+  if (onDomains(competitorDomains(clientId), email, domain)) return { hold: 'suggested as a competitor' };
+  return null;
+}
+
+// ------------------------------------------------------------ banned phrases
+
+/** The client's "never say" phrases (onboarding) found in a sequence: ["Descartes", ...]. Same check as the blog drafts. */
+export function phraseHits(clientId, sequence) {
+  const phrases = parse(db.prepare('SELECT brand_taboo_phrases p FROM crm_clients WHERE id = ?').get(clientId)?.p, []);
+  return tabooHits((sequence || []).flatMap((s) => [s.subject, s.body]), phrases).map((h) => h.phrase);
+}
+
 // ------------------------------------------------------------ leads
 
 export function serializeLead(r) {
@@ -266,7 +306,8 @@ export function listLeads(clientId, { status } = {}) {
     if (list.length) { where.push(`status IN (${list.map(() => '?').join(',')})`); params.push(...list); }
   }
   return db.prepare(`SELECT * FROM outbound_leads WHERE ${where.join(' AND ')} ORDER BY CASE score WHEN 'hot' THEN 0 WHEN 'warm' THEN 1 ELSE 2 END, id DESC LIMIT 500`)
-    .all(...params).map(serializeLead);
+    .all(...params).map(serializeLead)
+    .map((l) => (l.status === 'to_approve' ? { ...l, phrase_hits: phraseHits(clientId, l.sequence) } : l));
 }
 
 /** Counts by status, plus the funnel numbers the monitor shows. */
@@ -321,7 +362,8 @@ export function insertLeads(clientId, leads = [], { runId = null, max = MAX_PROS
       const label = company || email || '(no company)';
       if (!company || !email) { skipped.push({ lead: label, reason: 'no company or no valid email' }); continue; }
       if (l?.country && excluded.has(String(l.country).trim().toLowerCase())) { skipped.push({ lead: label, reason: `excluded country (${l.country})` }); continue; }
-      if (isSuppressed(clientId, email, domain)) { skipped.push({ lead: label, reason: 'on the do-not-contact list' }); continue; }
+      const block = contactBlock(clientId, email, domain);
+      if (block) { skipped.push({ lead: label, reason: block }); continue; }
       if (domain && knownDomains.has(domain)) { skipped.push({ lead: label, reason: 'company already a lead' }); continue; }
       const sequence = cleanSequence(l?.sequence);
       if (!sequence.length) { skipped.push({ lead: label, reason: 'no email drafted' }); continue; }
@@ -356,6 +398,9 @@ export function updateLead(clientId, id, input = {}) {
   if (input.sequence !== undefined) {
     const seq = cleanSequence(input.sequence);
     if (!seq.length) return { status: 400, error: 'A lead needs at least one email' };
+    // Before approval the hits are shown and block approving; after it nothing else would catch them.
+    const hits = lead.status === 'to_approve' ? [] : phraseHits(clientId, seq);
+    if (hits.length) return { status: 409, error: `This client never says ${hits.map((h) => `"${h}"`).join(', ')}` };
     fields.sequence = JSON.stringify(seq);
   }
   for (const [k, max] of [['contact_name', 120], ['contact_title', 120], ['reply_note', 2000], ['company', 200]]) {
@@ -378,7 +423,10 @@ export function decideLead(clientId, id, decision, by) {
   if (!lead) return { status: 404, error: 'Lead not found' };
   if (lead.status !== 'to_approve') return { status: 409, error: `This lead is ${lead.status.replace(/_/g, ' ')}` };
   if (decision === 'approve') {
-    if (isSuppressed(clientId, lead.contact_email, lead.domain)) return { status: 409, error: 'This contact is now on the do-not-contact list' };
+    const block = contactBlock(clientId, lead.contact_email, lead.domain);
+    if (block) return { status: 409, error: `This contact is now ${block}` };
+    const hits = phraseHits(clientId, lead.sequence);
+    if (hits.length) return { status: 409, error: `Reword before approving: this client never says ${hits.map((h) => `"${h}"`).join(', ')}` };
     if (lead.email_status === 'invalid') return { status: 409, error: 'The email failed verification' };
     db.prepare("UPDATE outbound_leads SET status = 'approved', approved_by = ?, approved_at = datetime('now'), updated_at = datetime('now') WHERE id = ?")
       .run(String(by || 'staff').slice(0, 80), id);
@@ -458,7 +506,7 @@ const csvCell = (v) => {
 export function exportApprovedCsv(clientId, { markInSequence = false, by = 'staff' } = {}) {
   const settings = getOutboundSettings(clientId);
   const leads = db.prepare("SELECT * FROM outbound_leads WHERE client_id = ? AND status = 'approved' ORDER BY id").all(clientId).map(serializeLead)
-    .filter((l) => !isSuppressed(clientId, l.contact_email, l.domain));
+    .filter((l) => !sendBlock(clientId, l.contact_email, l.domain));
   const steps = Math.max(1, ...leads.map((l) => l.sequence.length));
   const footer = emailFooter(settings);
   const head = ['email', 'first_name', 'last_name', 'company_name', 'website', 'title', 'country'];
