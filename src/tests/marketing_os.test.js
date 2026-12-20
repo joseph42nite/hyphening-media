@@ -109,6 +109,16 @@ describe('cards and what they need', () => {
     expect(growth.queueGrowthRun(saas, 'outbound_prospects').status).toBe(409);
   });
 
+  it('asks who answers replies only when another tool sends: ours come back to the sending mailbox', () => {
+    const asks = () => growth.cardsFor(saas, 'outbound').find((c) => c.key === 'outbound_prospects').missing.some((m) => /handles replies/.test(m.label));
+    const before = ob.getOutboundSettings(saas);
+    ob.saveOutboundSettings(saas, { reply_owner_email: '', sending_tool: 'instantly' });
+    expect(asks()).toBe(true);
+    ob.saveOutboundSettings(saas, { sending_tool: 'titan' });
+    expect(asks()).toBe(false);
+    ob.saveOutboundSettings(saas, { reply_owner_email: before.reply_owner_email, sending_tool: before.sending_tool });
+  });
+
   it('never offers cold outbound to a healthcare client', () => {
     const p = growth.cardsFor(clinic, 'outbound').find((c) => c.key === 'outbound_prospects');
     expect(p.unavailable).toMatch(/healthcare/);
