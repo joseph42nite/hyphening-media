@@ -149,6 +149,7 @@ export function saveMailbox(clientId, body = {}, mailboxId = null) {
   const m = {
     email: normEmail(pick('email', '')),
     from_name: String(pick('from_name', '')).trim().slice(0, 120),
+    from_title: body.from_title !== undefined ? (String(body.from_title ?? '').trim().slice(0, 120) || null) : (cur.from_title ?? null),
     username: body.username !== undefined ? loginName({ username: String(body.username ?? '').trim() }) : loginName(cur),
     smtp_host: String(pick('smtp_host', 'smtp.titan.email')).trim(),
     smtp_port: int(pick('smtp_port', 465), 465),
@@ -176,13 +177,13 @@ export function saveMailbox(clientId, body = {}, mailboxId = null) {
     || ['email', 'smtp_host', 'smtp_port', 'imap_host', 'imap_port'].some(k => m[k] !== cur[k]));
   try {
     if (mailboxId) {
-      db.prepare(`UPDATE outbound_mailboxes SET email = @email, from_name = @from_name, username = @username, smtp_host = @smtp_host,
+      db.prepare(`UPDATE outbound_mailboxes SET email = @email, from_name = @from_name, from_title = @from_title, username = @username, smtp_host = @smtp_host,
         smtp_port = @smtp_port, imap_host = @imap_host, imap_port = @imap_port, start_date = @start_date, cap_start = @cap_start,
         cap_step = @cap_step, is_active = @is_active, password_enc = @password_enc WHERE id = @id`).run({ ...m, password_enc: passwordEnc, id: mailboxId });
       if (loginChanged) db.prepare('UPDATE outbound_mailboxes SET last_test_at = NULL, last_test_result = NULL, last_poll_error = NULL WHERE id = ?').run(mailboxId);
     } else {
-      mailboxId = db.prepare(`INSERT INTO outbound_mailboxes (client_id, email, from_name, username, smtp_host, smtp_port, imap_host, imap_port,
-        start_date, cap_start, cap_step, is_active, password_enc) VALUES (@client_id, @email, @from_name, @username, @smtp_host, @smtp_port,
+      mailboxId = db.prepare(`INSERT INTO outbound_mailboxes (client_id, email, from_name, from_title, username, smtp_host, smtp_port, imap_host, imap_port,
+        start_date, cap_start, cap_step, is_active, password_enc) VALUES (@client_id, @email, @from_name, @from_title, @username, @smtp_host, @smtp_port,
         @imap_host, @imap_port, @start_date, @cap_start, @cap_step, @is_active, @password_enc)`).run({ ...m, client_id: clientId, password_enc: passwordEnc }).lastInsertRowid;
     }
   } catch (err) {
@@ -257,7 +258,7 @@ export function buildEmail(clientId, lead, mailbox, step, kinds = ['sent']) {
   const own = String(s.subject || '').trim();
   const subject = step === 1 ? own : (!own || own.replace(/^re:\s*/i, '') === first ? `Re: ${first}` : own);
   const unsub = unsubscribeUrl(clientId, lead.id);
-  const text = `${s.body}\n\n${emailFooter(settings)}\nUnsubscribe in one click: ${unsub || '[set OUTBOUND_UNSUBSCRIBE_BASE_URL]'}`;
+  const text = `${s.body}\n\n${emailFooter(settings, { name: mailbox.from_name, title: mailbox.from_title })}\nUnsubscribe in one click: ${unsub || '[set OUTBOUND_UNSUBSCRIBE_BASE_URL]'}`;
   const headers = unsub ? { 'List-Unsubscribe': `<${unsub}>, <mailto:${mailbox.email}?subject=unsubscribe>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : {};
   const references = earlier.map(e => e.message_id);
   return {
@@ -491,7 +492,7 @@ export async function pollOutboundMailboxes(now = new Date()) {
     for (const m of boxes) {
       try { await pollMailbox(m, now); } catch (err) {
         db.prepare('UPDATE outbound_mailboxes SET last_poll_error = ?, last_polled_at = ? WHERE id = ?').run(mailError(err).slice(0, 300), sqlTime(now), m.id);
-        console.warn(`[OUTBOUND-TITAN] Inbox check failed for mailbox #${m.id}:`, err.message);
+        console.warn(`[OUTBOUND-TITAN] Inbox check failed for mailbox #${m.id}:`, mailError(err));
       }
     }
   } finally { polling = false; }

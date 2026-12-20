@@ -957,7 +957,7 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
 
             <ClientBlogPipelineSection client={onboardingClient} showToast={showToast} />
 
-            <BrainEditor basePath={`/api/clients/${onboardingClient.id}/brain`} variant="admin" showToast={showToast} />
+            <BrainEditor basePath={`/api/clients/${onboardingClient.id}/brain`} variant="admin" onboardedAt={onboardingMeta.brand_onboarded_at} showToast={showToast} />
             {onboardingClient.outbound_enabled ? (
               <OutboundSetupForm settingsPath={`/api/clients/${onboardingClient.id}/outbound/settings`}
                 customersPath={`/api/clients/${onboardingClient.id}/outbound/suppression`} variant="admin" showToast={showToast} />

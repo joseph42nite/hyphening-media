@@ -3378,7 +3378,7 @@ export default function ClientPortal({ showToast }) {
 
             <GoogleAccessCard basePath={`/api/portal/${token}/google-access`} variant="portal" showToast={showToast} />
 
-            <BrainEditor basePath={`/api/portal/${token}/brain`} variant="portal" showToast={showToast} />
+            <BrainEditor basePath={`/api/portal/${token}/brain`} variant="portal" onboardedAt={onboardingMeta.brand_onboarded_at} showToast={showToast} />
 
             {outboundEnabled && (
               <OutboundSetupForm settingsPath={`/api/portal/${token}/outbound-setup`}

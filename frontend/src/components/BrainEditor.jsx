@@ -8,11 +8,16 @@ import { API_BASE } from '../api.js';
  * Shown to the client in their portal's Onboarding tab and to 007 in
  * Clients → Onboarding.
  *
+ * Sections the Brand and voice form already answers show that answer instead
+ * of asking again. `onboardedAt` changes when that form is saved.
+ *
  * `basePath` is /api/portal/<token>/brain or /api/clients/<id>/brain.
  */
-export default function BrainEditor({ basePath, variant = 'portal', showToast = () => {} }) {
+export default function BrainEditor({ basePath, variant = 'portal', onboardedAt = null, showToast = () => {} }) {
   const [meta, setMeta] = useState(null);
   const [sections, setSections] = useState({});
+  const [answered, setAnswered] = useState({});
+  const [adding, setAdding] = useState({});
   const [claims, setClaims] = useState([]);
   const [saving, setSaving] = useState(false);
   const [open, setOpen] = useState(false);
@@ -22,16 +27,24 @@ export default function BrainEditor({ basePath, variant = 'portal', showToast = 
     ? { card: 'portal-bento-card', input: 'portal-control', primary: 'portal-btn portal-btn-primary', secondary: 'portal-btn', title: { color: '#dfe7e0' }, muted: { color: '#8b9b90' } }
     : { card: '', input: 'form-control', primary: 'btn btn-primary', secondary: 'btn btn-secondary', title: {}, muted: { color: 'var(--text-muted)' } };
 
-  const load = useCallback(async () => {
+  const fetchBrain = useCallback(async () => {
     const res = await fetch(`${API_BASE}${basePath}`, { credentials: 'include', cache: 'no-store' });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || 'Could not load the Brain');
+    return data;
+  }, [basePath]);
+
+  const load = useCallback(async () => {
+    const data = await fetchBrain();
+    setAnswered(data.brain.onboarding || {});
     setMeta({ list: data.sections, version: data.brain.version, updated_at: data.brain.updated_at, updated_by: data.brain.updated_by, learnings: data.brain.learnings });
     setSections(data.brain.sections || {});
     setClaims(data.brain.claims?.length ? data.brain.claims : []);
-  }, [basePath]);
+  }, [fetchBrain]);
 
   useEffect(() => { load().catch(err => showToast(err.message, 'error')); }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Only the Brand and voice answers: anything being typed here stays.
+  useEffect(() => { if (onboardedAt) fetchBrain().then(d => setAnswered(d.brain.onboarding || {})).catch(() => {}); }, [onboardedAt, fetchBrain]);
 
   const save = async () => {
     setSaving(true);
@@ -50,7 +63,7 @@ export default function BrainEditor({ basePath, variant = 'portal', showToast = 
   };
 
   if (!meta) return null;
-  const filled = meta.list.filter(s => (sections[s.key] || '').trim()).length;
+  const filled = meta.list.filter(s => (sections[s.key] || '').trim() || answered[s.key]?.length).length;
   const label = { fontSize: '0.8rem', fontWeight: 600, display: 'block', marginBottom: '4px', ...ui.title };
 
   return (
@@ -63,7 +76,7 @@ export default function BrainEditor({ basePath, variant = 'portal', showToast = 
           <p style={{ margin: '4px 0 0', fontSize: '0.8rem', ...ui.muted }}>
             {portal
               ? 'Every email, page and campaign we write for you starts from this. Plain words are best; skip anything you don\'t know.'
-              : 'Read by every marketing-skills run (Outbound and the coming monitors). The client can fill this in from their portal.'}
+              : 'Read by every marketing run. Answers from Brand and voice are used here, so they are not asked again. The client can fill this in from their portal.'}
             {' '}{filled} of {meta.list.length} filled{meta.version ? ` · version ${meta.version}${meta.updated_by ? ` by ${meta.updated_by}` : ''}` : ''}.
           </p>
         </div>
@@ -72,14 +85,29 @@ export default function BrainEditor({ basePath, variant = 'portal', showToast = 
 
       {open && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginTop: '16px' }}>
-          {meta.list.map(s => (
+          {meta.list.map(s => {
+            const known = answered[s.key] || [];
+            // Voice is only ever asked in the Brand and voice form.
+            const ask = !!sections[s.key] || adding[s.key] || (!known.length && s.key !== 'brand_voice');
+            return (
             <div key={s.key}>
               <label style={label}>{s.label}</label>
-              <span style={{ fontSize: '0.75rem', display: 'block', marginBottom: '4px', ...ui.muted }}>{s.hint}</span>
+              {known.length > 0 && (
+                <div style={{ fontSize: '0.8rem', margin: '0 0 6px', padding: '8px 10px', borderRadius: '8px', border: '1px solid rgba(139,155,144,0.3)', ...ui.muted }}>
+                  <strong>From Brand and voice</strong>
+                  {known.map(l => <div key={l} style={{ marginTop: '4px', overflowWrap: 'anywhere' }}>{l.replace(/^- /, '')}</div>)}
+                </div>
+              )}
+              {!known.length && s.key === 'brand_voice' && <span style={{ fontSize: '0.75rem', display: 'block', marginBottom: '4px', ...ui.muted }}>Answer this in the Brand and voice form on this page.</span>}
+              {known.length > 0 && !ask && <button type="button" className={ui.secondary} style={{ fontSize: '0.75rem' }} onClick={() => setAdding({ ...adding, [s.key]: true })}>Add more</button>}
+              {ask && <>
+              <span style={{ fontSize: '0.75rem', display: 'block', marginBottom: '4px', ...ui.muted }}>{known.length ? 'Anything to add to that (optional).' : s.hint}</span>
               <textarea className={ui.input} rows={(sections[s.key] || '').length > 200 ? 5 : 3} style={{ width: '100%' }}
-                value={sections[s.key] || ''} onChange={e => setSections({ ...sections, [s.key]: e.target.value })} />
+                value={sections[s.key] || ''} onChange={e => { setAdding({ ...adding, [s.key]: true }); setSections({ ...sections, [s.key]: e.target.value }); }} />
+              </>}
             </div>
-          ))}
+            );
+          })}
 
           <div>
             <label style={label}>Claims we can make</label>

@@ -120,6 +120,11 @@ function requirement(key, ctx) {
       target_countries: 'Countries to target',
     }[k] || k;
     let ok;
+    // The Ops Center signs each email with the name and role of the mailbox that sends it.
+    if (k === 'sender_name' && ob.sending_tool === 'titan') {
+      return db.prepare('SELECT 1 FROM outbound_mailboxes WHERE client_id = ? AND is_active = 1').get(client.id) ? null
+        : { key, label: 'A mailbox to send from', where: 'Outbound → Send from your mailboxes' };
+    }
     if (k === 'booking') ok = !!ob.booking_method && (ob.booking_method !== 'booking_link' || !!ob.booking_url);
     else if (Array.isArray(ob[k])) ok = ob[k].length > 0;
     else ok = !!ob[k];

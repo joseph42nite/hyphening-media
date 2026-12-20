@@ -281,7 +281,7 @@ export default function OutboundTab({ auth, clients = [], showToast }) {
 
       <div style={card}>
         <div style={label}>Client Brain</div>
-        <p style={{ ...muted, margin: '4px 0 0' }}>The profile every marketing run reads. Edit it in Clients → Onboarding (or the client fills it in from their portal); these cards propose additions.</p>
+        <p style={{ ...muted, margin: '4px 0 0' }}>The profile every marketing run reads, together with the client's Brand and voice answers. Edit it in Clients → Onboarding (or the client fills it in from their portal); these cards propose additions.</p>
         {brainCards.map(c => <CardRow key={c.key} c={c} onRun={runCard} onCancel={cancelRun} onApply={applyRun} busy={busy} isAdmin={isAdmin} showToast={showToast} />)}
       </div>
 

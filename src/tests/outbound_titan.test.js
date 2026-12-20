@@ -280,6 +280,24 @@ describe('mailboxes', () => {
     titan.saveMailbox(c, { username: 'null' }, mb);
     expect(get().username).toBeNull();
   });
+  it('signs each email with the name and role of the mailbox that sends it', () => {
+    const { c, mb } = setup();
+    ob.saveOutboundSettings(c, { sender_name: 'Shared Name', sender_title: 'Shared Role' }, 'test');
+    titan.saveMailbox(c, { from_name: 'Omkar R', from_title: 'Sales lead' }, mb);
+    const second = titan.saveMailbox(c, { email: 'eugene@getmainco.test', from_name: 'Eugene F', password: 'x' }).mailbox;
+    const l = row(lead(c));
+    const box = (i) => db.prepare('SELECT * FROM outbound_mailboxes WHERE id = ?').get(i);
+    const a = titan.buildEmail(c, l, box(mb), 1);
+    expect(a.from).toContain('Omkar R');
+    expect(a.text).toContain('\n\nOmkar R, Sales lead\nMumbai 400001');
+    expect(a.text).not.toContain('Shared');
+    expect(titan.buildEmail(c, l, box(second.id), 1).text).toContain('\n\nEugene F\nMumbai');
+    titan.saveMailbox(c, { is_active: 0 }, mb);
+    expect(box(mb).from_title).toBe('Sales lead');
+    titan.saveMailbox(c, { from_title: '' }, mb);
+    expect(box(mb).from_title).toBeNull();
+    expect(ob.emailFooter(ob.getOutboundSettings(c))).toContain('Shared Name, Shared Role');
+  });
   it('works with any provider and never connects without TLS', () => {
     const { c, mb } = setup();
     const get = () => db.prepare('SELECT * FROM outbound_mailboxes WHERE id = ?').get(mb);

@@ -82,10 +82,12 @@ export default function OutboundSetupForm({ settingsPath, customersPath, variant
         </p>
       </div>
 
-      <div style={grid}>
+      {form.sending_tool === 'titan' ? (
+        <p style={{ margin: 0, fontSize: '0.8rem', ...ui.muted }}>Each mailbox signs its emails with its own name and role{portal ? '.' : ': set them on the mailbox in the Outbound tab.'}</p>
+      ) : <div style={grid}>
         <div><label style={label}>Emails come from (name)</label><input className={ui.input} style={{ width: '100%' }} placeholder="e.g. Asha Menon" {...f('sender_name')} /></div>
         <div><label style={label}>Their role</label><input className={ui.input} style={{ width: '100%' }} placeholder="e.g. Founder" {...f('sender_title')} /></div>
-      </div>
+      </div>}
 
       <div style={grid}>
         <div>

@@ -68,7 +68,7 @@ export default function OutboundImportCard({ base, isAdmin, showToast, onChange 
 
           <div style={{ ...label, margin: '12px 0 4px' }}>Sequence</div>
           <p style={{ ...muted, margin: '0 0 8px' }}>
-            Placeholders: <code>{'{{first_name}}'}</code> <code>{'{{name}}'}</code> <code>{'{{company}}'}</code> <code>{'{{city}}'}</code>. A follow-up with no subject goes as a reply in the same thread. A contact missing a value the template uses is skipped.
+            Placeholders: <code>{'{{first_name}}'}</code> <code>{'{{name}}'}</code> <code>{'{{company}}'}</code> <code>{'{{city}}'}</code>. A follow-up with no subject goes as a reply in the same thread. A contact missing a value the template uses is skipped. Don't sign the emails: the sender's name and role are added below each one.
           </p>
           {steps.map((s, i) => (
             <div key={i} style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '8px', marginBottom: '8px' }}>

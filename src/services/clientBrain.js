@@ -3,8 +3,9 @@
  *
  * The sections follow marketing-skills' product-marketing context doc
  * (.agents/product-marketing.md), so every skill in that plugin reads it
- * first. The existing brand and voice onboarding fields (onboardingFields.js)
- * are folded into the rendered doc rather than asked again.
+ * first. The brand and voice onboarding fields (onboardingFields.js) that
+ * answer a section count as that section's answer and are added to it in the
+ * rendered doc, so nothing is asked twice (onboardingAnswers).
  *
  * Saved in the database and rendered when a run starts (renderBrainMarkdown),
  * the same "read live" rule the blog pipeline follows: there is no file to
@@ -27,7 +28,7 @@ export const BRAIN_SECTIONS = [
   { key: 'objections', label: 'Objections', hint: 'What makes people hesitate, and the honest answer to each.' },
   { key: 'switching_forces', label: 'Why people switch (or don\'t)', hint: 'What pushes them away from today\'s way, what pulls them to us, what keeps them stuck.' },
   { key: 'customer_language', label: 'Customer language', hint: 'Phrases customers actually use. Quotes are best.' },
-  { key: 'brand_voice', label: 'Voice', hint: 'How we sound. Brand and voice onboarding is added to this automatically.' },
+  { key: 'brand_voice', label: 'Voice', hint: 'How we sound.' },
   { key: 'proof_points', label: 'Proof', hint: 'Results, numbers, named customers, case studies we are allowed to mention.' },
   { key: 'goals', label: 'Goal and next step', hint: 'What we want people to do (book a demo, reply, visit) and what counts as a win.' },
   { key: 'paid_ads', label: 'Ads notes (optional)', hint: 'Anything paid campaigns must know.' },
@@ -87,6 +88,8 @@ export function getBrain(clientId) {
     learnings: parse(row?.learnings, []),
     updated_by: row?.updated_by || null,
     updated_at: row?.updated_at || null,
+    // Read-only here: saved in the Brand and voice form.
+    onboarding: onboardingAnswers(clientId),
   };
 }
 
@@ -156,12 +159,13 @@ const UNKNOWN = /unknown:?\s*ask the client/i;
 export function onlyUnknown(value) {
   const s = text(value, MAX_SECTION);
   if (!UNKNOWN.test(s)) return false;
-  return s.split('\n').filter((l) => !UNKNOWN.test(l)).join(' ').replace(/[\s|:*-]+/g, ' ').trim().length < 40;
+  // Sentence by sentence: a full paragraph that ends with one open question is still an answer.
+  return s.split(/\n|(?<=[.!?;])\s+/).filter((l) => !UNKNOWN.test(l)).join(' ').replace(/[\s|:*-]+/g, ' ').trim().length < 40;
 }
 
-/** Sections with nothing in them, or nothing but "unknown", by key. */
+/** Sections with nothing in them, or nothing but "unknown", and no answer in Brand and voice either, by key. */
 export function missingSections(brain, keys = SECTION_KEYS) {
-  return keys.filter((k) => !text(brain.sections?.[k], MAX_SECTION) || onlyUnknown(brain.sections[k]));
+  return keys.filter((k) => !brain.onboarding?.[k]?.length && (!text(brain.sections?.[k], MAX_SECTION) || onlyUnknown(brain.sections[k])));
 }
 
 /** Sections that are filled but still have something to ask the client. */
@@ -169,23 +173,30 @@ export function partlyUnknown(brain) {
   return BRAIN_SECTIONS.filter((s) => UNKNOWN.test(brain.sections?.[s.key] || '') && !onlyUnknown(brain.sections[s.key])).map((s) => s.label);
 }
 
-function onboardingVoice(clientId) {
+/** The Brand and voice answers that belong to a Brain section: { section key: [lines] }. Each question has one home. */
+function onboardingAnswers(clientId) {
   const row = db.prepare(`SELECT ${ONBOARDING_FIELDS.join(', ')} FROM crm_clients WHERE id = ?`).get(clientId);
-  if (!row) return [];
-  const list = (f) => parse(row[f], []).filter(Boolean);
-  const lines = [];
-  if (row.brand_audience_primary) lines.push(`- Primary audience: ${row.brand_audience_primary}`);
-  if (row.brand_audience_secondary) lines.push(`- Secondary audience: ${row.brand_audience_secondary}`);
-  if (row.brand_positioning) lines.push(`- Positioning: ${row.brand_positioning}`);
-  if (list('brand_editorial_do').length) lines.push(`- Always: ${list('brand_editorial_do').join('; ')}`);
-  if (list('brand_editorial_dont').length) lines.push(`- Never: ${list('brand_editorial_dont').join('; ')}`);
-  if (list('brand_taboo_phrases').length) lines.push(`- Never say: ${list('brand_taboo_phrases').join('; ')}`);
-  const comp = parse(row.brand_competitor_differentiation, []);
-  if (Array.isArray(comp) && comp.length) {
-    lines.push(`- Versus competitors: ${comp.map((c) => (typeof c === 'string' ? c : `${c.name}${c.differentiator ? `: ${c.differentiator}` : ''}`)).join('; ')}`);
-  }
-  if (row.persona_vocabulary_tier) lines.push(`- Vocabulary: ${row.persona_vocabulary_tier}`);
-  return lines;
+  if (!row) return {};
+  const list = (f) => { const v = parse(row[f], []); return Array.isArray(v) ? v.filter(Boolean) : []; };
+  const line = (label, v) => (v ? [`- ${label}: ${v}`] : []);
+  const voice = [
+    ...line('Always', list('brand_editorial_do').join('; ')),
+    ...line('Never', list('brand_editorial_dont').join('; ')),
+    ...line('Never say', list('brand_taboo_phrases').join('; ')),
+  ];
+  const all = {
+    target_audience: [
+      ...line('Primary audience', row.brand_audience_primary),
+      ...line('Secondary audience', row.brand_audience_secondary),
+      ...line('What they already know', row.brand_audience_expertise),
+    ],
+    differentiation: line('Positioning', row.brand_positioning),
+    competitors: line('How we differ', list('brand_competitor_differentiation')
+      .map((c) => (typeof c === 'string' ? c : `${c.name}${c.differentiator ? `: ${c.differentiator}` : ''}`)).join('; ')),
+    // The vocabulary level has a default, so on its own it is not an answer.
+    brand_voice: voice.length ? [...voice, ...line('Vocabulary', row.persona_vocabulary_tier)] : [],
+  };
+  return Object.fromEntries(Object.entries(all).filter(([, lines]) => lines.length));
 }
 
 /**
@@ -210,7 +221,7 @@ export function renderBrainMarkdown(clientId) {
   out.push('');
   for (const s of BRAIN_SECTIONS) {
     const body = text(brain.sections[s.key], MAX_SECTION);
-    const extra = s.key === 'brand_voice' ? onboardingVoice(clientId) : [];
+    const extra = brain.onboarding[s.key] || [];
     if (!body && !extra.length) continue;
     out.push(`## ${s.label}`, '');
     if (body) out.push(body, '');
