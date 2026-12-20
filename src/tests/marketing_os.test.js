@@ -62,6 +62,7 @@ describe('outbound setup', () => {
     expect(r.settings.daily_cap_per_mailbox).toBe(50);
     expect(r.settings.reply_owner_email).toBe('sales@testfreight.example');
     expect(r.settings.excluded_countries).toEqual(['Germany', 'Austria', 'Italy']);
+    for (const p of ob.MAILBOX_PROVIDERS) expect(ob.saveOutboundSettings(saas, { mailbox_provider: p }).settings.mailbox_provider).toBe(p);
     expect(ob.saveOutboundSettings(saas, { reply_owner_email: 'nope' }).status).toBe(400);
     expect(ob.saveOutboundSettings(saas, { booking_method: 'booking_link', booking_url: 'cal.example/x' }).status).toBe(400);
   });
