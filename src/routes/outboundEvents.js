@@ -4,7 +4,7 @@
  * Callers are a client's sending tool (Instantly, Smartlead, or a script on
  * their mailboxes) and the client's own booking tool (F16s's internal one,
  * a booking-link webhook, or anything else). Each client has its own key
- * (Outbound tab → Events key), sent as the x-outbound-key header; the key
+ * (Outbound tab → Settings → Make a new key), sent as the x-outbound-key header; the key
  * decides the client, so one client's tool can never move another's leads.
  *
  * Body: one event or { events: [...] } (up to 100):

@@ -1,0 +1,146 @@
+import React, { useState, useEffect } from 'react';
+import { CheckCircle, XCircle, Download, Upload } from 'lucide-react';
+import { API_BASE } from '../../api.js';
+import { api, card, muted } from './blogMonitorShared.js';
+import OutboundImportCard from './OutboundImportCard.jsx';
+import OutboundRunRow from './OutboundRunRow.jsx';
+import { TONE, btn, row, line, pill, when } from './outboundUi.jsx';
+
+/** The leads, one status at a time: read the drafts, approve or reject, and record what happened. */
+export const VIEWS = [
+  { id: 'to_approve', label: 'To approve', statuses: ['to_approve'], empty: 'New leads wait here for you to approve or reject.' },
+  { id: 'approved', label: 'Ready to send', statuses: ['approved'], empty: 'Leads you approve show here until their first email goes.' },
+  { id: 'in_sequence', label: 'In sequence', statuses: ['in_sequence'], empty: 'Companies being emailed show here.' },
+  { id: 'replied', label: 'Replied', statuses: ['replied', 'positive'], empty: 'Replies show here.' },
+  { id: 'meetings', label: 'Meetings', statuses: ['meeting_booked', 'meeting_held', 'opportunity'], empty: 'Booked meetings show here.' },
+  { id: 'closed', label: 'Closed', statuses: ['won', 'lost', 'bounced', 'unsubscribed', 'rejected'], empty: 'Finished and rejected leads show here.' },
+];
+const SCORE = { hot: TONE.bad, warm: TONE.warn, cold: '#60a5fa' };
+const EVENT_LABEL = {
+  reply: 'Replied', positive_reply: 'Positive reply', meeting_booked: 'Meeting booked', meeting_held: 'Meeting held',
+  opportunity: 'Opportunity', won: 'Won', lost: 'Lost', bounce: 'Bounced', unsubscribe: 'Unsubscribed', note: 'Note',
+};
+const EMAIL_CHECK = { valid: 'checked', risky: 'risky', invalid: 'does not work', unverified: 'not checked' };
+const text = { margin: '0 0 8px', fontSize: '0.85rem', overflowWrap: 'anywhere' };
+
+function LeadRow({ lead, open, onToggle, onDecide, onSave, onEvent, isAdmin }) {
+  const [seq, setSeq] = useState(lead.sequence);
+  const [eventType, setEventType] = useState('reply');
+  const [detail, setDetail] = useState('');
+  useEffect(() => { setSeq(lead.sequence); }, [lead]);
+  const editable = lead.status === 'to_approve' && isAdmin;
+  const edited = JSON.stringify(seq) !== JSON.stringify(lead.sequence);
+  const banned = lead.phrase_hits || [];
+  const problem = banned.length ? 'Banned phrase' : lead.email_status === 'invalid' ? 'Email does not work' : lead.email_status === 'risky' ? 'Risky email' : null;
+  const edit = (i, k, v) => setSeq(seq.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  return (
+    <div style={line}>
+      <button type="button" aria-expanded={open} onClick={onToggle} style={{ all: 'unset', cursor: 'pointer', boxSizing: 'border-box', width: '100%', ...row }}>
+        <span style={{ flex: '1 1 220px', minWidth: 0, overflowWrap: 'anywhere' }}>
+          <strong>{lead.company}</strong>
+          <span style={{ display: 'block', ...muted }}>{lead.contact_name || 'General address'}{lead.contact_title ? `, ${lead.contact_title}` : ''}</span>
+        </span>
+        <span style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+          {problem && <span style={{ fontSize: '0.8rem', color: problem === 'Risky email' ? TONE.warn : TONE.bad }}>{problem}</span>}
+          {lead.score && <span style={pill(SCORE[lead.score])}>{lead.score}</span>}
+          <span style={muted}>{open ? 'Close' : 'Open'}</span>
+        </span>
+      </button>
+      {open && (
+        <div style={{ marginTop: '14px' }}>
+          <p style={text}><strong>Email:</strong> {lead.contact_email} <span style={muted}>({EMAIL_CHECK[lead.email_status] || lead.email_status})</span></p>
+          {lead.why_prospect && <p style={text}><strong>Why them:</strong> {lead.why_prospect}</p>}
+          {lead.signal && <p style={text}><strong>Why now:</strong> {lead.signal}</p>}
+          {lead.reply_note && <p style={{ ...text, whiteSpace: 'pre-line' }}><strong>Their reply:</strong> {lead.reply_note}</p>}
+          <p style={{ ...text, ...muted }}>
+            {[lead.status.replace(/_/g, ' '), lead.tier && `tier ${lead.tier}`, lead.city, lead.country, lead.phone, lead.last_event_at && `last activity ${when(lead.last_event_at)}`].filter(Boolean).join(' · ')}
+            {lead.source_urls.map((u, i) => <React.Fragment key={u}> · <a href={u} target="_blank" rel="noreferrer noopener">source {i + 1}</a></React.Fragment>)}
+          </p>
+          {banned.length > 0 && <p style={{ ...text, color: TONE.bad }}>This client never says {banned.map(b => `"${b}"`).join(', ')}. Reword it, then approve.</p>}
+          {seq.map((s, i) => (
+            <div key={i} style={{ margin: '14px 0' }}>
+              <div style={{ ...muted, marginBottom: '4px' }}>Email {i + 1}, day {s.day}</div>
+              {editable ? (
+                <>
+                  <input className="form-control" aria-label={`Email ${i + 1} subject`} style={{ marginBottom: '6px' }} value={s.subject} onChange={e => edit(i, 'subject', e.target.value)} />
+                  <textarea className="form-control" aria-label={`Email ${i + 1} text`} rows="6" value={s.body} onChange={e => edit(i, 'body', e.target.value)} />
+                </>
+              ) : (
+                <div style={{ whiteSpace: 'pre-wrap', fontSize: '0.85rem', overflowWrap: 'anywhere' }}><strong>{s.subject}</strong>{'\n'}{s.body}</div>
+              )}
+            </div>
+          ))}
+          {editable && (
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <button className="btn btn-primary" style={btn} disabled={banned.length > 0 && !edited} onClick={() => onDecide(lead, 'approve', edited ? seq : null)}><CheckCircle size={14} /> {edited ? 'Save and approve' : 'Approve'}</button>
+              <button className="btn btn-secondary" style={btn} onClick={() => onDecide(lead, 'reject')}><XCircle size={14} /> Reject</button>
+              {edited && <button className="btn btn-secondary" style={btn} onClick={() => onSave(lead, seq)}>Save edits</button>}
+            </div>
+          )}
+          {isAdmin && !['to_approve', 'rejected'].includes(lead.status) && (
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '10px' }}>
+              <select className="form-control" aria-label="What happened" style={{ width: 'auto' }} value={eventType} onChange={e => setEventType(e.target.value)}>
+                {Object.entries(EVENT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+              <input className="form-control" aria-label="Note" style={{ flex: '1 1 200px', width: 'auto' }} placeholder="What they said, or a note" value={detail} onChange={e => setDetail(e.target.value)} />
+              <button className="btn btn-secondary" style={btn} onClick={() => onEvent(lead, eventType, detail).then(ok => ok && setDetail(''))}>Record</button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function OutboundLeads({ base, leads, cards, view, setView, ownTool, hideFind, isAdmin, act, post, showToast, reload, runProps }) {
+  const [openLead, setOpenLead] = useState(null);
+  const [importing, setImporting] = useState(false);
+  const current = VIEWS.find(v => v.id === view);
+  const inView = (v) => leads.filter(l => v.statuses.includes(l.status));
+  const rows = inView(current);
+  const find = cards.find(c => c.key === 'outbound_prospects');
+  const replies = cards.find(c => c.key === 'outbound_replies');
+
+  const patch = (lead, sequence) => api(`${base}/outbound/leads/${lead.id}`, { method: 'PATCH', body: JSON.stringify({ sequence }) });
+  const decide = (lead, decision, sequence) => act(`lead${lead.id}`, async () => {
+    if (sequence) await patch(lead, sequence);
+    return post(`/outbound/leads/${lead.id}/decide`, { decision });
+  }, decision === 'approve' ? `${lead.company} approved` : `${lead.company} rejected`);
+  const save = (lead, sequence) => act(`lead${lead.id}`, () => patch(lead, sequence), 'Saved');
+  const record = (lead, type, detail) => act(`lead${lead.id}`, () => post(`/outbound/leads/${lead.id}/event`, { type, detail }), 'Recorded');
+  const download = (mark) => {
+    if (mark && !window.confirm('Download the CSV and mark these leads as in sequence? Do this when you load them into the sending tool.')) return;
+    window.location.href = `${API_BASE}${base}/outbound/export.csv${mark ? '?mark=1' : ''}`;
+    if (mark) setTimeout(reload, 1500);
+  };
+
+  return (
+    <>
+      <div style={card}>
+        <div style={{ ...row, marginBottom: '12px' }}>
+          <select className="form-control" aria-label="Which leads to show" style={{ width: 'auto' }} value={view} onChange={e => { setView(e.target.value); setOpenLead(null); }}>
+            {VIEWS.map(v => <option key={v.id} value={v.id}>{v.label} ({inView(v).length})</option>)}
+          </select>
+          {isAdmin && (
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              {view === 'approved' && rows.length > 0 && <button className="btn btn-secondary" style={btn} onClick={() => download(false)}><Download size={14} /> Download CSV</button>}
+              {view === 'approved' && rows.length > 0 && !ownTool && <button className="btn btn-primary" style={btn} onClick={() => download(true)}><Download size={14} /> Download and mark sent</button>}
+              <button className="btn btn-secondary" style={btn} onClick={() => setImporting(!importing)}><Upload size={14} /> {importing ? 'Close import' : 'Import a sheet'}</button>
+            </div>
+          )}
+        </div>
+        <OutboundImportCard base={base} open={importing} isAdmin={isAdmin} showToast={showToast} onChange={reload} />
+        {view === 'approved' && rows.length > 0 && (
+          <p style={{ ...muted, margin: '0 0 10px' }}>{ownTool ? 'These are emailed from your mailboxes once dry run is off.' : 'Each email in the CSV already has the signature, address and opt-out line.'}</p>
+        )}
+        {view === 'replied' && replies && <OutboundRunRow c={replies} title="Draft answers to the replies" {...runProps} />}
+        {rows.length === 0 && <p style={{ ...muted, textAlign: 'center', padding: '28px 0', margin: 0 }}>{current.empty}</p>}
+        {rows.map(l => (
+          <LeadRow key={l.id} lead={l} open={openLead === l.id} onToggle={() => setOpenLead(openLead === l.id ? null : l.id)}
+            onDecide={decide} onSave={save} onEvent={record} isAdmin={isAdmin} />
+        ))}
+      </div>
+      {find && !hideFind && <div style={{ ...card, padding: '2px 16px' }}><OutboundRunRow c={find} title="Find more prospects" first {...runProps} /></div>}
+    </>
+  );
+}

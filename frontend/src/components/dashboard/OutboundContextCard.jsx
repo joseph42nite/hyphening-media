@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ExternalLink } from 'lucide-react';
-import { card, muted, label } from './blogMonitorShared.js';
+import { card, muted } from './blogMonitorShared.js';
+import { heading, More } from './outboundUi.jsx';
 
 /**
  * What every Brain and Outbound run reads from the other pages, with how old
@@ -43,10 +44,18 @@ export default function OutboundContextCard({ context, isAdmin, busy, act, post 
   const { sources = [], suggestions = [], competitors = [] } = context;
   const decide = (s, decision, replaces) => act(`comp${s.id}`, () => post(`/growth/competitors/${s.id}/decide`, { decision, replaces }),
     (d) => (decision === 'reject' ? `${d.domain} won't be suggested again` : d.replaced ? `${d.domain} replaces ${d.replaced}` : `${d.domain} added`));
+  const ready = sources.filter(s => s.count).length;
   return (
     <div style={card}>
-      <div style={label}>What these runs read from the other pages</div>
-      <p style={{ ...muted, margin: '4px 0 10px' }}>Read fresh each time a run starts. It guides the angle; only approved claims go in an email.</p>
+      {suggestions.length > 0 && (
+        <div style={{ marginBottom: '14px' }}>
+          <h3 style={{ ...heading, marginBottom: '10px' }}>Suggested competitors ({suggestions.length})</h3>
+          {suggestions.map(s => <Suggestion key={s.id} s={s} competitors={competitors} isAdmin={isAdmin} busy={busy} decide={decide} />)}
+        </div>
+      )}
+      <h3 style={heading}>What the runs read</h3>
+      <p style={{ ...muted, margin: '4px 0 0' }}>{ready} of {sources.length} sources have something in them. They guide the angle; only approved claims go in an email.</p>
+      <More title="See the sources">
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '8px 16px' }}>
         {sources.map(s => (
           <div key={s.key} style={{ fontSize: '0.82rem' }}>
@@ -55,12 +64,7 @@ export default function OutboundContextCard({ context, isAdmin, busy, act, post 
           </div>
         ))}
       </div>
-      {suggestions.length > 0 && (
-        <div style={{ marginTop: '14px' }}>
-          <div style={{ ...label, color: '#facc15', marginBottom: '6px' }}>Suggested competitors ({suggestions.length})</div>
-          {suggestions.map(s => <Suggestion key={s.id} s={s} competitors={competitors} isAdmin={isAdmin} busy={busy} decide={decide} />)}
-        </div>
-      )}
+      </More>
     </div>
   );
 }
