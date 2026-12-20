@@ -238,7 +238,7 @@ export async function fillMonthlyReport(clientId, month, { sources = defaultSour
 export async function runMonthEnd({ month = lastFinishedMonth(), sources = defaultSources } = {}) {
   const clients = db.prepare(`
     SELECT id, name FROM crm_clients
-    WHERE is_active = 1 AND client_type = 'marketing' AND website_url IS NOT NULL AND website_url <> ''
+    WHERE is_active = 1 AND website_url IS NOT NULL AND website_url <> ''
   `).all();
   const results = [];
   for (const c of clients) {

@@ -101,6 +101,8 @@ export default function Dashboard({ auth, setAuth, showToast }) {
   // Data states
   const [tasks, setTasks] = useState([]);
   const [clients, setClients] = useState([]);
+  // Past clients (is_active = 0) show only in the Clients tab; every other tab works on these.
+  const activeClients = React.useMemo(() => clients.filter(c => c.is_active !== 0), [clients]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [auditPage, setAuditPage] = useState(1);
   const [auditLimit, setAuditLimit] = useState(25);
@@ -549,23 +551,18 @@ export default function Dashboard({ auth, setAuth, showToast }) {
       if (res.ok) {
         const allClients = data.clients || [];
         setClients(allClients);
-        if (allClients.length > 0) {
-          const marketingClients = allClients.filter(c => c.client_type !== 'artist_curation');
-          if (marketingClients.length > 0) {
-            // Reports open on the first marketing client; the tab fetches on selection.
-            if (!selectedClientForReports || !marketingClients.some(c => c.id === selectedClientForReports.id)) {
-              setSelectedClientForReports(marketingClients[0]);
-            }
-            if (!selectedScriptClient || !marketingClients.some(c => c.id === selectedScriptClient.id)) {
-              setSelectedScriptClient(marketingClients[0]);
-            }
-          } else {
-            setSelectedClientForReports(null);
-            setSelectedScriptClient(null);
+        const current = allClients.filter(c => c.is_active !== 0);
+        if (current.length > 0) {
+          // Reports open on the first client; the tab fetches on selection.
+          if (!selectedClientForReports || !current.some(c => c.id === selectedClientForReports.id)) {
+            setSelectedClientForReports(current[0]);
           }
-          if (!selectedChatClient || !allClients.some(c => c.id === selectedChatClient.id)) {
-            setSelectedChatClient(allClients[0]);
-            fetchChats(allClients[0].id);
+          if (!selectedScriptClient || !current.some(c => c.id === selectedScriptClient.id)) {
+            setSelectedScriptClient(current[0]);
+          }
+          if (!selectedChatClient || !current.some(c => c.id === selectedChatClient.id)) {
+            setSelectedChatClient(current[0]);
+            fetchChats(current[0].id);
           }
         } else {
           setSelectedClientForReports(null);
@@ -665,7 +662,7 @@ export default function Dashboard({ auth, setAuth, showToast }) {
           setCalendarMarketingContent(normalized);
         }
       } else {
-        const promises = clients.filter(c => c.client_type !== 'artist_curation').map(async (c) => {
+        const promises = activeClients.map(async (c) => {
           try {
             const res = await authFetch(`/api/clients/${c.id}/marketing/content`);
             if (res.ok) {
@@ -782,7 +779,7 @@ export default function Dashboard({ auth, setAuth, showToast }) {
 
   // Sort clients by recency of chat messages, then alphabetically
   const sortedClients = React.useMemo(() => {
-    const list = [...clients];
+    const list = [...activeClients];
     list.sort((a, b) => {
       const idxA = clientRecencyOrder.indexOf(a.id);
       const idxB = clientRecencyOrder.indexOf(b.id);
@@ -798,7 +795,7 @@ export default function Dashboard({ auth, setAuth, showToast }) {
       return nameA.localeCompare(nameB);
     });
     return list;
-  }, [clients, clientRecencyOrder]);
+  }, [activeClients, clientRecencyOrder]);
 
   // ---- Sidebar: the pages this role can open, in groups. Badge rules are the
   // ones the old tab row used.
@@ -947,7 +944,7 @@ export default function Dashboard({ auth, setAuth, showToast }) {
         {activeTab === 'scripts' && (
           <ScriptTrackerTab
             auth={auth}
-            clients={clients}
+            clients={activeClients}
             marketingScripts={marketingScripts}
             fetchMarketingData={fetchMarketingData}
             showToast={showToast}
@@ -962,7 +959,7 @@ export default function Dashboard({ auth, setAuth, showToast }) {
         {activeTab === 'reports' && (
           <MarketingDataTab
             auth={auth}
-            clients={clients}
+            clients={activeClients}
             marketingContent={marketingContent}
             adCampaigns={adCampaigns}
             availableAdMonths={availableAdMonths}
@@ -1016,25 +1013,25 @@ export default function Dashboard({ auth, setAuth, showToast }) {
         {activeTab === 'seo' && (isAdmin || isSMM) && (
           <SeoMonitorTab
             auth={auth}
-            clients={clients}
+            clients={activeClients}
             showToast={showToast}
           />
         )}
 
         {/* MANUAL TASKS TAB */}
         {activeTab === 'manual' && canManual && (
-          <ManualTasksTab clients={clients} showToast={showToast} isAdmin={isAdmin} />
+          <ManualTasksTab clients={activeClients} showToast={showToast} isAdmin={isAdmin} />
         )}
 
         {activeTab === 'outbound' && (isAdmin || isSMM) && (
-          <OutboundTab auth={auth} clients={clients} showToast={showToast} />
+          <OutboundTab auth={auth} clients={activeClients} showToast={showToast} />
         )}
 
         {/* ADS MONITOR TAB */}
         {activeTab === 'ads' && (isAdmin || isSMM) && (
           <AdsMonitorTab
             auth={auth}
-            clients={clients}
+            clients={activeClients}
             showToast={showToast}
           />
         )}
@@ -1050,7 +1047,7 @@ export default function Dashboard({ auth, setAuth, showToast }) {
           setContentFormData={setContentFormData}
           handleContentSubmit={handleContentSubmit}
           handleDeleteContent={handleDeleteContent}
-          clients={clients}
+          clients={activeClients}
           staffUsers={staffUsers}
           marketingScripts={marketingScripts}
         />

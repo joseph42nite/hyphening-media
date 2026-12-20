@@ -30,9 +30,9 @@ import { getMode } from './automationMode.js';
 // one expensive night, and the queue stays readable while it does.
 const WEEKLY_CAP_PER_CLIENT = Number(process.env.ADS_WEEKLY_CAP || 3);
 
-/** Marketing clients only. Artist-curation clients run no ads. */
+/** Active clients only: a past client runs no ads. */
 function adsClients() {
-  return db.prepare(`SELECT id, name FROM crm_clients WHERE client_type = 'marketing'`).all();
+  return db.prepare(`SELECT id, name FROM crm_clients WHERE is_active = 1`).all();
 }
 
 /**

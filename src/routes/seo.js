@@ -135,13 +135,13 @@ export function unavailableReason(agentType, clientId = null) {
   // Per-client facts that disable a card. Decided here, not only on the card,
   // so the night queue (seoNight.js) skips exactly what the dashboard greys out.
   if ((agentType === 'ecommerce' || agentType === 'local') && clientId) {
-    const client = db.prepare('SELECT client_type, contact_phone, is_ecommerce FROM crm_clients WHERE id = ?').get(clientId);
+    const client = db.prepare('SELECT contact_phone, is_ecommerce FROM crm_clients WHERE id = ?').get(clientId);
     if (agentType === 'ecommerce' && client && !client.is_ecommerce) {
       return "Not an e-commerce client. Set \"E-commerce business?\" to Yes in the client's settings to turn this on";
     }
     // 'local' audits NAP (name, address, phone) consistency; without a phone
     // on file it would audit incomplete data.
-    if (agentType === 'local' && client?.client_type === 'marketing' && !client.contact_phone) {
+    if (agentType === 'local' && client && !client.contact_phone) {
       return 'Add a contact phone number to unlock local SEO audits';
     }
   }

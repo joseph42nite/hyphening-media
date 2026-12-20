@@ -21,8 +21,8 @@ import { computeInvoice, taxKindFor, splitTax } from './lines.js';
 
 export { splitTax };
 
-/** Clients that can be billed: active marketing clients. Artist curation lives on Muse-ing now. */
-export const BILLABLE_CLIENT_SQL = "c.is_active = 1 AND c.client_type IN ('marketing', 'both')";
+/** Clients that can be billed: active ones; a past client is not. */
+export const BILLABLE_CLIENT_SQL = "c.is_active = 1";
 export const OPEN_STATUSES = ['sent', 'partially_paid'];
 const CYCLE_MONTHS = { monthly: 1, quarterly: 3, one_off: null };
 

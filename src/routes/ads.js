@@ -601,7 +601,7 @@ queueRouter.post('/runs/:runId/cancel', (req, res) => {
 queueRouter.get('/overview', (req, res) => {
   try {
     const clients = db.prepare(`
-      SELECT id, name FROM crm_clients WHERE client_type = 'marketing' ORDER BY name
+      SELECT id, name FROM crm_clients WHERE is_active = 1 ORDER BY name
     `).all();
 
     const configs = db.prepare('SELECT * FROM ads_agent_config ORDER BY sort_order').all();

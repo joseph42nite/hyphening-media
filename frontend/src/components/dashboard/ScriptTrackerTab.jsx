@@ -221,7 +221,7 @@ export default function ScriptTrackerTab({
               }}
               style={{ maxWidth: '200px', padding: '8px' }}
             >
-              {clients.filter(c => c.client_type !== 'artist_curation').map(c => (
+              {clients.map(c => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
             </select>

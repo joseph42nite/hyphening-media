@@ -1267,7 +1267,6 @@ router.get('/marketing/scripts-library', authorize('admin', 'cinematographer'), 
       JOIN crm_clients c ON s.client_id = c.id
       LEFT JOIN marketing_content_script_relation r ON s.id = r.script_id
       LEFT JOIN marketing_content_tracker t ON r.content_id = t.id
-      WHERE c.client_type != 'artist_curation'
       GROUP BY s.id
       ORDER BY s.month DESC, c.name ASC, s.created_at DESC
     `).all();

@@ -145,7 +145,6 @@ function context(clientId) {
 
 /** Why the card can't be used for this client at all (not just missing data), or null. */
 function unavailable(card, client) {
-  if (!['marketing', 'both'].includes(client.client_type)) return 'Only for marketing clients';
   if (card.groups && !client.client_group) return 'Set the client group first (Clients → Edit)';
   if (card.groups && !card.groups.includes(client.client_group)) {
     return client.client_group === 'healthcare'
@@ -350,7 +349,7 @@ export function applyGrowthRun(clientId, runId, { keys, claims } = {}, by = 'sta
 
 /** One line per marketing client with outbound on, for the morning brief. */
 export function outboundSummaryLines() {
-  const rows = db.prepare("SELECT id, name FROM crm_clients WHERE is_active = 1 AND client_type IN ('marketing', 'both') AND outbound_enabled = 1 ORDER BY id").all();
+  const rows = db.prepare("SELECT id, name FROM crm_clients WHERE is_active = 1 AND outbound_enabled = 1 ORDER BY id").all();
   return rows.map((c) => {
     const s = leadStats(c.id);
     const waiting = s.by_status.to_approve;

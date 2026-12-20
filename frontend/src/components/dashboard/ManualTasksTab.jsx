@@ -99,7 +99,6 @@ function TaskRow({ task, isAdmin, assignees, busy, onAssign, onDone, onSkip, onC
 }
 
 export default function ManualTasksTab({ clients, showToast, isAdmin }) {
-  const activeClients = clients.filter(c => c.client_type !== 'artist_curation');
   const [clientId, setClientId] = useState(() => {
     try { return localStorage.getItem(CLIENT_KEY) || ''; } catch { return ''; }
   });
@@ -108,8 +107,8 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
   const [busy, setBusy] = useState(null);
 
   useEffect(() => {
-    if (!activeClients.length) return;
-    if (!activeClients.some(c => String(c.id) === String(clientId))) setClientId(String(activeClients[0].id));
+    if (!clients.length) return;
+    if (!clients.some(c => String(c.id) === String(clientId))) setClientId(String(clients[0].id));
   }, [clients]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = useCallback(() => {
@@ -157,7 +156,7 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
           </div>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <select className="form-control" style={{ ...selectStyle, minWidth: '180px', fontSize: '0.85rem', fontWeight: 600 }} value={clientId} onChange={e => pickClient(e.target.value)}>
-              {activeClients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
             <select style={{ ...selectStyle, fontSize: '0.85rem' }} value={who} onChange={e => setWho(e.target.value)}>
               <option value="all">Everyone</option>
@@ -174,7 +173,7 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
       <OutreachPanel
         showToast={showToast}
         clientId={clientId}
-        seoOn={!!activeClients.find(c => String(c.id) === String(clientId))?.seo_enabled}
+        seoOn={!!clients.find(c => String(c.id) === String(clientId))?.seo_enabled}
       />
 
       {!data && <p style={muted}>Loading…</p>}

@@ -1245,7 +1245,6 @@ export default function ClientPortal({ showToast }) {
   const [isVerified, setIsVerified] = useState(false);
   const invoiceData = usePortalInvoices(token, isVerified);
   const [clientName, setClientName] = useState('');
-  const [clientType, setClientType] = useState('marketing');
   const [outboundEnabled, setOutboundEnabled] = useState(false);
   
   // Dashboard data state
@@ -1402,7 +1401,7 @@ export default function ClientPortal({ showToast }) {
 
   // Leads Polling Side Effect (every 30 seconds, runs when verified)
   useEffect(() => {
-    if (!isVerified || (clientType !== 'marketing' && clientType !== 'both')) return;
+    if (!isVerified) return;
 
     const intervalId = setInterval(async () => {
       try {
@@ -1437,7 +1436,7 @@ export default function ClientPortal({ showToast }) {
     }, 30000); // 30 seconds
 
     return () => clearInterval(intervalId);
-  }, [isVerified, leadAlertsEnabled, token, clientType]);
+  }, [isVerified, leadAlertsEnabled, token]);
 
   // Real-time SSE Connection Hook for Client Portal
   useEffect(() => {
@@ -1481,7 +1480,6 @@ export default function ClientPortal({ showToast }) {
         setIsVerified(true);
         setPinRequired(false);
         setClientName(data.client_name);
-        setClientType(data.client_type || 'marketing');
         setOutboundEnabled(!!data.outbound_enabled);
         
         if (data.available_months && data.available_months.length > 0) {
@@ -1493,9 +1491,7 @@ export default function ClientPortal({ showToast }) {
           setSelectedPortalMonth(data.selected_month);
         }
 
-        if (data.client_type === 'artist_curation') {
-          setActiveTab('bookings');
-        } else if (activeTab !== 'reports' && activeTab !== 'content' && activeTab !== 'bookings' && activeTab !== 'leads' && activeTab !== 'invoices') {
+        if (activeTab !== 'reports' && activeTab !== 'content' && activeTab !== 'leads' && activeTab !== 'invoices') {
           setActiveTab('overview');
         }
         
@@ -1503,7 +1499,7 @@ export default function ClientPortal({ showToast }) {
         if (data.lead_alerts_enabled !== undefined) {
           setLeadAlertsEnabled(!!data.lead_alerts_enabled);
         }
-        fetchData(data.client_type || 'marketing');
+        fetchData();
       } else {
         throw new Error(data.error || 'Unable to access portal');
       }
@@ -1535,58 +1531,56 @@ export default function ClientPortal({ showToast }) {
     }
   };
 
-  const fetchData = async (type = clientType) => {
+  const fetchData = async () => {
     try {
-      if (type === 'marketing' || type === 'both') {
-        // Content list
-        const resContent = await fetch(`${API_BASE}/api/portal/${token}/content`, { credentials: 'include', cache: 'no-store' });
-        const dataContent = await resContent.json();
-        if (resContent.ok) setContentList(dataContent.content || []);
+      // Content list
+      const resContent = await fetch(`${API_BASE}/api/portal/${token}/content`, { credentials: 'include', cache: 'no-store' });
+      const dataContent = await resContent.json();
+      if (resContent.ok) setContentList(dataContent.content || []);
 
-        // Leads list
-        setLeadsLoading(true);
-        try {
-          const resLeads = await fetch(`${API_BASE}/api/portal/${token}/leads`, { credentials: 'include', cache: 'no-store' });
-          const dataLeads = await resLeads.json();
-          if (resLeads.ok) {
-            setLeads(dataLeads.leads || []);
-            setLandingClicks(dataLeads.landing_clicks || []);
-            setLandingClicksLog(dataLeads.landing_clicks_log || []);
-          }
-        } catch (e) {
-          console.error('Error fetching leads:', e);
-        } finally {
-          setLeadsLoading(false);
+      // Leads list
+      setLeadsLoading(true);
+      try {
+        const resLeads = await fetch(`${API_BASE}/api/portal/${token}/leads`, { credentials: 'include', cache: 'no-store' });
+        const dataLeads = await resLeads.json();
+        if (resLeads.ok) {
+          setLeads(dataLeads.leads || []);
+          setLandingClicks(dataLeads.landing_clicks || []);
+          setLandingClicksLog(dataLeads.landing_clicks_log || []);
         }
-
-        // SEO monthly reports
-        const resSEO = await fetch(`${API_BASE}/api/portal/${token}/seo-reports`, { credentials: 'include', cache: 'no-store' });
-        const dataSEO = await resSEO.json();
-        if (resSEO.ok) setSeoReports(dataSEO.reports || []);
-
-        // Content plan pending approval
-        const resPlan = await fetch(`${API_BASE}/api/portal/${token}/content-plan`, { credentials: 'include', cache: 'no-store' });
-        const dataPlan = await resPlan.json();
-        if (resPlan.ok) setPendingPlan(dataPlan.content_plan || []);
-
-        // Fetch monthly scripts (Content tab)
-        const resScripts = await fetch(`${API_BASE}/api/portal/${token}/scripts`, { credentials: 'include', cache: 'no-store' });
-        const dataScripts = await resScripts.json();
-        if (resScripts.ok) {
-          const loadedScripts = dataScripts.scripts || [];
-          setScripts(loadedScripts);
-          if (loadedScripts.length > 0) {
-            const months = [...new Set(loadedScripts.map(s => s.month))].sort((a, b) => b.localeCompare(a));
-            setSelectedMonth(prev => (prev && months.includes(prev) ? prev : (months[0] || '')));
-          }
-        }
-
-        // Fetch integrations and comments
-        fetchIntegrations();
-        fetchComments();
-        fetchOnboarding();
-        fetchBlogPrefs();
+      } catch (e) {
+        console.error('Error fetching leads:', e);
+      } finally {
+        setLeadsLoading(false);
       }
+
+      // SEO monthly reports
+      const resSEO = await fetch(`${API_BASE}/api/portal/${token}/seo-reports`, { credentials: 'include', cache: 'no-store' });
+      const dataSEO = await resSEO.json();
+      if (resSEO.ok) setSeoReports(dataSEO.reports || []);
+
+      // Content plan pending approval
+      const resPlan = await fetch(`${API_BASE}/api/portal/${token}/content-plan`, { credentials: 'include', cache: 'no-store' });
+      const dataPlan = await resPlan.json();
+      if (resPlan.ok) setPendingPlan(dataPlan.content_plan || []);
+
+      // Fetch monthly scripts (Content tab)
+      const resScripts = await fetch(`${API_BASE}/api/portal/${token}/scripts`, { credentials: 'include', cache: 'no-store' });
+      const dataScripts = await resScripts.json();
+      if (resScripts.ok) {
+        const loadedScripts = dataScripts.scripts || [];
+        setScripts(loadedScripts);
+        if (loadedScripts.length > 0) {
+          const months = [...new Set(loadedScripts.map(s => s.month))].sort((a, b) => b.localeCompare(a));
+          setSelectedMonth(prev => (prev && months.includes(prev) ? prev : (months[0] || '')));
+        }
+      }
+
+      // Fetch integrations and comments
+      fetchIntegrations();
+      fetchComments();
+      fetchOnboarding();
+      fetchBlogPrefs();
     } catch (err) {
       console.error('Error fetching portal sub-data:', err);
     }
@@ -2407,120 +2401,105 @@ export default function ClientPortal({ showToast }) {
             </div>
 
             {/* Right side actions block */}
-            {(clientType === 'marketing' || clientType === 'both') && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <button 
-                  onClick={notificationPermission === 'default' ? handleRequestPermission : toggleLeadAlerts}
-                  className={`portal-btn ${leadAlertsEnabled && notificationPermission === 'granted' ? 'portal-btn-primary' : ''}`}
-                  style={{ 
-                    padding: '10px 20px', 
-                    fontSize: '0.82rem',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    width: 'auto'
-                  }}
-                  title={
-                    notificationPermission === 'default' 
-                      ? 'Enable Browser Notifications' 
-                      : (leadAlertsEnabled ? 'Mute Lead Alerts' : 'Unmute Lead Alerts')
-                  }
-                >
-                  {notificationPermission === 'default' ? (
-                    <>
-                      <Bell size={15} />
-                      <span>Alert ON</span>
-                    </>
-                  ) : leadAlertsEnabled ? (
-                    <>
-                      <Bell size={15} style={{ color: '#ffffff' }} />
-                      <span>Alert ON</span>
-                    </>
-                  ) : (
-                    <>
-                      <BellOff size={15} style={{ color: 'var(--text-muted)' }} />
-                      <span>Alerts Muted</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <button 
+                onClick={notificationPermission === 'default' ? handleRequestPermission : toggleLeadAlerts}
+                className={`portal-btn ${leadAlertsEnabled && notificationPermission === 'granted' ? 'portal-btn-primary' : ''}`}
+                style={{ 
+                  padding: '10px 20px', 
+                  fontSize: '0.82rem',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  width: 'auto'
+                }}
+                title={
+                  notificationPermission === 'default' 
+                    ? 'Enable Browser Notifications' 
+                    : (leadAlertsEnabled ? 'Mute Lead Alerts' : 'Unmute Lead Alerts')
+                }
+              >
+                {notificationPermission === 'default' ? (
+                  <>
+                    <Bell size={15} />
+                    <span>Alert ON</span>
+                  </>
+                ) : leadAlertsEnabled ? (
+                  <>
+                    <Bell size={15} style={{ color: '#ffffff' }} />
+                    <span>Alert ON</span>
+                  </>
+                ) : (
+                  <>
+                    <BellOff size={15} style={{ color: 'var(--text-muted)' }} />
+                    <span>Alerts Muted</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </header>
 
         {/* Tabs Menu */}
         <div className="portal-tabs-container">
-          {(clientType === 'marketing' || clientType === 'both') && (
-            <>
-              <button 
-                onClick={() => setActiveTab('overview')} 
-                className={`portal-tab-btn ${activeTab === 'overview' ? 'active' : ''}`}
-              >
-                <BarChart2 size={15} /> Overview
-              </button>
-              <button 
-                onClick={() => setActiveTab('reports')} 
-                className={`portal-tab-btn ${activeTab === 'reports' ? 'active' : ''}`}
-              >
-                <TrendingUp size={15} /> Reports
-              </button>
-              <button 
-                onClick={() => setActiveTab('content')} 
-                className={`portal-tab-btn ${activeTab === 'content' ? 'active' : ''}`}
-                style={{ position: 'relative' }}
-              >
-                <Calendar size={15} /> Content
-                {activeTab !== 'content' && overview?.pending_approvals > 0 && (
-                  <span style={{ position: 'absolute', top: '10px', right: '14px', width: '7px', height: '7px', borderRadius: '50%', background: '#e0231c', boxShadow: '0 0 8px #e0231c' }} />
-                )}
-              </button>
-              <button 
-                onClick={() => setActiveTab('leads')} 
-                className={`portal-tab-btn ${activeTab === 'leads' ? 'active' : ''}`}
-              >
-                <Users size={15} /> Leads
-              </button>
-              <button
-                onClick={() => setActiveTab('integrations')}
-                className={`portal-tab-btn ${activeTab === 'integrations' ? 'active' : ''}`}
-              >
-                <Share2 size={15} /> Integrations
-              </button>
-              <button
-                onClick={() => setActiveTab('onboarding')}
-                className={`portal-tab-btn ${activeTab === 'onboarding' ? 'active' : ''}`}
-              >
-                <Sparkles size={15} /> Brand & Voice
-              </button>
-              <button
-                onClick={() => setActiveTab('invoices')}
-                className={`portal-tab-btn ${activeTab === 'invoices' ? 'active' : ''}`}
-              >
-                <Receipt size={15} /> Invoices
-              </button>
-            </>
-          )}
-
-          {(clientType === 'artist_curation' || clientType === 'both') && (
-            <button 
-              onClick={() => setActiveTab('bookings')} 
-              className={`portal-tab-btn ${activeTab === 'bookings' ? 'active' : ''}`}
-            >
-              <TrendingUp size={15} /> Artist Bookings
-            </button>
-          )}
+          <button 
+            onClick={() => setActiveTab('overview')} 
+            className={`portal-tab-btn ${activeTab === 'overview' ? 'active' : ''}`}
+          >
+            <BarChart2 size={15} /> Overview
+          </button>
+          <button 
+            onClick={() => setActiveTab('reports')} 
+            className={`portal-tab-btn ${activeTab === 'reports' ? 'active' : ''}`}
+          >
+            <TrendingUp size={15} /> Reports
+          </button>
+          <button 
+            onClick={() => setActiveTab('content')} 
+            className={`portal-tab-btn ${activeTab === 'content' ? 'active' : ''}`}
+            style={{ position: 'relative' }}
+          >
+            <Calendar size={15} /> Content
+            {activeTab !== 'content' && overview?.pending_approvals > 0 && (
+              <span style={{ position: 'absolute', top: '10px', right: '14px', width: '7px', height: '7px', borderRadius: '50%', background: '#e0231c', boxShadow: '0 0 8px #e0231c' }} />
+            )}
+          </button>
+          <button 
+            onClick={() => setActiveTab('leads')} 
+            className={`portal-tab-btn ${activeTab === 'leads' ? 'active' : ''}`}
+          >
+            <Users size={15} /> Leads
+          </button>
+          <button
+            onClick={() => setActiveTab('integrations')}
+            className={`portal-tab-btn ${activeTab === 'integrations' ? 'active' : ''}`}
+          >
+            <Share2 size={15} /> Integrations
+          </button>
+          <button
+            onClick={() => setActiveTab('onboarding')}
+            className={`portal-tab-btn ${activeTab === 'onboarding' ? 'active' : ''}`}
+          >
+            <Sparkles size={15} /> Brand & Voice
+          </button>
+          <button
+            onClick={() => setActiveTab('invoices')}
+            className={`portal-tab-btn ${activeTab === 'invoices' ? 'active' : ''}`}
+          >
+            <Receipt size={15} /> Invoices
+          </button>
         </div>
 
-        {(clientType === 'marketing' || clientType === 'both') && activeTab !== 'invoices' && (
+        {activeTab !== 'invoices' && (
           <InvoiceNotice notice={invoiceData?.notice} onOpen={() => setActiveTab('invoices')} />
         )}
 
-        {activeTab === 'invoices' && (clientType === 'marketing' || clientType === 'both') && (
+        {activeTab === 'invoices' && (
           <PortalInvoices token={token} data={invoiceData} />
         )}
 
         {/* Overview Tab */}
-        {activeTab === 'overview' && (clientType === 'marketing' || clientType === 'both') && (
+        {activeTab === 'overview' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
               <div>
@@ -2693,7 +2672,7 @@ export default function ClientPortal({ showToast }) {
         )}
 
         {/* Reports Tab (Tab 2) */}
-        {activeTab === 'reports' && (clientType === 'marketing' || clientType === 'both') && (
+        {activeTab === 'reports' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
             
             {/* SEO Reports Table */}
@@ -3071,24 +3050,8 @@ export default function ClientPortal({ showToast }) {
           </div>
         )}
 
-        {/* Bookings Tab */}
-        {activeTab === 'bookings' && (clientType === 'artist_curation' || clientType === 'both') && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <h2 style={{ fontSize: '1.05rem', margin: '4px 0', textTransform: 'uppercase', fontWeight: 600, letterSpacing: '0.08em', color: '#dfe7e0' }}>Artist Bookings</h2>
-            {/* Artist curation moved to Muse-ing; Hyphening no longer keeps booking records. */}
-            <div className="portal-bento-card" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
-              <span style={{ color: '#dfe7e0', fontSize: '0.9rem' }}>
-                Your artist bookings, invoices and payments are now on the Muse-ing venue portal.
-              </span>
-              <a href="https://venue.muse-ing.in" target="_blank" rel="noopener noreferrer" style={{ color: '#dfe7e0', fontWeight: 600, whiteSpace: 'nowrap' }}>
-                Open venue.muse-ing.in →
-              </a>
-            </div>
-          </div>
-        )}
-
         {/* Integrations Tab (4th Tab) */}
-        {activeTab === 'integrations' && (clientType === 'marketing' || clientType === 'both') && (
+        {activeTab === 'integrations' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
             
             {/* Header / Subtitle */}
@@ -3387,7 +3350,7 @@ export default function ClientPortal({ showToast }) {
         )}
 
         {/* Brand & Voice (Onboarding) Tab */}
-        {activeTab === 'onboarding' && (clientType === 'marketing' || clientType === 'both') && (
+        {activeTab === 'onboarding' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
 
             {/* Header / Subtitle */}
@@ -3578,7 +3541,7 @@ export default function ClientPortal({ showToast }) {
         )}
 
         {/* Leads Tab */}
-        {activeTab === 'leads' && (clientType === 'marketing' || clientType === 'both') && (
+        {activeTab === 'leads' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
             
             {/* Header / Subtitle */}

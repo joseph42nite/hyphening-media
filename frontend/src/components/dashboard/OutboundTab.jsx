@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Play, RefreshCw, CheckCircle, XCircle, Download, Key, AlertTriangle } from 'lucide-react';
 import { API_BASE } from '../../api.js';
 import { api, card, muted, label } from './blogMonitorShared.js';
@@ -170,7 +170,6 @@ function LeadRow({ lead, open, onToggle, onDecide, onSave, onEvent, isAdmin }) {
 
 export default function OutboundTab({ auth, clients = [], showToast }) {
   const isAdmin = ['admin', 'super_admin'].includes(auth?.role);
-  const marketing = useMemo(() => clients.filter(c => ['marketing', 'both'].includes(c.client_type) && c.is_active !== 0), [clients]);
   const [clientId, setClientId] = useState(() => {
     try { return localStorage.getItem('outbound_client') || ''; } catch { return ''; }
   });
@@ -189,11 +188,12 @@ export default function OutboundTab({ auth, clients = [], showToast }) {
   const [dncReason, setDncReason] = useState('do_not_contact');
 
   useEffect(() => {
-    if (!clientId && marketing.length) setClientId(String(marketing[0].id));
-  }, [marketing, clientId]);
+    // The remembered client may have been deleted or moved to Past clients.
+    if (clients.length && !clients.some(c => String(c.id) === String(clientId))) setClientId(String(clients[0].id));
+  }, [clients, clientId]);
   useEffect(() => { try { if (clientId) localStorage.setItem('outbound_client', clientId); } catch { /* storage off */ } }, [clientId]);
 
-  const client = marketing.find(c => String(c.id) === String(clientId));
+  const client = clients.find(c => String(c.id) === String(clientId));
   const base = `/api/clients/${clientId}`;
 
   // Each part loads on its own, so one failed request doesn't blank the tab,
@@ -256,7 +256,7 @@ export default function OutboundTab({ auth, clients = [], showToast }) {
     if (mark) setTimeout(load, 1500);
   };
 
-  if (!marketing.length) return <div style={card}><p style={muted}>No marketing clients yet.</p></div>;
+  if (!clients.length) return <div style={card}><p style={muted}>No clients yet.</p></div>;
   const brainCards = cards.filter(c => c.monitor === 'brain');
   const outboundCards = cards.filter(c => c.monitor === 'outbound');
   const outboundBlocked = outboundCards[0]?.unavailable;
@@ -270,7 +270,7 @@ export default function OutboundTab({ auth, clients = [], showToast }) {
       <div style={{ ...card, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
           <select className="form-control" style={{ maxWidth: '320px' }} value={clientId} onChange={e => { setClientId(e.target.value); setView('to_approve'); setOpenLead(null); }}>
-            {marketing.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
           {client && <span style={muted}>{client.client_group ? client.client_group.replace(/_/g, ' ') : 'no client group set'} · outbound {client.outbound_enabled ? 'on' : 'off'}</span>}
         </div>
