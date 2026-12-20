@@ -54,7 +54,7 @@ describe('outbound setup', () => {
   it('cleans and saves the setup, with the default excluded countries', () => {
     const r = ob.saveOutboundSettings(saas, {
       sender_name: 'Asha', sending_domains: 'https://www.getfreight.example/\ntryfreight.example', mailbox_provider: 'titan',
-      daily_cap_per_mailbox: 500, target_countries: 'UAE, India', offer: 'Send one invoice, get the AWB draft back',
+      daily_cap_per_mailbox: 500, target_countries: 'UAE, India', offer: 'One month free on the portal',
       booking_method: 'own_tool', reply_owner_email: 'Sales@TestFreight.example', postal_address: '1 Dock Road, Mumbai',
     }, 'test');
     expect(r.status).toBe(200);

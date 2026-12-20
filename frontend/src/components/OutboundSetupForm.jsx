@@ -121,8 +121,8 @@ export default function OutboundSetupForm({ settingsPath, customersPath, variant
 
       <div>
         <label style={label}>The offer in the first email</label>
-        <textarea className={ui.input} rows="2" style={{ width: '100%' }} placeholder="e.g. Send us one invoice and packing list, we send back the finished AWB draft" {...f('offer')} />
-        <span style={hint}>Something useful and easy to say yes to. Not "book a 30-minute demo".</span>
+        <textarea className={ui.input} rows="2" style={{ width: '100%' }} placeholder="e.g. One month free on the portal, set up with you on a live call" {...f('offer')} />
+        <span style={hint}>What they get and what happens next, easy to say yes to. Every email makes this offer, so be sure you can keep it.</span>
       </div>
 
       <div style={grid}>
