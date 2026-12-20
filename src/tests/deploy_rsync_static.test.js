@@ -113,7 +113,7 @@ describe('ssh_rsync_static manifest', () => {
 
   it('builds rsync arguments that protect, exclude and upload the folder contents', () => {
     const args = deployWorker.rsyncArgs(deploy, '/wt');
-    expect(args).toEqual(expect.arrayContaining(['--delete', '--filter', 'P mail-subdomain/', '--exclude', '.DS_Store']));
+    expect(args).toEqual(expect.arrayContaining(['--checksum', '--delete', '--filter', 'P mail-subdomain/', '--exclude', '.DS_Store']));
     expect(args.slice(-2)).toEqual(['/wt/out/', `${ALIAS}:public_html/`]);
   });
 });
@@ -143,6 +143,25 @@ describe('ssh_rsync_static deploy', { timeout: 120000 }, () => {
     expect(sh(remote, 'log', '-1', '--format=%s', 'main')).toMatch(/^Revert "SEO: Broken/);
     expect(fs.readFileSync(path.join(webRoot, 'index.html'), 'utf8')).toBe(before);
     expect(live()).toBe(sh(remote, 'rev-parse', 'main'));
+  });
+
+  it('uploads a changed file even when its size and modified time match the live copy', async () => {
+    // Two builds within one second do this, as can a build that sets fixed times.
+    const sameTimes = { ...net, rsync: (args) => {
+      const out = args[args.length - 2];
+      for (const f of fs.readdirSync(out)) fs.utimesSync(path.join(out, f), 1800000000, 1800000000);
+      return net.rsync(args);
+    } };
+    const ship = (name, title, rec, health) => deployWorker.deployBatch(nightFix(name, title, rec), { hookFn: fakeHook([]), health, net: sameTimes });
+    expect((await ship('seo/night-x', 'Title A', 8, async () => ({ ok: true }))).status).toBe('live');
+    const during = [];
+    const health = async () => {
+      during.push([fs.readFileSync(path.join(webRoot, 'index.html'), 'utf8'), live(), sh(remote, 'rev-parse', 'main')]);
+      return during.length === 1 ? { ok: false, error: '500' } : { ok: true };
+    };
+    expect((await ship('seo/night-y', 'Title B', 9, health)).status).toBe('rolled_back');
+    expect(during.map(([html]) => html)).toEqual(['<title>Title B</title>\n', '<title>Title A</title>\n']);
+    for (const [, stamp, main] of during) expect(stamp).toBe(main);
   });
 
   /** A commit straight to main (a merged PR), leaving the live site behind it. */
