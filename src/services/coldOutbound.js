@@ -24,7 +24,7 @@ import db from '../../database.js';
 import { tabooHits } from '../../scripts/lib/writerBrief.mjs';
 import { competitorDomains, linkOutreachDomains } from './marketingContext.js';
 
-export const MAILBOX_PROVIDERS = ['titan', 'google', 'microsoft', 'zoho', 'other'];
+export const MAILBOX_PROVIDERS = ['godaddy', 'titan', 'google', 'microsoft', 'zoho', 'other'];
 export const SENDING_TOOLS = ['manual', 'titan', 'instantly', 'smartlead', 'other'];
 export const BOOKING_METHODS = ['own_tool', 'booking_link', 'reply_only'];
 export const DATA_SOURCES = ['directories', 'dataforseo', 'apollo', 'manual'];
