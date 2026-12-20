@@ -123,7 +123,7 @@ function requirement(key, ctx) {
     // The Ops Center signs each email with the name and role of the mailbox that sends it.
     if (k === 'sender_name' && ob.sending_tool === 'titan') {
       return db.prepare('SELECT 1 FROM outbound_mailboxes WHERE client_id = ? AND is_active = 1').get(client.id) ? null
-        : { key, label: 'A mailbox to send from', where: 'Outbound → Send from your mailboxes' };
+        : { key, label: 'A mailbox to send from', where: 'Outbound → Mailboxes' };
     }
     // Replies come back to the mailbox that sent the email, so no separate reply address is needed.
     if (k === 'reply_owner_email' && ob.sending_tool === 'titan') return null;
@@ -139,7 +139,7 @@ function requirement(key, ctx) {
   if (key.startsWith('contacted:')) {
     const need = parseInt(key.split(':')[1], 10);
     const have = leadStats(client.id).contacted;
-    return have >= need ? null : { key, label: `At least ${need} contacted prospects (${have} so far)`, where: 'Outbound → leads' };
+    return have >= need ? null : { key, label: `At least ${need} contacted prospects (${have} so far)`, where: 'Outbound → Leads' };
   }
   return { key, label: key, where: '' };
 }

@@ -1,18 +1,17 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { RefreshCw } from 'lucide-react';
+import React, { useState } from 'react';
 import { api, card, muted, label } from './blogMonitorShared.js';
+import { mailboxStatus, testParts, AUTH_ERROR } from './outboundState.js';
+import { TONE, btn, row, heading, line, pill, when, More } from './outboundUi.jsx';
 
 /**
  * Part of the Outbound tab: sending tool "Ops Center (automatic)"
- * (stored as 'titan'), from any provider's mailboxes. Shows dry run
- * and pause, each mailbox's sends today against today's warm-up cap, what is
- * still missing, and the latest emails written, sent and read. Admins add
- * mailboxes, test the login, and switch dry run and pause.
+ * (stored as 'titan'), from any provider's mailboxes. Shows whether
+ * emails are going out, what is still missing, each mailbox on one line (its
+ * login tests, warm-up and editing open under Details), and the latest emails
+ * written, sent and read. Admins add mailboxes, test the login, and switch dry
+ * run and pause. The tab loads the state, because its header shows it too.
  * Server side: src/services/outboundTitan.js, routes in src/routes/growth.js.
  */
-const pill = (color) => ({ display: 'inline-block', padding: '2px 8px', borderRadius: '999px', fontSize: '0.7rem', fontWeight: 800, border: `1px solid ${color}`, color });
-const btn = { padding: '4px 10px', fontSize: '0.78rem' };
-const when = (t) => (t ? new Date(`${String(t).replace(' ', 'T')}${/Z$/.test(t) ? '' : 'Z'}`).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '');
 const KIND = { sent: ['Sent', '#4ade80'], dry_run: ['Dry run', '#a5b4fc'], failed: ['Failed', '#f87171'], reply: ['Reply', '#facc15'], auto_reply: ['Out of office', 'var(--text-muted)'], bounce: ['Bounce', '#f87171'], unsubscribe: ['Unsubscribe', '#f87171'] };
 const EMPTY = { email: '', from_name: '', from_title: '', username: '', password: '', start_date: '', cap_start: 5, cap_step: 2, smtp_host: '', smtp_port: 465, imap_host: '', imap_port: 993 };
 
@@ -28,12 +27,6 @@ const PROVIDERS = {
 const OTHER_HINT = 'Copy the SMTP and IMAP hosts and ports from your email provider\'s help page. The connection is always encrypted.';
 const providerOf = (m) => Object.keys(PROVIDERS).find(k => PROVIDERS[k].smtp === m.smtp_host && PROVIDERS[k].imap === m.imap_host) || 'other';
 
-/** "SMTP ok; IMAP failed: why" as the server stores it, split per server. */
-function testParts(result) {
-  const m = /^SMTP ([\s\S]*?)(?:; IMAP ([\s\S]*))?$/.exec(result || '');
-  const part = (t) => (!t ? null : t === 'ok' ? { ok: true } : { ok: false, why: t.replace(/^failed: /, '') });
-  return { smtp: part(m?.[1]), imap: part(m?.[2]) };
-}
 const status = (p) => (!p ? <span style={muted}>Not tested</span> : <strong style={{ color: p.ok ? '#4ade80' : '#f87171' }}>{p.ok ? 'OK' : 'Failed'}</strong>);
 
 const grid = (min) => ({ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, ${min}px), 1fr))`, gap: '12px' });
@@ -41,18 +34,15 @@ const Stat = ({ name, children }) => <div style={{ minWidth: 0 }}><div style={{ 
 const Field = ({ name, children }) => <label style={{ display: 'block', minWidth: 0 }}><span style={{ ...muted, display: 'block', marginBottom: '4px' }}>{name}</span>{children}</label>;
 const Group = ({ title, min = 220, children }) => <div style={{ marginTop: '16px' }}><div style={{ ...label, marginBottom: '8px' }}>{title}</div><div style={grid(min)}>{children}</div></div>;
 
-export default function OutboundMailboxCard({ base, isAdmin, showToast, onChange }) {
-  const [state, setState] = useState(null);
+export default function OutboundMailboxCard({ base, state, isAdmin, showToast, reload }) {
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState(null);
   const [open, setOpen] = useState(null);
-
-  const load = useCallback(() => api(`${base}/outbound/titan`).then(setState).catch(err => showToast(err.message, 'error')), [base, showToast]);
-  useEffect(() => { setState(null); setForm(null); load(); }, [load]);
+  const [shown, setShown] = useState(null);
 
   const act = async (key, fn, ok) => {
     setBusy(key);
-    try { const d = await fn(); if (ok) showToast(typeof ok === 'function' ? ok(d) : ok, 'success'); await load(); onChange?.(); return d; } catch (err) { showToast(err.message, 'error'); return null; } finally { setBusy(null); }
+    try { const d = await fn(); if (ok) showToast(typeof ok === 'function' ? ok(d) : ok, 'success'); await reload(); return d; } catch (err) { showToast(err.message, 'error'); return null; } finally { setBusy(null); }
   };
   const switches = (body, ok) => act('switch', () => api(`${base}/outbound/titan`, { method: 'PUT', body: JSON.stringify(body) }), ok);
   const goLive = () => {
@@ -80,134 +70,161 @@ export default function OutboundMailboxCard({ base, isAdmin, showToast, onChange
   const titan = state.sending_tool === 'titan';
   const f = (k) => ({ value: form[k] ?? '', onChange: e => setForm({ ...form, [k]: e.target.value }) });
 
-  return (
-    <div style={{ ...card, marginBottom: '20px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-          <div style={label}>Send from your mailboxes</div>
-          {!titan && <span style={pill('var(--text-muted)')}>Not the sending tool</span>}
-          {titan && state.paused && <span style={pill('#f87171')}>Paused</span>}
-          {titan && !state.paused && <span style={pill(state.dry_run ? '#a5b4fc' : '#4ade80')}>{state.dry_run ? 'Dry run: nothing is sent' : 'Live: sending'}</span>}
-          {titan && <span style={muted}>{state.in_hours ? 'In sending hours' : 'Outside sending hours (Mon-Fri 10:00-18:00 IST)'}</span>}
-        </div>
-        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-          <button className="btn btn-secondary" style={btn} onClick={load} title="Refresh"><RefreshCw size={12} /></button>
-          {isAdmin && titan && (state.paused
-            ? <button className="btn btn-secondary" style={btn} disabled={busy === 'switch'} onClick={() => switches({ paused: false }, 'Resumed')}>Resume</button>
-            : <button className="btn btn-secondary" style={{ ...btn, color: '#f87171' }} disabled={busy === 'switch'} onClick={() => switches({ paused: true }, 'Paused: nothing sends or is read until you resume')}>Pause everything</button>)}
-          {isAdmin && titan && (state.dry_run
-            ? <button className="btn btn-primary" style={btn} disabled={busy === 'switch' || state.dry_run_forced || state.missing.length > 0} title={state.missing.length ? 'Add what is listed first' : state.dry_run_forced ? 'OUTBOUND_DRY_RUN is set on the server' : ''} onClick={goLive}>Turn dry run off</button>
-            : <button className="btn btn-secondary" style={btn} disabled={busy === 'switch'} onClick={() => switches({ dry_run: true }, 'Back in dry run')}>Back to dry run</button>)}
-        </div>
+  const renderForm = () => (
+    <div style={{ marginTop: '12px', padding: '16px', border: '1px solid var(--border-color)', borderRadius: '8px' }}>
+      <strong style={{ overflowWrap: 'anywhere' }}>{form.id ? `Edit ${state.mailboxes.find(m => m.id === form.id)?.email || 'mailbox'}` : 'Add a mailbox'}</strong>
+      <Group title="Mailbox">
+        <Field name="Email provider">
+          <select className="form-control" value={form.provider} onChange={e => chooseProvider(e.target.value)}>
+            <option value="" disabled>Choose…</option>
+            {Object.entries(PROVIDERS).map(([k, p]) => <option key={k} value={k}>{p.name}</option>)}
+            <option value="other">Other (enter the servers)</option>
+            <option value="microsoft" disabled>Microsoft 365 (not supported yet)</option>
+          </select>
+        </Field>
+        <Field name="Address (on a sending domain)"><input className="form-control" placeholder="name@sending-domain.com" {...f('email')} /></Field>
+        <Field name="From name"><input className="form-control" placeholder="Joseph George" {...f('from_name')} /></Field>
+        <Field name="Role (in the signature)"><input className="form-control" placeholder="e.g. Founder" {...f('from_title')} /></Field>
+        <Field name={form.id && form.has_password ? 'Password (saved; type to change)' : 'Password'}><input className="form-control" type="password" autoComplete="new-password" {...f('password')} /></Field>
+      </Group>
+      {form.provider && <p style={{ ...muted, margin: '8px 0 0' }}>{PROVIDERS[form.provider]?.hint || OTHER_HINT}</p>}
+      <Group title="Warm-up">
+        <Field name="Starts on"><input className="form-control" type="date" {...f('start_date')} /></Field>
+        <Field name="Emails on day 1"><input className="form-control" type="number" min="1" {...f('cap_start')} /></Field>
+        <Field name="Added per weekday"><input className="form-control" type="number" min="0" {...f('cap_step')} /></Field>
+      </Group>
+      <Group title="Server settings" min={260}>
+        {[['SMTP', 'smtp'], ['IMAP', 'imap']].map(([name, k]) => (
+          <div key={k} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 96px', gap: '8px' }}>
+            <Field name={`${name} host`}><input className="form-control" {...f(`${k}_host`)} /></Field>
+            <Field name="Port"><input className="form-control" type="number" {...f(`${k}_port`)} /></Field>
+          </div>
+        ))}
+        <Field name="Login (blank = the address)"><input className="form-control" placeholder={form.email} {...f('username')} /></Field>
+      </Group>
+      <p style={{ ...muted, margin: '14px 0' }}>The password is stored encrypted and never shown again. Never a mailbox on the client's website domain. Today's cap never goes above "Cold emails per mailbox per day" in Outbound setup.</p>
+      <div style={{ display: 'flex', gap: '6px' }}>
+        <button className="btn btn-primary" style={btn} disabled={busy === 'box' || !form.email || !form.from_name || !form.smtp_host || !form.imap_host} onClick={saveBox}>Save mailbox</button>
+        <button className="btn btn-secondary" style={btn} onClick={() => setForm(null)}>Cancel</button>
       </div>
-      <p style={{ ...muted, margin: '4px 0 10px' }}>
-        {titan
-          ? 'The Ops Center emails approved leads their 3 drafted steps from these mailboxes, follow-ups as replies in the same thread, and reads the inboxes every 5 minutes. Replies, bounces and unsubscribes stop the sequence and show in the leads and events like any sending tool.'
-          : 'Choose "Ops Center (automatic)" as the sending tool in this client\'s Outbound setup to have the Ops Center send approved leads and read the replies.'}
-      </p>
+    </div>
+  );
+  const edit = (m) => { setForm({ ...EMPTY, ...m, username: m.username || '', password: '', provider: providerOf(m) }); setShown(m.id); };
+  const editor = isAdmin && form ? renderForm() : null;
 
-      {titan && state.missing.length > 0 && (
-        <div style={{ margin: '0 0 10px', padding: '8px 10px', borderRadius: '8px', border: '1px solid #facc15', background: 'rgba(250,204,21,0.06)' }}>
-          <div style={{ fontSize: '0.75rem', fontWeight: 800, color: '#facc15', marginBottom: '4px' }}>ADD BEFORE SENDING</div>
-          <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '0.8rem' }}>{state.missing.map(m => <li key={m}>{m}</li>)}</ul>
+  return (
+    <>
+      <div style={card}>
+        <div style={row}>
+          <div style={{ flex: '1 1 260px', minWidth: 0 }}>
+            <h3 style={heading}>{!titan ? 'Another tool sends for this client' : state.paused ? 'Sending is paused' : state.dry_run ? 'Dry run is on' : 'Sending is on'}</h3>
+            <p style={{ ...muted, margin: '4px 0 0' }}>
+              {!titan ? 'To send from these mailboxes, choose "Ops Center (automatic)" in Outbound setup.'
+                : state.paused ? 'Nothing is sent or read until you resume.'
+                  : state.dry_run ? 'Emails are written but not sent.'
+                    : `Approved leads are emailed Monday to Friday, 10 am to 6 pm IST${state.in_hours ? '.' : '. Outside those hours now.'}`}
+            </p>
+          </div>
+          {isAdmin && titan && (
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              {state.dry_run
+                ? <button className="btn btn-secondary" style={btn} disabled={busy === 'switch' || state.dry_run_forced || state.missing.length > 0} title={state.missing.length ? 'Add what is listed first' : state.dry_run_forced ? 'OUTBOUND_DRY_RUN is set on the server' : ''} onClick={goLive}>Turn dry run off</button>
+                : <button className="btn btn-secondary" style={btn} disabled={busy === 'switch'} onClick={() => switches({ dry_run: true }, 'Back in dry run')}>Back to dry run</button>}
+              {state.paused
+                ? <button className="btn btn-secondary" style={btn} disabled={busy === 'switch'} onClick={() => switches({ paused: false }, 'Resumed')}>Resume</button>
+                : <button className="btn btn-secondary" style={btn} disabled={busy === 'switch'} onClick={() => switches({ paused: true }, 'Paused: nothing sends or is read until you resume')}>Pause everything</button>}
+            </div>
+          )}
         </div>
-      )}
+        {titan && state.missing.length > 0 && (
+          <div style={{ marginTop: '12px', fontSize: '0.85rem' }}>
+            <strong style={{ color: TONE.warn }}>Needed before sending</strong>
+            <ul style={{ margin: '4px 0 0', paddingLeft: '18px' }}>{state.missing.map(m => <li key={m}>{m}</li>)}</ul>
+          </div>
+        )}
+        {titan && <More>Each approved lead gets its drafted emails from one mailbox, with follow-ups in the same thread. Inboxes are read every 5 minutes. A reply, bounce or unsubscribe stops the emails to that lead.</More>}
+      </div>
 
-      {state.mailboxes.map(m => {
-        const t = testParts(m.last_test_result);
-        const provider = PROVIDERS[providerOf(m)];
-        const problems = [['SMTP (sending)', t.smtp?.why], ['IMAP (inbox)', t.imap?.why], ['Last inbox read', m.last_poll_error]].filter(([, why]) => why);
-        return (
-          <div key={m.id} style={{ marginTop: '10px', padding: '14px', border: '1px solid var(--border-color)', borderRadius: '8px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', flexWrap: 'wrap' }}>
-              <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-                <strong>{m.email}</strong> {!m.is_active && <span style={pill('var(--text-muted)')}>Not in use</span>}
-                <div style={muted}>{m.from_name}{m.from_title ? `, ${m.from_title}` : ' (no role yet)'} · {provider?.name || m.smtp_host}{m.has_password ? '' : ' · no password'}</div>
+      <div style={card}>
+        <div style={{ ...row, marginBottom: '12px' }}>
+          <h3 style={heading}>Mailboxes ({state.mailboxes.length})</h3>
+          {isAdmin && !form && <button className="btn btn-secondary" style={btn} onClick={() => { setForm({ ...EMPTY, provider: '' }); setShown(null); }}>Add a mailbox</button>}
+        </div>
+        {form && !form.id && editor}
+        {!state.mailboxes.length && !form && <p style={muted}>Add a mailbox on a sending domain to start.</p>}
+        {state.mailboxes.map(m => {
+          const t = testParts(m.last_test_result);
+          const provider = PROVIDERS[providerOf(m)];
+          const s = mailboxStatus(m);
+          const isOpen = shown === m.id;
+          const problems = [['Sending', t.smtp?.why], ['Inbox', t.imap?.why], ['Last inbox read', m.last_poll_error]].filter(([, why]) => why);
+          return (
+            <div key={m.id} style={line}>
+              <div style={row}>
+                <div style={{ flex: '1 1 200px', minWidth: 0, overflowWrap: 'anywhere' }}>
+                  <strong>{m.from_name}</strong>{m.from_title ? <span style={muted}> {m.from_title}</span> : null}
+                  <div style={muted}>{m.email}</div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '0.85rem', color: TONE[s.tone] }}>{s.text}{s.tone === 'bad' && !m.is_active ? ', not in use' : ''}</span>
+                  <button className="btn btn-secondary" style={btn} aria-expanded={isOpen} onClick={() => { setShown(isOpen ? null : m.id); if (form?.id) setForm(null); }}>{isOpen ? 'Close' : s.tone === 'bad' ? 'Fix' : 'Details'}</button>
+                </div>
               </div>
-              {isAdmin && (
-                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                  <button className="btn btn-secondary" style={btn} disabled={busy === `test${m.id}`} onClick={() => test(m)}>{busy === `test${m.id}` ? 'Testing…' : 'Test connection'}</button>
-                  <button className="btn btn-secondary" style={btn} onClick={() => setForm({ ...EMPTY, ...m, username: m.username || '', password: '', provider: providerOf(m) })}>Edit</button>
-                  <button className="btn btn-secondary" style={btn} disabled={busy === `box${m.id}`} onClick={() => toggleBox(m)}>{m.is_active ? 'Stop using' : 'Use again'}</button>
+              {isOpen && (
+                <div style={{ marginTop: '14px' }}>
+                  {problems.length > 0 && (
+                    <div style={{ marginBottom: '14px', fontSize: '0.85rem', overflowWrap: 'anywhere' }}>
+                      {problems.some(([, why]) => AUTH_ERROR.test(why)) && <p style={{ margin: '0 0 6px' }}>The email provider refused the password. {provider?.hint || OTHER_HINT}</p>}
+                      {problems.map(([name, why]) => <div key={name} style={muted}>{name}: {why}</div>)}
+                    </div>
+                  )}
+                  <div style={grid(130)}>
+                    <Stat name="Sent today">{m.sent_today} of {m.cap_today}</Stat>
+                    <Stat name="Warm-up">{m.start_date}<div style={muted}>{m.cap_start} a day, +{m.cap_step} each weekday</div></Stat>
+                    <Stat name="Sending test">{status(t.smtp)}</Stat>
+                    <Stat name="Inbox test">{status(t.imap)}</Stat>
+                    <Stat name="Inbox last read">{when(m.last_polled_at) || 'Not yet'}</Stat>
+                    <Stat name="Provider">{provider?.name || m.smtp_host}</Stat>
+                  </div>
+                  {isAdmin && form?.id !== m.id && (
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '14px' }}>
+                      <button className="btn btn-secondary" style={btn} onClick={() => edit(m)}>{s.tone === 'bad' ? 'Change password or details' : 'Edit'}</button>
+                      <button className="btn btn-secondary" style={btn} disabled={busy === `test${m.id}`} onClick={() => test(m)}>{busy === `test${m.id}` ? 'Testing…' : 'Test connection'}</button>
+                      <button className="btn btn-secondary" style={btn} disabled={busy === `box${m.id}`} onClick={() => toggleBox(m)}>{m.is_active ? 'Stop using' : 'Use again'}</button>
+                    </div>
+                  )}
+                  {form?.id === m.id && editor}
                 </div>
               )}
             </div>
-            <div style={{ ...grid(130), marginTop: '12px', opacity: m.is_active ? 1 : 0.5 }}>
-              <Stat name="Sent today"><strong>{m.sent_today}</strong> / {m.cap_today}</Stat>
-              <Stat name="Warm-up from">{m.start_date}<div style={muted}>{m.cap_start} a day, +{m.cap_step} per weekday</div></Stat>
-              <Stat name="Sending (SMTP)">{status(t.smtp)}</Stat>
-              <Stat name="Inbox (IMAP)">{status(t.imap)}</Stat>
-              <Stat name="Inbox last read">{when(m.last_polled_at) || 'Not yet'}</Stat>
-            </div>
-            {problems.length > 0 && (
-              <div style={{ marginTop: '12px', padding: '10px 12px', borderRadius: '8px', border: '1px solid rgba(248,113,113,0.4)', background: 'rgba(248,113,113,0.06)', fontSize: '0.8rem', overflowWrap: 'anywhere' }}>
-                {problems.map(([name, why]) => <div key={name} style={{ marginBottom: '4px' }}><strong>{name}:</strong> <span style={{ color: '#fca5a5' }}>{why}</span></div>)}
-                {problems.some(([, why]) => /\b535\b|auth|login|credential|password/i.test(why)) && <div style={muted}>{provider?.hint || OTHER_HINT}</div>}
-              </div>
-            )}
-          </div>
-        );
-      })}
-
-      {isAdmin && !form && <button className="btn btn-secondary" style={{ ...btn, marginTop: '10px' }} onClick={() => setForm({ ...EMPTY, provider: '' })}>Add a mailbox</button>}
-      {isAdmin && form && (
-        <div style={{ marginTop: '12px', padding: '16px', border: '1px solid var(--border-color)', borderRadius: '8px' }}>
-          <strong style={{ overflowWrap: 'anywhere' }}>{form.id ? `Edit ${state.mailboxes.find(m => m.id === form.id)?.email || 'mailbox'}` : 'Add a mailbox'}</strong>
-          <Group title="Mailbox">
-            <Field name="Email provider">
-              <select className="form-control" value={form.provider} onChange={e => chooseProvider(e.target.value)}>
-                <option value="" disabled>Choose…</option>
-                {Object.entries(PROVIDERS).map(([k, p]) => <option key={k} value={k}>{p.name}</option>)}
-                <option value="other">Other (enter the servers)</option>
-                <option value="microsoft" disabled>Microsoft 365 (not supported yet)</option>
-              </select>
-            </Field>
-            <Field name="Address (on a sending domain)"><input className="form-control" placeholder="name@sending-domain.com" {...f('email')} /></Field>
-            <Field name="From name"><input className="form-control" placeholder="Joseph George" {...f('from_name')} /></Field>
-            <Field name="Role (in the signature)"><input className="form-control" placeholder="e.g. Founder" {...f('from_title')} /></Field>
-            <Field name={form.id && form.has_password ? 'Password (saved; type to change)' : 'Password'}><input className="form-control" type="password" autoComplete="new-password" {...f('password')} /></Field>
-          </Group>
-          {form.provider && <p style={{ ...muted, margin: '8px 0 0' }}>{PROVIDERS[form.provider]?.hint || OTHER_HINT}</p>}
-          <Group title="Warm-up">
-            <Field name="Starts on"><input className="form-control" type="date" {...f('start_date')} /></Field>
-            <Field name="Emails on day 1"><input className="form-control" type="number" min="1" {...f('cap_start')} /></Field>
-            <Field name="Added per weekday"><input className="form-control" type="number" min="0" {...f('cap_step')} /></Field>
-          </Group>
-          <Group title="Server settings" min={260}>
-            {[['SMTP', 'smtp'], ['IMAP', 'imap']].map(([name, k]) => (
-              <div key={k} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 96px', gap: '8px' }}>
-                <Field name={`${name} host`}><input className="form-control" {...f(`${k}_host`)} /></Field>
-                <Field name="Port"><input className="form-control" type="number" {...f(`${k}_port`)} /></Field>
-              </div>
-            ))}
-            <Field name="Login (blank = the address)"><input className="form-control" placeholder={form.email} {...f('username')} /></Field>
-          </Group>
-          <p style={{ ...muted, margin: '14px 0' }}>The password is stored encrypted and never shown again. Never a mailbox on the client's website domain. Today's cap never goes above "Cold emails per mailbox per day" in Outbound setup.</p>
-          <div style={{ display: 'flex', gap: '6px' }}>
-            <button className="btn btn-primary" style={btn} disabled={busy === 'box' || !form.email || !form.from_name || !form.smtp_host || !form.imap_host} onClick={saveBox}>Save mailbox</button>
-            <button className="btn btn-secondary" style={btn} onClick={() => setForm(null)}>Cancel</button>
-          </div>
-        </div>
-      )}
+          );
+        })}
+      </div>
 
       {state.recent.length > 0 && (
-        <div style={{ marginTop: '14px' }}>
-          <div style={{ ...muted, fontWeight: 700, marginBottom: '4px' }}>Latest emails</div>
-          <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '0.78rem', maxHeight: '260px', overflowY: 'auto' }}>
+        <div style={card}>
+          <h3 style={{ ...heading, marginBottom: '10px' }}>Latest emails</h3>
+          <div style={{ maxHeight: '360px', overflowY: 'auto' }}>
             {state.recent.map(r => {
               const [text, color] = KIND[r.kind] || [r.kind, 'var(--text-muted)'];
               return (
-                <li key={r.id} style={{ marginBottom: '4px' }}>
-                  {when(r.created_at)} <span style={pill(color)}>{text}</span> {r.step ? `step ${r.step} · ` : ''}{r.company || r.contact_email || 'unknown'} <span style={muted}>· {r.subject || ''}{r.mailbox ? ` · ${r.mailbox}` : ''}</span>
-                  {r.error && <span style={{ color: '#fca5a5' }}> · {r.error}</span>}
-                  {r.body && <button type="button" onClick={() => setOpen(open === r.id ? null : r.id)} style={{ all: 'unset', cursor: 'pointer', marginLeft: '6px', color: 'var(--accent)' }}>{open === r.id ? 'hide' : 'show'}</button>}
-                  {open === r.id && <pre style={{ whiteSpace: 'pre-wrap', fontSize: '0.78rem', margin: '4px 0', padding: '8px', border: '1px solid var(--border-color)', borderRadius: '6px' }}>{r.body}</pre>}
-                </li>
+                <div key={r.id} style={{ ...line, padding: '10px 0', fontSize: '0.85rem', overflowWrap: 'anywhere' }}>
+                  <div style={row}>
+                    <span style={{ flex: '1 1 220px', minWidth: 0 }}><strong>{r.company || r.contact_email || 'Unknown'}</strong> <span style={muted}>{r.subject || ''}</span></span>
+                    <span style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                      <span style={pill(color)}>{text}</span>
+                      {r.body && <button type="button" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)} style={{ all: 'unset', cursor: 'pointer', ...muted }}>{open === r.id ? 'Hide' : 'Read'}</button>}
+                    </span>
+                  </div>
+                  <div style={muted}>{[when(r.created_at), r.step && `email ${r.step}`, r.mailbox].filter(Boolean).join(' · ')}</div>
+                  {r.error && <div style={{ color: TONE.bad }}>{r.error}</div>}
+                  {open === r.id && <div style={{ whiteSpace: 'pre-wrap', marginTop: '8px', padding: '10px', border: '1px solid var(--border-color)', borderRadius: '8px' }}>{r.body}</div>}
+                </div>
               );
             })}
-          </ul>
+          </div>
         </div>
       )}
-    </div>
+    </>
   );
 }

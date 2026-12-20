@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Check, Copy, ChevronDown, ChevronRight } from 'lucide-react';
 import { api, card, muted, label } from './blogMonitorShared.js';
 import { SkipButton, copyText, doneStyle } from './taskActions.jsx';
+import { heading } from './outboundUi.jsx';
 
 /**
  * What the Brain and Outbound runs recommend, by who does it, and reply drafts.
@@ -30,7 +31,7 @@ export default function OutboundTasksCard({ base, clientName, recs, closed, isAd
   return (
     <div style={card}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-        <div style={label}>Recommendations and reply drafts ({recs.length} open)</div>
+        <h3 style={heading}>Tasks ({recs.length} open)</h3>
         {work.length > 1 && <button className="btn btn-secondary" style={small} onClick={() => copyAll('Recommendations', work)}><Copy size={12} /> Copy all</button>}
       </div>
       {!recs.length && <p style={{ ...muted, margin: '6px 0 0' }}>Nothing open.</p>}
@@ -50,7 +51,9 @@ export default function OutboundTasksCard({ base, clientName, recs, closed, isAd
                   <div style={{ flex: '1 1 320px', minWidth: 0, overflowWrap: 'anywhere' }}>
                     <span style={{ ...label, color: COLOR[r.priority], marginRight: '6px' }}>{r.priority}</span>
                     <strong style={{ fontSize: '0.85rem' }}>{r.title}</strong>
-                    {r.detail && <div style={{ whiteSpace: 'pre-wrap', fontSize: '0.8rem', margin: '4px 0 0' }}>{r.detail}</div>}
+                    {r.detail && (g.kind === 'reply'
+                      ? <div style={{ whiteSpace: 'pre-wrap', fontSize: '0.85rem', margin: '4px 0 0' }}>{r.detail}</div>
+                      : <details style={{ fontSize: '0.82rem', marginTop: '4px' }}><summary style={{ cursor: 'pointer', ...muted }}>Details</summary><div style={{ whiteSpace: 'pre-wrap', marginTop: '4px' }}>{r.detail}</div></details>)}
                     {r.page_url && <a href={r.page_url} target="_blank" rel="noreferrer noopener" style={muted}>{r.page_url.replace(/^https?:\/\//, '')}</a>}
                   </div>
                   <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
