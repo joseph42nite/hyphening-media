@@ -1,6 +1,6 @@
 # Run contract
 
-What the Ads Monitor worker sends a `claude-ads` skill, and what it must send
+What the Ads Monitor worker sends a `paid-ads` skill, and what it must send
 back. The analysis method is the skill's own — this file only covers the bridge
 between it and the Ops Center.
 
@@ -13,7 +13,7 @@ qualification, contact and booking rates; cost per qualified lead and per booked
 appointment; revenue priced off the client's own treatment list; month-to-date
 pacing; organic content performance; landing-page contact clicks.
 
-This is what `claude-ads` calls a source-grounded input, and it is the **only**
+This is what `paid-ads` calls a source-grounded input, and it is the **only**
 permitted source of account numbers. The plugin's own operating rules already
 say not to invent account context; this makes the same point concrete:
 

@@ -53,7 +53,7 @@ all morning collects its backlog when it wakes.
 
 ## The fact pack
 
-claude-ads is source-grounded: it audits exports and authorised account reads,
+paid-ads is source-grounded: it audits exports and authorised account reads,
 and refuses to invent account context. This installation has no ad-platform API
 credentials, so `src/services/adsFacts.js` supplies the source instead — and it
 supplies something the platform APIs cannot see anyway: which leads qualified,
@@ -120,8 +120,9 @@ Both plugins were audited before use (2026-09-21):
   Python was done: no hooks, no `eval`/`exec` or shell calls, no telemetry, no
   credential-folder access.
 - **paid-ads 3.x on an Intel Mac:** its local `claude-ads-core` tools have no
-  managed install there. The worker does not need them: it allows no shell
-  commands and the fact pack arrives already calculated.
+  managed install there, so this Mac's copy was built by hand in
+  `~/.claude/skills/ads/.venv`. The worker allows exactly one command from it,
+  `claude-ads-core math` (numbers in, results out). Without it, runs still work.
 - **claude-seo** ships one `PostToolUse` hook that validates JSON-LD locally
   with no network access. It reads only the API credentials you provide, and
   every outbound host is a named API: Moz, Bing Webmaster, DataForSEO, Common

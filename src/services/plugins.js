@@ -44,6 +44,7 @@ export const PLUGINS = {
   // plugin_status primary key, and the repo and marketplace kept the old name.
   'claude-ads': {
     repo: 'AgriciDaniel/claude-ads',
+    display_name: 'paid-ads',
     install_id: 'paid-ads@ai-marketing-hub-claude-ads',
     marketplace: 'ai-marketing-hub-claude-ads',
     label: 'Ads Monitor',
