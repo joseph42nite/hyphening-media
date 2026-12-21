@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { BrowserRouter, HashRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { isNative, API_BASE } from './api.js';
+import { isNative, API_BASE, refreshSession } from './api.js';
 import Login from './views/Login.jsx';
 import Dashboard from './views/Dashboard.jsx';
 import CinematographerScripts from './views/CinematographerScripts.jsx';
@@ -50,9 +50,8 @@ function App() {
     try {
       let res = await fetch(`${API_BASE}/api/auth/me`, { credentials: 'include' });
       if (res.status === 401) {
-        // Attempt token refresh
-        const refreshRes = await fetch(`${API_BASE}/api/auth/refresh`, { method: 'POST', credentials: 'include' });
-        if (refreshRes.ok) {
+        // Shared with authFetch: two renewals at once would sign the person out everywhere.
+        if (await refreshSession()) {
           res = await fetch(`${API_BASE}/api/auth/me`, { credentials: 'include' });
         }
       }
