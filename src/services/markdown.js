@@ -6,6 +6,8 @@
  * trusted to be markup.
  */
 
+import { tableHtml } from '../../frontend/src/lib/markdownTable.js';
+
 const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const safeUrl = (u) => (/^(https?:\/\/|\/)/i.test(u) ? u.replace(/"/g, '%22') : '#');
 
@@ -29,6 +31,8 @@ export function markdownToHtml(md) {
     const heading = b.match(/^(#{1,4}) (.+)$/);
     if (heading && !b.includes('\n')) return `<h${heading[1].length}>${inline(heading[2])}</h${heading[1].length}>`;
     if (b === '---') return '<hr />';
+    const table = tableHtml(b);
+    if (table) return inline(table);
     const lines = b.split('\n');
     if (lines.every((l) => /^- /.test(l))) return `<ul>${lines.map((l) => `<li>${inline(l.slice(2))}</li>`).join('')}</ul>`;
     if (lines.every((l) => /^\d+\. /.test(l))) return `<ol>${lines.map((l) => `<li>${inline(l.replace(/^\d+\. /, ''))}</li>`).join('')}</ol>`;

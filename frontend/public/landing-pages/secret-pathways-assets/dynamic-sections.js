@@ -113,11 +113,13 @@
         var reelFrame = reel && reel.querySelector('iframe');
         if (reel && reelFrame) {
           var videoUrl = null;
+          var videoStudy = null;
           for (var k = 0; k < studies.length; k++) {
             try {
               var vList = JSON.parse(studies[k].video_embed_urls || '[]');
               if (vList && vList.length && vList[0]) {
                 videoUrl = vList[0];
+                videoStudy = studies[k];
                 break;
               }
             } catch (e) {}
@@ -125,6 +127,11 @@
           if (videoUrl) {
             var embed = toEmbedUrl(videoUrl);
             if (embed) {
+              var client = videoStudy.client_name || videoStudy.title;
+              reelFrame.title = esc(client) + ' video, from the case study';
+              reelFrame.parentNode.classList.toggle('is-short', /\/shorts\//.test(videoUrl));
+              var cap = reel.querySelector('.port-video-cap');
+              if (cap) cap.textContent = 'From our ' + esc(client) + ' case study';
               reelFrame.src = embed;
               reel.style.display = 'block';
             }

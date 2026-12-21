@@ -7,16 +7,17 @@ import SEOHead from '../components/SEOHead';
 import logoImg from '../assets/logo.png';
 import { articleSchema, authorByline, wasUpdated } from '../data/blogAuthors';
 import { formatDate } from '../formatDate.js';
+import { replaceTables } from '../lib/markdownTable.js';
 
 const API_BASE = import.meta.env.VITE_API_URL || '';
 
 /**
  * Enhanced Markdown-to-HTML renderer for dark Kyoto editorial aesthetic.
- * Handles: headings, bold, italic, links, images, code blocks, lists, blockquotes, hr.
+ * Handles: headings, bold, italic, links, images, code blocks, lists, tables, blockquotes, hr.
  */
 function renderMarkdown(md) {
   if (!md) return '';
-  let html = md
+  let html = replaceTables(md
     .replace(/\r/g, '')
     // Code blocks (fenced)
     .replace(/```(\w*)\n([\s\S]*?)```/g, '<pre class="blog-pre"><code class="blog-code blog-lang-$1">$2</code></pre>')
@@ -45,7 +46,7 @@ function renderMarkdown(md) {
     .replace(/^\d+\. (.+)$/gm, '<li class="blog-li-num">$1</li>')
     // Wrap consecutive <li> in <ul> or <ol>
     .replace(/(<li class="blog-li">.*<\/li>\n?)+/g, '<ul class="blog-ul">$&</ul>')
-    .replace(/(<li class="blog-li-num">.*<\/li>\n?)+/g, '<ol class="blog-ol">$&</ol>')
+    .replace(/(<li class="blog-li-num">.*<\/li>\n?)+/g, '<ol class="blog-ol">$&</ol>'))
     // Paragraphs (double newline)
     .replace(/\n\n/g, '</p><p class="blog-p">')
     // Single newlines inside paragraphs
@@ -60,7 +61,7 @@ function renderMarkdown(md) {
   html = html.replace(/<p class="blog-p">(<blockquote)/g, '$1').replace(/(<\/blockquote>)<\/p>/g, '$1');
   html = html.replace(/<p class="blog-p">(<pre)/g, '$1').replace(/(<\/pre>)<\/p>/g, '$1');
   html = html.replace(/<p class="blog-p">(<ul|<ol)/g, '$1').replace(/(<\/ul>|<\/ol>)<\/p>/g, '$1');
-  html = html.replace(/<p class="blog-p">(<hr \/>|<div class="blog-img-frame")/g, '$1').replace(/(<\/div>)<\/p>/g, '$1');
+  html = html.replace(/<p class="blog-p">(<hr \/>|<div class="blog-img-frame"|<div class="blog-table-wrap")/g, '$1').replace(/(<\/div>)<\/p>/g, '$1');
 
   return html;
 }

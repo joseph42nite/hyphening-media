@@ -80,7 +80,7 @@ function ensureUniqueSlug(slug, excludeId = null) {
 router.get('/', (req, res) => {
   try {
     const posts = db.prepare(`
-      SELECT id, title, slug, client_name, summary, cover_image_url, written_by, published_at, created_at, updated_at
+      SELECT id, title, slug, client_name, summary, cover_image_url, video_embed_urls, written_by, published_at, created_at, updated_at
       FROM case_studies WHERE status = 'published'
       ORDER BY published_at DESC, created_at DESC
     `).all();

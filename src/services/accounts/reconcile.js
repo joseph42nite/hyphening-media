@@ -16,18 +16,27 @@
  * Match claims the bank line with one UPDATE … WHERE status = 'unreconciled':
  * the race is decided in the database, so two people can never settle the
  * same money twice.
+ *
+ * An invoice marked paid by hand (or imported from Zoho as paid) can be
+ * matched too: the bank payment takes the place of the hand-made one, so
+ * "paid" rests on the bank, and TDS the client kept back is recorded.
+ * Unmatching puts the hand-made payment back exactly.
  */
 
 import { AccountsError, money, formatDate } from './util.js';
 import { balanceOf, OPEN_STATUSES, getInvoice } from './billing.js';
 
 export const TOLERANCE_BP = 200; // 2%
-export const RESOLUTIONS = ['short_paid', 'tds', 'bank_charges', 'discount'];
+export const RESOLUTIONS = ['short_paid', 'tds', 'bank_charges', 'discount', 'rest_by_hand'];
+/** TDS rates a client commonly deducts, on the value before GST. */
+const TDS_RATES_BP = [100, 200, 500, 1000];
+const DAY_MS = 86400000;
 export const RESOLUTION_LABEL = {
   short_paid: 'Leave it short-paid (still owed)',
   tds: 'TDS deducted by the client',
   bank_charges: 'Bank charges',
   discount: 'Discount',
+  rest_by_hand: 'Another payment covers the rest (keep it marked paid)',
 };
 
 const squash = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -41,6 +50,20 @@ function openInvoices(db) {
     LEFT JOIN client_billing b ON b.client_id = i.client_id
     WHERE i.status IN ('sent', 'partially_paid')
   `).all().filter(i => balanceOf(i) > 0);
+}
+
+/**
+ * Paid invoices whose payment, or part of it, was only typed in: no bank line
+ * behind it. `unproven_paise` is how much.
+ */
+export function unprovenInvoices(db) {
+  return db.prepare(`
+    SELECT i.*, c.name AS client_name, b.billing_name, SUM(p.received_paise) AS unproven_paise
+    FROM invoices i JOIN crm_clients c ON c.id = i.client_id
+    LEFT JOIN client_billing b ON b.client_id = i.client_id
+    JOIN invoice_payments p ON p.invoice_id = i.id AND p.bank_line_id IS NULL AND p.received_paise > 0
+    WHERE i.status = 'paid' GROUP BY i.id ORDER BY i.issued_on DESC, i.id DESC
+  `).all();
 }
 
 export function getBankLine(db, id) {
@@ -60,11 +83,21 @@ export function listBankLines(db, { status = 'unreconciled', bankAccountId = nul
   if (status) { where.push('l.status = ?'); args.push(status); }
   if (bankAccountId) { where.push('l.bank_account_id = ?'); args.push(bankAccountId); }
   return db.prepare(`
-    SELECT l.*, a.bank_name, a.last_four, i.invoice_no, c.name AS client_name
+    SELECT l.*, a.bank_name, a.last_four, i.invoice_no, c.name AS client_name,
+      EXISTS (SELECT 1 FROM invoice_payments p WHERE p.bank_line_id = l.id AND p.replaced IS NOT NULL) AS replaced_by_hand
     FROM bank_lines l JOIN our_bank_accounts a ON a.id = l.bank_account_id
     LEFT JOIN invoices i ON i.id = l.invoice_id LEFT JOIN crm_clients c ON c.id = i.client_id
     WHERE ${where.join(' AND ')} ORDER BY l.value_date DESC, l.id DESC LIMIT 500
   `).all(...args).map(l => ({ ...l, amount_text: money(l.amount_paise, l.currency) }));
+}
+
+/** Banks cut names short and drop apostrophes: DIVYAS is DIVYA, INFERTILI is INFERTILITY. */
+const sameWord = (a, b) => a === b || (Math.min(a.length, b.length) >= 5 && (a.startsWith(b) || b.startsWith(a)));
+
+/** The TDS rate (bp) that explains a shortfall, to within the rupee banks round to; null if none. */
+function tdsRateFor(inv, shortfall) {
+  if (shortfall <= 0) return null;
+  return TDS_RATES_BP.find(bp => Math.abs(Math.round((inv.subtotal_paise * bp) / 10000) - shortfall) <= 100) ?? null;
 }
 
 /** What the narration and payer say about one invoice: a score and the reasons. */
@@ -79,11 +112,11 @@ function hints(line, inv) {
       out.score += 3; out.reasons.push(`The narration mentions ${inv.invoice_no}.`);
     }
   }
-  const textWords = new Set(words(text));
+  const textWords = words(text);
   const names = [inv.client_name, inv.billing_name].filter(Boolean);
   const hit = names.some(n => {
     const w = words(n);
-    return w.length && w.filter(x => textWords.has(x)).length >= Math.min(2, w.length);
+    return w.length && w.filter(x => textWords.some(t => sameWord(t, x))).length >= Math.min(2, w.length);
   });
   if (hit) { out.score += 2; out.reasons.push(`The payer or narration names ${inv.billing_name || inv.client_name}.`); }
   return out;
@@ -95,9 +128,13 @@ export function candidates(db, lineOrId, { limit = 10 } = {}) {
   if (line.direction !== 'credit') return [];
   const amount = line.amount_paise;
   const scored = [];
-  for (const inv of openInvoices(db)) {
+  const daysAfterIssue = (inv) => (Date.parse(line.value_date) - Date.parse(inv.issued_on)) / DAY_MS;
+  // An invoice marked paid by hand fits only a payment made around or after it was issued.
+  const byHand = unprovenInvoices(db).filter(i => !(daysAfterIssue(i) < -31));
+  for (const inv of [...openInvoices(db), ...byHand]) {
     if (inv.currency !== line.currency) continue;
-    const balance = balanceOf(inv);
+    const markedPaid = inv.status === 'paid';
+    const balance = markedPaid ? inv.unproven_paise : balanceOf(inv);
     const variance = amount - balance; // < 0 short, > 0 over
     const tolerance = Math.floor((balance * TOLERANCE_BP) / 10000);
     const h = hints(line, inv);
@@ -111,8 +148,13 @@ export function candidates(db, lineOrId, { limit = 10 } = {}) {
       confidence = 'low';
       reason = variance < 0 ? `Short by ${money(-variance, inv.currency)}: a part payment?` : `Over by ${money(variance, inv.currency)}.`;
     }
+    const tdsBp = tdsRateFor(inv, -variance);
+    if (tdsBp) {
+      if (confidence !== 'medium') confidence = h.score > 0 ? 'medium' : 'low';
+      reason = `${reason || `Short by ${money(-variance, inv.currency)}.`} That is ${tdsBp / 100}% TDS on the value before GST.`;
+    }
     if (!confidence) continue;
-    scored.push({ inv, confidence, variance, reason, hints: h });
+    scored.push({ inv, confidence, variance, reason, hints: h, balance, markedPaid, tdsBp });
   }
 
   // An exact match is HIGH only if it is the only one.
@@ -125,19 +167,42 @@ export function candidates(db, lineOrId, { limit = 10 } = {}) {
 
   const rank = { high: 0, medium: 1, low: 2 };
   scored.sort((a, b) => rank[a.confidence] - rank[b.confidence] || b.hints.score - a.hints.score
-    || Math.abs(a.variance) - Math.abs(b.variance) || (a.inv.due_on || '').localeCompare(b.inv.due_on || ''));
+    || Math.abs(a.variance) - Math.abs(b.variance)
+    // The same amount every month: the invoice issued nearest the payment first.
+    || (a.markedPaid && b.markedPaid ? Math.abs(daysAfterIssue(a.inv)) - Math.abs(daysAfterIssue(b.inv)) : 0) || (a.inv.due_on || '').localeCompare(b.inv.due_on || ''));
 
   return scored.slice(0, limit).map(c => ({
     confidence: c.confidence,
     reason: c.reason,
     hints: c.hints.reasons,
     variance_paise: c.variance,
+    suggested_resolution: c.tdsBp ? 'tds' : null,
     invoice: {
       id: c.inv.id, invoice_no: c.inv.invoice_no, client_id: c.inv.client_id, client_name: c.inv.client_name,
-      total_paise: c.inv.total_paise, balance_paise: balanceOf(c.inv), due_on: c.inv.due_on, currency: c.inv.currency,
-      total_text: money(c.inv.total_paise, c.inv.currency), balance_text: money(balanceOf(c.inv), c.inv.currency),
+      total_paise: c.inv.total_paise, balance_paise: c.balance, due_on: c.inv.due_on, issued_on: c.inv.issued_on, currency: c.inv.currency,
+      total_text: money(c.inv.total_paise, c.inv.currency), balance_text: money(c.balance, c.inv.currency),
+      marked_paid: c.markedPaid,
     },
   }));
+}
+
+/**
+ * Take `paise` off the payments typed in by hand for an invoice, oldest first,
+ * and return what was taken, to put back if the match is undone.
+ */
+function takeByHand(db, invoiceId, paise) {
+  const rows = db.prepare('SELECT * FROM invoice_payments WHERE invoice_id = ? AND bank_line_id IS NULL AND received_paise > 0 ORDER BY paid_on, id').all(invoiceId);
+  const taken = [];
+  let left = paise;
+  for (const r of rows) {
+    if (left <= 0) break;
+    const part = Math.min(left, r.received_paise);
+    if (part === r.received_paise && !r.adjustment_paise) db.prepare('DELETE FROM invoice_payments WHERE id = ?').run(r.id);
+    else db.prepare('UPDATE invoice_payments SET received_paise = received_paise - ? WHERE id = ?').run(part, r.id);
+    taken.push({ paise: part, paid_on: r.paid_on, note: r.note, created_by: r.created_by });
+    left -= part;
+  }
+  return taken;
 }
 
 function statusAfter(inv) {
@@ -150,7 +215,9 @@ function statusAfter(inv) {
 /**
  * Settle one invoice with one bank credit. `resolution` says what a shortfall
  * is: still owed (short_paid, the default), TDS the client deducted (counts as
- * paid; recorded as a TDS receivable), bank charges, or a discount.
+ * paid; recorded as a TDS receivable), bank charges, or a discount. For an
+ * invoice marked paid by hand it can also be rest_by_hand: another payment
+ * covers the rest, which stays as typed until that one is matched.
  * One IMMEDIATE transaction: the claim, then the invoice, then the payment row.
  */
 export function matchLine(db, lineId, invoiceId, { resolution = 'short_paid', userId = null } = {}) {
@@ -160,9 +227,16 @@ export function matchLine(db, lineId, invoiceId, { resolution = 'short_paid', us
     if (!line) throw new AccountsError('Bank line not found.', 404);
     if (line.direction !== 'credit') throw new AccountsError('Only money received can settle an invoice.');
     const inv = getInvoice(db, invoiceId);
-    if (!OPEN_STATUSES.includes(inv.status)) throw new AccountsError(`Invoice ${inv.invoice_no || inv.id} is not open (it is ${inv.status}).`, 409);
+    const unproven = inv.status === 'paid'
+      ? db.prepare('SELECT COALESCE(SUM(received_paise), 0) AS p FROM invoice_payments WHERE invoice_id = ? AND bank_line_id IS NULL').get(invoiceId).p : 0;
+    const byHand = unproven > 0;
+    if (!byHand && !OPEN_STATUSES.includes(inv.status)) {
+      throw new AccountsError(inv.status === 'paid' ? `Invoice ${inv.invoice_no || inv.id} is already paid by the bank payments matched to it.`
+        : `Invoice ${inv.invoice_no || inv.id} is not open (it is ${inv.status}).`, 409);
+    }
+    if (resolution === 'rest_by_hand' && !byHand) throw new AccountsError('Only an invoice marked paid by hand can keep the rest as marked paid.');
     if (inv.currency !== line.currency) throw new AccountsError(`The invoice is in ${inv.currency} and the money in ${line.currency}.`);
-    const balance = balanceOf(inv);
+    const balance = byHand ? unproven : balanceOf(inv);
     if (balance <= 0) throw new AccountsError('This invoice has nothing left to pay.', 409);
 
     // The race is decided here, in the database.
@@ -174,28 +248,37 @@ export function matchLine(db, lineId, invoiceId, { resolution = 'short_paid', us
 
     const received = line.amount_paise;
     const shortfall = Math.max(0, balance - received);
-    const adjustment = shortfall > 0 && resolution !== 'short_paid' ? shortfall : 0;
+    const adjustment = shortfall > 0 && !['short_paid', 'rest_by_hand'].includes(resolution) ? shortfall : 0;
     const kind = adjustment > 0 ? resolution : null;
+    // The bank payment takes the place of what was typed in: all of it, or only its own amount when the rest stays.
+    const replaced = byHand ? takeByHand(db, invoiceId, resolution === 'rest_by_hand' ? Math.min(received, unproven) : unproven) : [];
+    const replacedPaise = replaced.reduce((s, r) => s + r.paise, 0);
 
     db.prepare(`
-      INSERT INTO invoice_payments (invoice_id, bank_line_id, received_paise, adjustment_paise, adjustment_kind, paid_on, created_by)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(invoiceId, lineId, received, adjustment, kind, line.value_date, userId);
+      INSERT INTO invoice_payments (invoice_id, bank_line_id, received_paise, adjustment_paise, adjustment_kind, paid_on, created_by, replaced)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(invoiceId, lineId, received, adjustment, kind, line.value_date, userId, byHand ? JSON.stringify(replaced) : null);
 
-    const after = { ...inv, amount_paid_paise: inv.amount_paid_paise + received, adjusted_paise: inv.adjusted_paise + adjustment };
+    const after = { ...inv, amount_paid_paise: inv.amount_paid_paise - replacedPaise + received, adjusted_paise: inv.adjusted_paise + adjustment };
     const status = statusAfter(after);
     db.prepare(`
       UPDATE invoices SET amount_paid_paise = ?, adjusted_paise = ?, status = ?,
-        paid_at = CASE WHEN ? = 'paid' THEN ? ELSE paid_at END, updated_at = datetime('now')
+        paid_at = CASE WHEN ? = 'paid' THEN ? ELSE ? END, updated_at = datetime('now')
       WHERE id = ?
-    `).run(after.amount_paid_paise, after.adjusted_paise, status, status, line.value_date, invoiceId);
+    `).run(after.amount_paid_paise, after.adjusted_paise, status, status, byHand ? lastPaidOn(db, invoiceId) : line.value_date, byHand ? null : inv.paid_at, invoiceId);
 
     return { invoice: getInvoice(db, invoiceId), received_paise: received, shortfall_paise: shortfall, adjustment_kind: kind, status };
   });
   return run.immediate();
 }
 
-/** Undo a match: the bank line is unclaimed and the invoice gives the money back. */
+/** The date of the last payment on an invoice. */
+const lastPaidOn = (db, invoiceId) => db.prepare('SELECT MAX(paid_on) AS d FROM invoice_payments WHERE invoice_id = ?').get(invoiceId).d;
+
+/**
+ * Undo a match: the bank line is unclaimed and the invoice gives the money
+ * back. A payment typed in by hand that this one replaced is put back.
+ */
 export function unmatchLine(db, lineId) {
   const run = db.transaction(() => {
     const line = db.prepare('SELECT * FROM bank_lines WHERE id = ?').get(lineId);
@@ -210,13 +293,26 @@ export function unmatchLine(db, lineId) {
     if (released !== 1) throw new AccountsError('Someone has already unmatched this bank line.', 409);
     if (pay) {
       db.prepare('DELETE FROM invoice_payments WHERE id = ?').run(pay.id);
-      const after = { ...inv, amount_paid_paise: inv.amount_paid_paise - pay.received_paise, adjusted_paise: inv.adjusted_paise - pay.adjustment_paise };
+      // Never more than is left unsettled: another bank payment may have covered part of it since.
+      let room = Math.max(0, inv.total_paise - (inv.amount_paid_paise - pay.received_paise) - (inv.adjusted_paise - pay.adjustment_paise));
+      const putBack = [];
+      for (const r of pay.replaced ? JSON.parse(pay.replaced) : []) {
+        const paise = Math.min(room, r.paise);
+        if (paise > 0) putBack.push({ ...r, paise });
+        room -= paise;
+      }
+      for (const r of putBack) {
+        db.prepare('INSERT INTO invoice_payments (invoice_id, received_paise, paid_on, note, created_by) VALUES (?, ?, ?, ?, ?)')
+          .run(inv.id, r.paise, r.paid_on, r.note, r.created_by);
+      }
+      const backPaise = putBack.reduce((s, r) => s + r.paise, 0);
+      const after = { ...inv, amount_paid_paise: inv.amount_paid_paise - pay.received_paise + backPaise, adjusted_paise: inv.adjusted_paise - pay.adjustment_paise };
       const status = inv.status === 'void' ? 'void' : statusAfter(after);
       db.prepare(`
         UPDATE invoices SET amount_paid_paise = ?, adjusted_paise = ?, status = ?,
-          paid_at = CASE WHEN ? = 'paid' THEN paid_at ELSE NULL END, updated_at = datetime('now')
+          paid_at = CASE WHEN ? = 'paid' THEN ? ELSE NULL END, updated_at = datetime('now')
         WHERE id = ?
-      `).run(after.amount_paid_paise, after.adjusted_paise, status, status, inv.id);
+      `).run(after.amount_paid_paise, after.adjusted_paise, status, status, putBack.length ? lastPaidOn(db, inv.id) : inv.paid_at, inv.id);
     }
     return { invoice: getInvoice(db, inv.id), line: getBankLine(db, lineId) };
   });

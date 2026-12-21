@@ -104,6 +104,7 @@ const WEBSITE_FORM_LABELS = {
   'website:kage': 'Kage partner form',
   'website:landing:digital-marketing-agency-bengaluru': 'Bengaluru digital marketing page',
   'website:landing:d2c-marketing-agency-bengaluru': 'Bengaluru D2C page',
+  'website:landing:dental-marketing-agency-bengaluru': 'Bengaluru dental page',
   ...Object.fromEntries(PILLARS_LIST.map(p => [`website:capability:${p.slug}`, `${p.title} page`])),
 };
 

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { ArrowRight, ArrowLeft, Share2, Check, Sparkles, Layers, Cpu, TrendingUp, Compass, Award, ExternalLink, ShieldCheck } from 'lucide-react';
+import { ArrowRight, ArrowLeft, Share2, Check, Sparkles, Layers, Cpu, Compass, Award, ExternalLink, ShieldCheck } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import EnquiryForm from '../components/EnquiryForm';
@@ -8,8 +8,24 @@ import { META_PIXEL_BY_CAPABILITY, trackPageView, trackLead } from '../lib/metaP
 import SEOHead from '../components/SEOHead';
 import CapabilityCard from '../components/CapabilityCard';
 import { PILLARS_LIST, PILLARS_BY_SLUG } from '../data/pillarsData';
+import { CAPABILITIES_UPDATED } from '../data/capabilityContent';
 
 export { PILLARS_LIST, PILLARS_BY_SLUG };
+
+const UPDATED_LABEL = new Date(`${CAPABILITIES_UPDATED}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+
+// Landing pages are static HTML served outside the SPA, so they need a full load.
+function LinkList({ links }) {
+  return (
+    <ul className="capability-links">
+      {links.map(([label, href]) => (
+        <li key={href}>
+          {href.startsWith('/landing-pages/') ? <a href={href}>{label}</a> : <Link to={href}>{label}</Link>}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 // ============================================================
 // CAPABILITY DETAIL VIEW (/capabilities/:slug)
@@ -23,7 +39,10 @@ function CapabilityDetail({ slug }) {
     if (!pillar) {
       navigate('/capabilities', { replace: true });
     }
-    window.scrollTo(0, 0);
+    // Section links from other pages (e.g. #d2c-video) land on their section.
+    const target = window.location.hash && document.getElementById(window.location.hash.slice(1));
+    if (target) target.scrollIntoView();
+    else window.scrollTo(0, 0);
   }, [slug, pillar, navigate]);
 
   // Meta Pixel only on the pages listed in META_PIXEL_BY_CAPABILITY.
@@ -62,6 +81,7 @@ function CapabilityDetail({ slug }) {
   }, []);
 
   if (!pillar) return null;
+  const { content } = pillar;
 
   const currentIndex = PILLARS_LIST.findIndex(p => p.slug === slug);
   const prevPillar = currentIndex > 0 ? PILLARS_LIST[currentIndex - 1] : PILLARS_LIST[PILLARS_LIST.length - 1];
@@ -153,15 +173,11 @@ function CapabilityDetail({ slug }) {
             </div>
           </div>
 
-          {/* Performance Targets Grid */}
-          <div className="capability-stats-strip" style={{ '--stat-cols': pillar.metrics.length }}>
-            {pillar.metrics.map((m, idx) => (
-              <div key={idx} className="capability-stat-card">
-                <div className="capability-stat-val">{m.value}</div>
-                <div className="capability-stat-lbl">{m.label}</div>
-              </div>
-            ))}
-          </div>
+          {/* Plain answer first */}
+          <section className="capability-section capability-prose">
+            <h2 className="capability-sec-title">{content.question}</h2>
+            <p>{content.answer}</p>
+          </section>
 
           {/* Key Deliverables Section */}
           <section className="capability-section">
@@ -170,23 +186,33 @@ function CapabilityDetail({ slug }) {
                 <Layers size={15} style={{ verticalAlign: 'middle', marginRight: '6px', color: '#e0231c' }} />
                 CORE DELIVERABLES
               </span>
-              <h2 className="capability-sec-title">What We Engineer & Deliver</h2>
+              <h2 className="capability-sec-title">What do you get?</h2>
             </div>
-
-            <div className="capability-deliverables-grid">
-              {pillar.deliverables.map((item, idx) => (
-                <div key={idx} className="capability-deliverable-item">
-                  <div className="capability-item-check">
-                    <Check size={14} color="#e0231c" />
-                  </div>
-                  <div className="capability-item-body">
-                    <h4 className="capability-item-title">{item.title}</h4>
-                    <p className="capability-item-desc">{item.desc}</p>
-                  </div>
-                </div>
-              ))}
+            <div className="capability-table-wrap">
+              <table className="capability-table">
+                <thead>
+                  <tr><th scope="col">Deliverable</th><th scope="col">What it covers</th><th scope="col">What it's for</th></tr>
+                </thead>
+                <tbody>
+                  {pillar.deliverables.map((item, idx) => (
+                    <tr key={item.title}>
+                      <th scope="row">{item.title}</th>
+                      <td data-label="What it covers">{item.desc}</td>
+                      <td data-label="What it's for">{content.uses[idx]}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </section>
+
+          {content.section && (
+            <section className="capability-section capability-prose" id={content.section.id}>
+              <h2 className="capability-sec-title">{content.section.title}</h2>
+              {content.section.paragraphs.map((p) => <p key={p}>{p}</p>)}
+              <LinkList links={content.section.links} />
+            </section>
+          )}
 
           {/* Execution Methodology */}
           <section className="capability-section">
@@ -195,7 +221,7 @@ function CapabilityDetail({ slug }) {
                 <Compass size={15} style={{ verticalAlign: 'middle', marginRight: '6px', color: '#e0231c' }} />
                 METHODOLOGY & WORKFLOW
               </span>
-              <h2 className="capability-sec-title">Systematic Execution Flow</h2>
+              <h2 className="capability-sec-title">How does it work?</h2>
             </div>
 
             <div className="capability-methodology-timeline">
@@ -254,6 +280,35 @@ function CapabilityDetail({ slug }) {
                   .replace(/\n\n/g, '</p><p class="blog-p">')
               }}
             />
+          </section>
+
+          <section className="capability-section capability-prose">
+            <h2 className="capability-sec-title">Who is it for?</h2>
+            <p>{content.who}</p>
+          </section>
+
+          {content.caseStudy && (
+            <section className="capability-section capability-prose">
+              <h2 className="capability-sec-title">Where have we done this?</h2>
+              <p>{content.caseStudy.text}</p>
+              <LinkList links={[[`Read the ${content.caseStudy.label}`, content.caseStudy.href]]} />
+            </section>
+          )}
+
+          <section className="capability-section capability-prose">
+            <h2 className="capability-sec-title">Frequently asked questions</h2>
+            {content.faqs.map(([q, a]) => (
+              <React.Fragment key={q}>
+                <h3>{q}</h3>
+                <p>{a}</p>
+              </React.Fragment>
+            ))}
+          </section>
+
+          <section className="capability-section capability-prose">
+            <h2 className="capability-sec-title">Related reading</h2>
+            <LinkList links={content.related} />
+            <p className="capability-updated">Last updated: <time dateTime={CAPABILITIES_UPDATED}>{UPDATED_LABEL}</time></p>
           </section>
 
           {/* Bottom Partnership Box */}

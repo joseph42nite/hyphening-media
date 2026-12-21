@@ -69,7 +69,7 @@ import { DUPLICATE_POST_REDIRECTS } from './src/data/blogDuplicateRedirects.js';
 import { initScheduler } from './src/services/scheduler.js';
 import { attachMacConnector } from './src/services/macConnector.js';
 import { PILLARS_BY_SLUG } from './frontend/src/data/pillarsData.js';
-import { prerenderPath, isKnownPath, NOT_FOUND_HTML, blogPostJsonLd, injectSocialMeta } from './src/services/prerender.js';
+import { prerenderPath, isKnownPath, NOT_FOUND_HTML, blogPostJsonLd, injectSocialMeta, videoJsonLd } from './src/services/prerender.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -594,7 +594,7 @@ if (IS_PROD || fs.existsSync(frontendPath)) {
     ).join('\n          ');
 
     return `<main>
-        <h1>Hyphening Media: Creative Operations and Marketing Performance for D2C, B2B, F&amp;B and Healthcare Brands</h1>
+        <h1>Hyphening Media, Bengaluru: Creative Operations and Marketing Performance for D2C, B2B, F&amp;B and Healthcare Brands</h1>
         <p>A content marketing agency in Bengaluru for D2C, B2B, F&amp;B and healthcare brands.</p>
         <p class="lead">Hyphening Media is a Bengaluru-based creative operations agency for ambitious D2C, B2B, F&B, and healthcare brands that want content to produce customers, not just views. We script, shoot, produce and measure the work ourselves, so a campaign and its numbers sit under one roof. For healthcare brands, every piece is built inside advertising rules, not around them.</p>
         <p>A follower count and a bank balance have one thing in common: neither tells you why it changed. We report CTR, conversions and organic reach, and we leave out the numbers that only look good.</p>
@@ -751,6 +751,8 @@ if (IS_PROD || fs.existsSync(frontendPath)) {
         const articleJsonLd = blogPostJsonLd(cleanPath);
         if (articleJsonLd) updatedHtml = updatedHtml.replace('</head>', `  ${articleJsonLd}\n</head>`);
       }
+      const videoLd = onAdminHost ? '' : videoJsonLd(cleanPath);
+      if (videoLd) updatedHtml = updatedHtml.replace('</head>', () => `  ${videoLd}\n</head>`);
       res.header('Content-Type', 'text/html');
       res.send(updatedHtml);
     });
