@@ -2819,7 +2819,7 @@ function initPost() {
          sample is stretched over two-plus device pixels and re-rolled every
          frame, which reads as a coarse crawling fizz rather than film. Ask
          for less of it wherever the buffer is being upscaled. */
-      uT: { value: 0 }, uBloom: { value: .34 }, uCA: { value: 1 }, uGrain: { value: LOW ? .011 : .020 },
+      uT: { value: 0 }, uBloom: { value: .34 }, uCA: { value: 1 }, uGrain: { value: LOW ? .003 : .004 },
       uVig: { value: 1 }, uExp: { value: .62 }, uFade: { value: 1 }, uSat: { value: 1.05 }
     },
     vertexShader: QUAD_VS,
@@ -3905,6 +3905,11 @@ function start() {
     else if (!running) { running = true; tPrev = performance.now(); queue(); }
   });
   resize();
+  /* Blog posts, the case-study video and opened FAQs change the page height
+     after boot, which moves the sections the camera is keyed to. */
+  if (window.ResizeObserver) new ResizeObserver(() => {
+    if (!document.body.classList.contains('is-locked')) measure();
+  }).observe($('.page'));
 
   const shot = Q.get('shot');
   if (shot !== null) {                       /* deterministic states for review */
@@ -3920,6 +3925,9 @@ function start() {
     preEl.classList.add('done');
     setTimeout(() => {
       document.body.classList.remove('is-locked');
+      /* A locked page is one screen tall, so every reading taken before this
+         point squeezes the whole camera journey into the first few pixels. */
+      measure();
       $('#hero').querySelectorAll('[data-rv], .mask-line').forEach((e, i) =>
         setTimeout(() => e.classList.add('rv-in'), REDUCE ? 0 : 120 + i * 95));
       sectionsReady();
