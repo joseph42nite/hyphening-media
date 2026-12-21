@@ -141,7 +141,7 @@ Every real reply is emailed to Deepanjan and Joseph, usually within 5 minutes, a
 
 The number is optional: a video call or a visit is fine, so book it without one. Use it only to arrange and hold this meeting.
 
-Once it's agreed, mark the lead as Meeting booked in the Outbound tab, with the day, time and place in the note. That emails you both a confirmation.
+Once it's agreed, choose Meeting booked on the lead in the Outbound tab, fill in the date, time and how you are meeting, and check who gets the email. They get the details and a calendar file. The clinic is not emailed, so send them the invite yourself.
 
 **If there's no answer after two or three days, once only**
 

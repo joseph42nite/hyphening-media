@@ -31,7 +31,7 @@ import crypto from 'crypto';
 import db from '../../database.js';
 import { encrypt, decrypt } from './encryption.js';
 import { alertState, alertEmails, ownWords, plainText, sendAlerts } from './outboundAlerts.js';
-import { getOutboundSettings, recordEvent, sendBlock, emailFooter, normEmail, normDomain } from './coldOutbound.js';
+import { getOutboundSettings, recordEvent, sendBlock, emailFooter, normEmail, normDomain, parseEmails } from './coldOutbound.js';
 
 const MAX_FAILURES = 3;
 const POLL_LOOKBACK_DAYS = 14;
@@ -92,22 +92,21 @@ export function isDryRun(clientId) {
 }
 
 /** Admin only (the route checks): { dry_run?, paused? }. */
-export function setSendSwitches(clientId, { dry_run, paused, reply_alert_emails } = {}, by = 'admin') {
+export function setSendSwitches(clientId, { dry_run, paused, reply_alert_emails, meeting_alert_emails } = {}, by = 'admin') {
   if (!db.prepare('SELECT 1 FROM crm_clients WHERE id = ?').get(clientId)) return { status: 404, error: 'Client not found' };
-  let alerts;
-  if (reply_alert_emails !== undefined) {
-    const list = (Array.isArray(reply_alert_emails) ? reply_alert_emails : String(reply_alert_emails ?? '').split(/[\s,;]+/)).map(x => String(x).trim()).filter(Boolean);
-    const bad = list.find(x => !normEmail(x));
-    if (bad) return { status: 400, error: `Not an email address: ${bad.slice(0, 100)}` };
-    alerts = [...new Set(list.map(normEmail))];
-    if (alerts.length > 5) return { status: 400, error: 'Send alerts to 5 addresses at most' };
+  const lists = {};
+  for (const [column, value] of Object.entries({ reply_alert_emails, meeting_alert_emails })) {
+    if (value === undefined) continue;
+    const r = parseEmails(value);
+    if (r.error) return { status: 400, error: r.error };
+    lists[column] = r.emails;
   }
   if (!db.prepare('SELECT 1 FROM outbound_settings WHERE client_id = ?').get(clientId)) {
     db.prepare('INSERT INTO outbound_settings (client_id) VALUES (?)').run(clientId);
   }
   if (dry_run !== undefined) db.prepare('UPDATE outbound_settings SET dry_run = ?, updated_by = ?, updated_at = datetime(\'now\') WHERE client_id = ?').run(dry_run ? 1 : 0, String(by).slice(0, 80), clientId);
   if (paused !== undefined) db.prepare('UPDATE outbound_settings SET paused = ?, updated_by = ?, updated_at = datetime(\'now\') WHERE client_id = ?').run(paused ? 1 : 0, String(by).slice(0, 80), clientId);
-  if (alerts) db.prepare('UPDATE outbound_settings SET reply_alert_emails = ?, updated_by = ?, updated_at = datetime(\'now\') WHERE client_id = ?').run(JSON.stringify(alerts), String(by).slice(0, 80), clientId);
+  for (const [column, emails] of Object.entries(lists)) db.prepare(`UPDATE outbound_settings SET ${column} = ?, updated_by = ?, updated_at = datetime('now') WHERE client_id = ?`).run(JSON.stringify(emails), String(by).slice(0, 80), clientId);
   return { status: 200, state: titanState(clientId) };
 }
 

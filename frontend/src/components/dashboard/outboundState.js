@@ -4,7 +4,7 @@
  * time to contact more companies. No React, so it can be tested on its own
  * (src/tests/outbound_layout.test.js).
  */
-const todayIst = (now = new Date()) => new Date(now.getTime() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+export const todayIst = (now = new Date()) => new Date(now.getTime() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
 export const shortDay = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const AUTH_ERROR = /\b535\b|auth|login|credential|password/i;

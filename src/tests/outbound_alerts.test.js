@@ -3,6 +3,8 @@ import db from '../../database.js';
 import * as ob from '../services/coldOutbound.js';
 import * as titan from '../services/outboundTitan.js';
 import * as al from '../services/outboundAlerts.js';
+import { meetingFromForm, meetingFromTool, meetingIcs, meetingWhen } from '../services/outboundMeeting.js';
+import { normalizeEvent } from '../routes/outboundEvents.js';
 
 // One transaction rolled back at the end; nothing reaches a mail server.
 const saved = process.env.OUTBOUND_MAILBOX_KEY;
@@ -140,6 +142,72 @@ describe('when a meeting is booked', () => {
     expect(al.alertState(c).problems[0]).toMatchObject({ status: 'pending', error: 'smtp down' });
     expect((await al.sendAlerts(later(6))).sent).toBe(1);
     expect(al.alertState(c).problems).toEqual([]);
+  });
+});
+
+describe('the meeting form', () => {
+  const FORM = { date: '2026-12-22', time: '13:00', minutes: '20', how: 'visit', place: 'Clinic, 7th Block; Jayanagar', phone: '98450 12345' };
+  const mark = (c, id, o) => ob.recordEvent(c, { lead_id: id, type: 'meeting_booked', source: 'staff', detail: 'Wants implants ads', meeting: FORM, ...o });
+  it('emails the people named for this meeting, with a calendar file', async () => {
+    const { c, lead } = setup();
+    expect(mark(c, lead.id, { notify: 'sales@team.test, one@team.test' }).status).toBe(200);
+    await al.sendAlerts(NOW);
+    const m = send.mock.calls[0][0];
+    expect(m.to).toEqual(['sales@team.test', 'one@team.test']);
+    expect(m.subject).toMatch(/^Meeting confirmed: Clinic \d+, Tue 22 Dec 2026, 1:00 pm$/);
+    for (const t of ['When: Tue 22 Dec 2026, 1:00 pm India time, 20 minutes', 'How: Visit', 'Phone: 98450 12345', 'Wants implants ads']) expect(m.text).toContain(t);
+    expect(m.attachments[0].filename).toBe('meeting.ics');
+    expect(m.attachments[0].content).toContain('DTSTART:20261222T073000Z\r\nDTEND:20261222T075000Z');
+    expect(ob.listLeads(c)[0].meeting).toMatchObject({ at: '2026-12-22T07:30:00.000Z', how: 'visit' });
+  });
+  it('nobody is emailed when the box is emptied; a changed meeting is sent again and updates the same entry', async () => {
+    const { c, lead } = setup();
+    mark(c, lead.id, { notify: '' });
+    await al.sendAlerts(NOW);
+    expect(send).not.toHaveBeenCalled();
+    mark(c, lead.id, { notify: TEAM });
+    mark(c, lead.id, { notify: TEAM, meeting: { ...FORM, time: '16:00' } });
+    await al.sendAlerts(NOW);
+    const [a, b] = send.mock.calls.map(x => x[0].attachments[0].content);
+    const get = (s, k) => new RegExp(`${k}:(.*)\\r`).exec(s)[1];
+    expect(get(a, 'UID')).toBe(get(b, 'UID'));
+    expect(Number(get(b, 'SEQUENCE'))).toBeGreaterThan(Number(get(a, 'SEQUENCE')));
+  });
+  it('refuses a missing time, an impossible date and a bad address, and saves nothing', () => {
+    const { c, lead } = setup();
+    expect(mark(c, lead.id, { meeting: { ...FORM, time: '' } }).status).toBe(400);
+    expect(mark(c, lead.id, { meeting: { ...FORM, date: '2026-02-31' } }).status).toBe(400);
+    expect(mark(c, lead.id, { notify: 'nope' }).status).toBe(400);
+    expect(ob.getLead(c, lead.id).status).not.toBe('meeting_booked');
+  });
+  it('a booking tool uses the client\'s meeting list, and cannot choose who is emailed', async () => {
+    const { c, email } = setup();
+    expect(titan.setSendSwitches(c, { meeting_alert_emails: 'sales@team.test' }).status).toBe(200);
+    const e = normalizeEvent({ email, type: 'booked', start_time: '2026-12-22T13:00:00+05:30' });
+    const book = (at) => ob.recordEvent(c, { email, type: e.type, source: 'booking', meeting: { at }, notify: 'x@evil.test' });
+    book(e.meeting_at); book(e.meeting_at);
+    await al.sendAlerts(NOW);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0].to).toEqual(['sales@team.test']);
+    expect(send.mock.calls[0][0].attachments).toHaveLength(1);
+    expect(book('2026-12-23T13:00:00+05:30').status).toBe(200);
+    expect(book('next Tuesday').status).toBe(200);
+    await al.sendAlerts(NOW);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(al.alertEmails(c)).toEqual(TEAM);
+  });
+  it('uses a tool\'s time only when it names the time zone', () => {
+    expect(meetingFromTool({ at: '2026-12-22T13:00:00' })).toBeNull();
+    expect(meetingFromTool({ at: '2026-12-22T13:00:00Z' }).at).toBe('2026-12-22T13:00:00.000Z');
+    expect(meetingWhen('2026-12-21T18:30:00Z')).toBe('Tue 22 Dec 2026, 12:00 am');
+  });
+  it('writes a calendar file that cannot be broken by what people type', () => {
+    const { meeting } = meetingFromForm({ ...FORM, place: 'A, B;\r\nATTENDEE:x' });
+    const ics = meetingIcs({ uid: 'u', title: `Meeting: ${'क्लिनिक '.repeat(20)}`, description: 'a\nEND:VEVENT', meeting });
+    expect(ics).toContain('LOCATION:A\\, B\\;\\nATTENDEE:x');
+    expect(ics.match(/^END:VEVENT/gm)).toHaveLength(1);
+    for (const l of ics.split('\r\n')) expect(Buffer.byteLength(l)).toBeLessThanOrEqual(75);
+    expect(ics.replace(/\r\n /g, '')).toContain('क्लिनिक '.repeat(20).trim());
   });
 });
 

@@ -24,6 +24,7 @@ import db from '../../database.js';
 import { tabooHits } from '../../scripts/lib/writerBrief.mjs';
 import { agencyContacts, competitorDomains, linkOutreachDomains } from './marketingContext.js';
 import { bookingAlertDue } from './outboundAlerts.js';
+import { meetingFromForm, meetingFromTool } from './outboundMeeting.js';
 
 export const MAILBOX_PROVIDERS = ['godaddy', 'titan', 'google', 'microsoft', 'zoho', 'other'];
 export const SENDING_TOOLS = ['manual', 'titan', 'instantly', 'smartlead', 'other'];
@@ -65,6 +66,14 @@ export const normEmail = (e) => {
   const s = String(e ?? '').trim().toLowerCase();
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) ? s : null;
 };
+/** People to email, as a list or typed with commas: { emails } or { error }. */
+export function parseEmails(v, max = 5) {
+  const list = (Array.isArray(v) ? v : String(v ?? '').split(/[\s,;]+/)).map((x) => String(x).trim()).filter(Boolean);
+  const bad = list.find((x) => !normEmail(x));
+  if (bad) return { error: `Not an email address: ${bad.slice(0, 100)}` };
+  const emails = [...new Set(list.map(normEmail))];
+  return emails.length > max ? { error: `Send alerts to ${max} addresses at most` } : { emails };
+}
 export const normDomain = (d) => {
   let s = String(d ?? '').trim().toLowerCase();
   if (!s) return null;
@@ -318,8 +327,9 @@ export function listLeads(clientId, { status } = {}) {
     const list = String(status).split(',').filter((s) => LEAD_STATUSES.includes(s));
     if (list.length) { where.push(`status IN (${list.map(() => '?').join(',')})`); params.push(...list); }
   }
-  return db.prepare(`SELECT * FROM outbound_leads WHERE ${where.join(' AND ')} ORDER BY CASE score WHEN 'hot' THEN 0 WHEN 'warm' THEN 1 ELSE 2 END, id DESC LIMIT 500`)
-    .all(...params).map(serializeLead)
+  return db.prepare(`SELECT *, (SELECT meeting FROM outbound_events e WHERE e.lead_id = outbound_leads.id AND e.type = 'meeting_booked' ORDER BY e.id DESC LIMIT 1) AS meeting
+    FROM outbound_leads WHERE ${where.join(' AND ')} ORDER BY CASE score WHEN 'hot' THEN 0 WHEN 'warm' THEN 1 ELSE 2 END, id DESC LIMIT 500`)
+    .all(...params).map((r) => ({ ...serializeLead(r), meeting: parse(r.meeting, null) }))
     .map((l) => (l.status === 'to_approve' ? { ...l, phrase_hits: phraseHits(clientId, l.sequence) } : l));
 }
 
@@ -456,7 +466,11 @@ export function decideLead(clientId, id, decision, by) {
  * undone by an earlier event (a late "sent" doesn't undo a booking); bounces,
  * unsubscribes and complaints also go on the do-not-contact list.
  */
-export function recordEvent(clientId, { lead_id, email, type, detail, occurred_at, source = 'staff' } = {}) {
+/**
+ * `meeting` and `notify` go with a booked meeting: from staff the form's
+ * fields and the people to email about it, from a booking tool { at } only.
+ */
+export function recordEvent(clientId, { lead_id, email, type, detail, occurred_at, source = 'staff', meeting, notify } = {}) {
   if (!EVENT_TYPES.includes(type)) return { status: 400, error: `type must be one of ${EVENT_TYPES.join(', ')}` };
   const e = normEmail(email);
   const lead = lead_id
@@ -467,11 +481,24 @@ export function recordEvent(clientId, { lead_id, email, type, detail, occurred_a
   const at = Number.isNaN(when.getTime()) ? new Date().toISOString() : when.toISOString();
   const src = ['sending_tool', 'booking', 'staff', 'worker'].includes(source) ? source : 'staff';
 
+  let booked = null;
+  let notifyTo = null;
+  if (type === 'meeting_booked' && meeting) {
+    const m = src === 'booking' ? { meeting: meetingFromTool(meeting) } : meetingFromForm(meeting);
+    if (m.error) return { status: 400, error: m.error };
+    booked = m.meeting;
+  }
+  if (type === 'meeting_booked' && src === 'staff' && notify !== undefined) {
+    const r = parseEmails(notify, 10);
+    if (r.error) return { status: 400, error: r.error };
+    notifyTo = r.emails;
+  }
+
   db.transaction(() => {
     // A booked meeting is emailed to the team, if anyone is set to get it (outboundAlerts.js).
-    const alert = type === 'meeting_booked' && lead && bookingAlertDue(clientId, lead.id, { detail, source: src, at }) ? 'pending' : null;
-    db.prepare('INSERT INTO outbound_events (client_id, lead_id, email, type, detail, source, occurred_at, alert_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(clientId, lead?.id ?? null, e || lead?.contact_email || null, type, str(detail, 2000), src, at, alert);
+    const alert = type === 'meeting_booked' && lead && bookingAlertDue(clientId, lead.id, { detail, source: src, at, meetingAt: booked?.at || null, to: notifyTo }) ? 'pending' : null;
+    db.prepare('INSERT INTO outbound_events (client_id, lead_id, email, type, detail, source, occurred_at, alert_status, meeting, alert_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(clientId, lead?.id ?? null, e || lead?.contact_email || null, type, str(detail, 2000), src, at, alert, booked ? JSON.stringify(booked) : null, notifyTo ? JSON.stringify(notifyTo) : null);
     if (['bounce', 'unsubscribe', 'complaint'].includes(type) && (e || lead?.contact_email)) {
       const reason = type === 'bounce' ? 'bounced' : type === 'complaint' ? 'complaint' : 'unsubscribed';
       db.prepare('INSERT OR IGNORE INTO outbound_suppression (client_id, value, kind, reason, source) VALUES (?, ?, \'email\', ?, ?)')

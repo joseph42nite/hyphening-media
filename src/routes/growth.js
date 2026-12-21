@@ -127,7 +127,7 @@ router.post('/:id/outbound/leads/:leadId/decide', authorize('admin'), guard((req
 
 /** Staff record what happened (a reply by phone, a meeting, won or lost). */
 router.post('/:id/outbound/leads/:leadId/event', authorize('admin'), guard((req, res) => {
-  const r = recordEvent(id(req), { lead_id: parseInt(req.params.leadId, 10), type: req.body?.type, detail: req.body?.detail, source: 'staff' });
+  const r = recordEvent(id(req), { lead_id: parseInt(req.params.leadId, 10), type: req.body?.type, detail: req.body?.detail, source: 'staff', meeting: req.body?.meeting, notify: req.body?.notify });
   send(res, r, (x) => ({ lead: x.lead }));
 }));
 
@@ -162,10 +162,10 @@ router.get('/:id/outbound/export.csv', authorize('admin'), guard((req, res) => {
 /** Dry run and pause, the client's mailboxes with today's sends and cap, what is still missing, the latest emails. */
 router.get('/:id/outbound/titan', authorize(...READ), guard((req, res) => res.json(titanState(id(req)))));
 
-/** { dry_run?, paused?, reply_alert_emails? }: only an admin turns dry run off, pauses, or sets who gets reply alerts. */
+/** { dry_run?, paused?, reply_alert_emails?, meeting_alert_emails? }: only an admin turns dry run off, pauses, or sets who gets alerts. */
 router.put('/:id/outbound/titan', authorize('admin'), guard((req, res) => {
-  const r = setSendSwitches(id(req), { dry_run: req.body?.dry_run, paused: req.body?.paused, reply_alert_emails: req.body?.reply_alert_emails }, who(req));
-  if (r.status === 200) audit(req, 'outbound_titan_switches', 'outbound_settings', { dry_run: req.body?.dry_run, paused: req.body?.paused, reply_alert_emails: req.body?.reply_alert_emails });
+  const r = setSendSwitches(id(req), { dry_run: req.body?.dry_run, paused: req.body?.paused, reply_alert_emails: req.body?.reply_alert_emails, meeting_alert_emails: req.body?.meeting_alert_emails }, who(req));
+  if (r.status === 200) audit(req, 'outbound_titan_switches', 'outbound_settings', { dry_run: req.body?.dry_run, paused: req.body?.paused, reply_alert_emails: req.body?.reply_alert_emails, meeting_alert_emails: req.body?.meeting_alert_emails });
   send(res, r, (x) => ({ state: x.state }));
 }));
 

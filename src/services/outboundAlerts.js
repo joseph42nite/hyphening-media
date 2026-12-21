@@ -7,7 +7,9 @@
  * Outbound tab.
  *
  * Bookings (coldOutbound.recordEvent, from the booking tool or by hand) are
- * marked pending the same way and go to the same addresses.
+ * marked pending the same way. They go to the people named for that meeting,
+ * else the client's meeting list, else its reply list, with a calendar file
+ * when the time is known.
  *
  * In a reply alert, Reply-To holds the prospect and the team, so pressing Reply answers the
  * prospect with colleagues copied. The subject and body may therefore end up
@@ -15,6 +17,7 @@
  */
 
 import db from '../../database.js';
+import { meetingIcs, meetingWhen, MEETING_HOW } from './outboundMeeting.js';
 import { sendMail as realSendMail, mailMode } from './mailer.js';
 
 const RETRY_MIN = 5;
@@ -115,23 +118,34 @@ export function buildAlert(m, to) {
 let sendMail = realSendMail;
 export function _setSender(fn) { sendMail = fn || realSendMail; }
 
-const emailsOf = (row) => { try { return JSON.parse(row?.reply_alert_emails || '[]'); } catch { return []; } };
-export const alertEmails = (clientId) => emailsOf(db.prepare('SELECT reply_alert_emails FROM outbound_settings WHERE client_id = ?').get(clientId));
+const list = (json) => { try { return JSON.parse(json || '[]') || []; } catch { return []; } };
+const settingsOf = (clientId) => db.prepare('SELECT reply_alert_emails, meeting_alert_emails FROM outbound_settings WHERE client_id = ?').get(clientId);
+export const alertEmails = (clientId) => list(settingsOf(clientId)?.reply_alert_emails);
+/** Who hears about confirmed meetings: the client's own list, else whoever gets its replies. */
+export function meetingEmails(clientId) {
+  const s = settingsOf(clientId);
+  const own = list(s?.meeting_alert_emails);
+  return own.length ? own : list(s?.reply_alert_emails);
+}
 
 /**
  * Whether a new booking should be emailed: the lead's first since the last
  * meeting held, or the booking tool sending different details (moved to a new
  * time). Not a repeat of the same booking, someone marking by hand what the
- * tool already reported, or a tool loading its old bookings.
+ * tool already reported, or a tool loading its old bookings. When someone
+ * names the people to email (the form), it is always sent to them.
  */
-export function bookingAlertDue(clientId, leadId, { detail, source, at }) {
-  if (!alertEmails(clientId).length || Date.now() - Date.parse(at) > 7 * 86400000) return false;
+export function bookingAlertDue(clientId, leadId, { detail, source, at, meetingAt = null, to = null }) {
+  if (to) return to.length > 0;
+  if (!meetingEmails(clientId).length || Date.now() - Date.parse(at) > 7 * 86400000) return false;
   const earlier = db.prepare(`
-    SELECT detail FROM outbound_events WHERE lead_id = ? AND type = 'meeting_booked'
+    SELECT detail, meeting FROM outbound_events WHERE lead_id = ? AND type = 'meeting_booked'
       AND id > COALESCE((SELECT MAX(id) FROM outbound_events WHERE lead_id = ? AND type = 'meeting_held'), 0)
   `).all(leadId, leadId);
   if (!earlier.length) return true;
-  return source === 'booking' && !!detail && !earlier.some(e => oneLine(e.detail) === oneLine(detail));
+  if (source !== 'booking' || (!detail && !meetingAt)) return false;
+  const timeOf = (e) => { try { return JSON.parse(e.meeting)?.at || null; } catch { return null; } };
+  return !earlier.some(e => oneLine(e.detail) === oneLine(detail) && timeOf(e) === meetingAt);
 }
 
 /**
@@ -142,30 +156,42 @@ export function buildMeetingAlert(e, to) {
   const who = oneLine(e.company) || e.contact_email || e.email;
   const last = db.prepare("SELECT body, alert_text, created_at FROM outbound_messages WHERE lead_id = ? AND direction = 'in' AND kind = 'reply' ORDER BY id DESC LIMIT 1").get(e.lead_id);
   const said = last?.alert_text || last?.body || '';
-  const phones = [...new Set([...phonesIn(e.detail), ...phonesIn(said), oneLine(e.phone)].filter(Boolean))];
+  const m = e.meeting ? JSON.parse(e.meeting) : null;
+  const phones = [...new Set([oneLine(m?.phone), ...phonesIn(e.detail), ...phonesIn(said), oneLine(e.phone)].filter(Boolean))];
   const text = [
-    `A meeting is booked with ${who}.`,
-    `Pressing Reply writes to ${to.join(' and ')}, not to them.`,
+    `A meeting is booked with ${who}.${m ? ' Open the attached file to add it to your calendar.' : ''}`,
+    `Pressing Reply writes to ${to.join(' and ')}, not to them. They have not been sent an invite by the Ops Center.`,
     '',
+    m && `When: ${meetingWhen(m.at)} India time, ${m.minutes} minutes`,
+    m?.how && `How: ${MEETING_HOW[m.how]}`,
+    m?.place && `Where: ${m.place}`,
     `Company: ${who}`,
     e.domain && `Website: ${e.domain}`,
     `Contact: ${[oneLine(e.contact_name), e.contact_email || e.email].filter(Boolean).join(', ')}`,
     `Phone: ${phones.length ? phones.join(', ') : 'No number given'}`,
     '',
-    `Meeting details, from ${e.source === 'staff' ? 'whoever marked it in the Ops Center' : 'the booking tool'}:`,
-    '',
-    e.detail || 'None given. Check the booking itself for the date and time.',
+    ...(e.detail || !m ? [`${m ? 'Note' : 'Meeting details'}, from ${e.source === 'staff' ? 'whoever marked it in the Ops Center' : 'the booking tool'}:`, '',
+      e.detail || 'None given. Check the booking itself for the date and time.'] : []),
     ...(said ? ['', '----', 'Their last message:', '', said] : []),
   ].filter(l => l !== false && l != null).join('\n');
-  return { to, replyTo: to, subject: `Meeting confirmed: ${who}`.slice(0, 200), text };
+  // One calendar entry per meeting: a moved booking updates it, one after a meeting was held is new.
+  const held = db.prepare("SELECT COUNT(*) n FROM outbound_events WHERE lead_id = ? AND type = 'meeting_held' AND id < ?").get(e.lead_id, e.id).n;
+  const attachments = m ? [{
+    filename: 'meeting.ics', contentType: 'text/calendar; charset=utf-8; method=PUBLISH',
+    content: meetingIcs({
+      uid: `outbound-lead-${e.lead_id}-${held}@ops.hypheningmedia.com`, sequence: e.id, title: `Meeting: ${who}`, meeting: m,
+      description: [oneLine(e.contact_name), e.contact_email || e.email, phones.join(', '), m.how && MEETING_HOW[m.how], e.detail].filter(Boolean).join('\n'),
+    }),
+  }] : [];
+  return { to, replyTo: to, subject: `Meeting confirmed: ${who}${m ? `, ${meetingWhen(m.at)}` : ''}`.slice(0, 200), text, attachments };
 }
 
 /** What can be pending: replies (outbound_messages) and bookings (outbound_events). */
 const KINDS = [
-  { table: 'outbound_messages', build: buildAlert, rows: `
+  { table: 'outbound_messages', build: buildAlert, toWhom: (m) => alertEmails(m.client_id), rows: `
     SELECT m.*, l.company, l.domain, l.contact_name, l.contact_email, b.email AS mailbox
     FROM outbound_messages m LEFT JOIN outbound_leads l ON l.id = m.lead_id LEFT JOIN outbound_mailboxes b ON b.id = m.mailbox_id` },
-  { table: 'outbound_events', build: buildMeetingAlert, rows: `
+  { table: 'outbound_events', build: buildMeetingAlert, toWhom: (m) => (m.alert_to ? list(m.alert_to) : meetingEmails(m.client_id)), rows: `
     SELECT m.*, l.company, l.domain, l.contact_name, l.contact_email, l.phone
     FROM outbound_events m LEFT JOIN outbound_leads l ON l.id = m.lead_id` },
 ];
@@ -177,10 +203,10 @@ export async function sendAlerts(now = new Date()) {
   if (sending) return out;
   sending = true;
   try {
-    for (const { table, build, rows } of KINDS) {
+    for (const { table, build, toWhom, rows } of KINDS) {
       const due = db.prepare(`${rows} WHERE m.alert_status = 'pending' AND (m.alert_next_at IS NULL OR m.alert_next_at <= ?) ORDER BY m.id LIMIT 20`).all(now.toISOString());
       for (const m of due) {
-        const to = alertEmails(m.client_id);
+        const to = toWhom(m);
         // The addresses were removed since: nobody to tell.
         if (!to.length) { db.prepare(`UPDATE ${table} SET alert_status = NULL, alert_error = NULL WHERE id = ?`).run(m.id); continue; }
         try {
@@ -205,6 +231,7 @@ export async function sendAlerts(now = new Date()) {
 export function alertState(clientId) {
   return {
     emails: alertEmails(clientId),
+    meeting_emails: list(settingsOf(clientId)?.meeting_alert_emails),
     mail: mailMode(),
     problems: KINDS.flatMap(({ table }) => db.prepare(`
       SELECT '${table}-' || m.id AS id, l.company, m.alert_status AS status, m.alert_error AS error, m.alert_next_at AS next_at
