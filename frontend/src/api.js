@@ -14,8 +14,29 @@ export const API_BASE = isNative
   ? 'https://hypheningmedia.com'
   : '';
 
-let isRefreshing = false;
-let refreshPromise = null;
+let refreshing = null;
+
+/**
+ * Renew the login. EVERY renewal must go through here. Each refresh token works
+ * once: a second use looks like a stolen login, and the server then signs the
+ * person out on every device. So one page renews once however many callers ask,
+ * and tabs take turns (Web Locks); a tab whose turn comes after another already
+ * renewed finds the login good and leaves the new token alone.
+ * Resolves true when the login is good; rejects only when the network fails.
+ */
+export const refreshSession = () => {
+  if (!refreshing) {
+    const renew = async () => {
+      const options = { credentials: 'include', cache: 'no-store' };
+      if ((await fetch(`${API_BASE}/api/auth/me`, options)).ok) return true;
+      return (await fetch(`${API_BASE}/api/auth/refresh`, { ...options, method: 'POST' })).ok;
+    };
+    const locks = globalThis.navigator?.locks;
+    refreshing = (locks ? locks.request('hyphening-auth-refresh', renew) : renew())
+      .finally(() => { refreshing = null; });
+  }
+  return refreshing;
+};
 
 /**
  * Authenticated fetch wrapper.
@@ -33,26 +54,7 @@ export const authFetch = async (url, options = {}) => {
 
   let res = await fetch(fullUrl, mergedOptions);
   if (res.status === 401) {
-    if (!isRefreshing) {
-      isRefreshing = true;
-      refreshPromise = fetch(`${API_BASE}/api/auth/refresh`, {
-        method: 'POST',
-        credentials: 'include',
-        cache: 'no-store',
-      })
-        .then((refreshRes) => {
-          isRefreshing = false;
-          refreshPromise = null;
-          return refreshRes.ok;
-        })
-        .catch(() => {
-          isRefreshing = false;
-          refreshPromise = null;
-          return false;
-        });
-    }
-
-    const success = await refreshPromise;
+    const success = await refreshSession().catch(() => false);
     if (success) {
       res = await fetch(fullUrl, mergedOptions);
     } else {
