@@ -22,7 +22,7 @@
 import crypto from 'crypto';
 import db from '../../database.js';
 import { tabooHits } from '../../scripts/lib/writerBrief.mjs';
-import { competitorDomains, linkOutreachDomains } from './marketingContext.js';
+import { agencyContacts, competitorDomains, linkOutreachDomains } from './marketingContext.js';
 
 export const MAILBOX_PROVIDERS = ['godaddy', 'titan', 'google', 'microsoft', 'zoho', 'other'];
 export const SENDING_TOOLS = ['manual', 'titan', 'instantly', 'smartlead', 'other'];
@@ -255,13 +255,24 @@ export function isSuppressed(clientId, email, domain) {
 
 /**
  * Why this contact can't be emailed, or null: the do-not-contact list, a
- * competitor, or a site the link outreach is already writing to. Checked when
+ * competitor, a site the link outreach is already writing to, or (Hyphening's
+ * own outbound) someone the agency already knows. Checked when
  * a lead comes in and again when it is approved.
  */
 export function contactBlock(clientId, email, domain) {
   if (isSuppressed(clientId, email, domain)) return 'on the do-not-contact list';
   if (onDomains(competitorDomains(clientId), email, domain)) return 'a competitor';
   if (onDomains(linkOutreachDomains(clientId), email, domain)) return 'already being contacted for a link';
+  return agencyBlock(clientId, email, domain);
+}
+
+/** For Hyphening's own outbound: a client, an enquiry, or someone another client's outbound wrote to. */
+function agencyBlock(clientId, email, domain) {
+  const known = agencyContacts(clientId);
+  const e = normEmail(email);
+  for (const [key, reason] of [['client', 'one of our clients'], ['lead', 'already one of our leads'], ['contacted', "already contacted by another client's outbound"]]) {
+    if (known[key].emails.includes(e) || onDomains(known[key].domains, email, domain)) return reason;
+  }
   return null;
 }
 
@@ -280,7 +291,8 @@ export function sendBlock(clientId, email, domain) {
   if (isSuppressed(clientId, email, domain)) return { stop: 'on the do-not-contact list' };
   if (onDomains(competitorDomains(clientId, { decided: true }), email, domain)) return { stop: 'a competitor' };
   if (onDomains(competitorDomains(clientId), email, domain)) return { hold: 'suggested as a competitor' };
-  return null;
+  const known = agencyBlock(clientId, email, domain);
+  return known ? { stop: known } : null;
 }
 
 // ------------------------------------------------------------ banned phrases

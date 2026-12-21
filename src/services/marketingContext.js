@@ -153,6 +153,46 @@ export function linkOutreachDomains(clientId) {
   `).all(clientId).map((r) => domainOf(r.site_domain)).filter(Boolean))];
 }
 
+// Shared by many businesses: these match by exact address or not at all, never by domain.
+const SHARED_DOMAINS = ['gmail.com', 'googlemail.com', 'yahoo.com', 'yahoo.co.in', 'yahoo.in', 'ymail.com', 'rediffmail.com',
+  'hotmail.com', 'outlook.com', 'outlook.in', 'live.com', 'msn.com', 'icloud.com', 'me.com', 'aol.com', 'proton.me', 'protonmail.com',
+  'zohomail.com', 'zohomail.in', 'instagram.com', 'facebook.com', 'linkedin.com', 'youtube.com', 'youtu.be', 'wa.me', 'whatsapp.com',
+  'linktr.ee', 'practo.com', 'justdial.com', 'indiamart.com', 'google.com', 'goo.gl', 'g.page', 'bit.ly', 'wixsite.com',
+  'wordpress.com', 'blogspot.com', 'myshopify.com', 'business.site'];
+const isShared = (d) => SHARED_DOMAINS.some((s) => d === s || d.endsWith(`.${s}`));
+
+/**
+ * People Hyphening already knows, so its own outbound never pitches them:
+ * clients (current and past), enquiries, and anyone another client's outbound
+ * run from this Ops Center has written to. Only for the Hyphening Media
+ * client; empty for everyone else, whose prospects are none of our business
+ * to compare. { client, lead, contacted }, each { domains, emails }.
+ */
+export function agencyContacts(clientId) {
+  const group = (rows) => {
+    const emails = new Set(); const domains = new Set();
+    for (const r of rows) {
+      const email = String(r.email ?? '').trim().toLowerCase();
+      if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) emails.add(email);
+      for (const d of [domainOf(r.site), domainOf(r.site2), email.includes('@') ? domainOf(email.split('@').pop()) : null]) {
+        if (d && !isShared(d)) domains.add(d);
+      }
+    }
+    return { emails: [...emails], domains: [...domains] };
+  };
+  if (db.prepare('SELECT name FROM crm_clients WHERE id = ?').get(clientId)?.name !== 'Hyphening Media') {
+    return { client: group([]), lead: group([]), contacted: group([]) };
+  }
+  return {
+    client: group(db.prepare('SELECT contact_email AS email, website_url AS site, blog_site_url AS site2 FROM crm_clients WHERE id != ?').all(clientId)),
+    lead: group([
+      ...db.prepare('SELECT email, website AS site FROM leads WHERE spam_reason IS NULL').all(),
+      ...db.prepare('SELECT email FROM campaign_leads WHERE client_id = ? AND email IS NOT NULL').all(clientId),
+    ]),
+    contacted: group(db.prepare("SELECT contact_email AS email, domain AS site FROM outbound_leads WHERE client_id != ? AND status NOT IN ('to_approve', 'rejected')").all(clientId)),
+  };
+}
+
 /**
  * Suggestions from a run: [{ name, url, reason, source_url, replaces }]. Each
  * needs a reason and a source. One already approved or turned down is left
