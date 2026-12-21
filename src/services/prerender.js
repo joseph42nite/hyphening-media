@@ -17,6 +17,7 @@
 
 import db from '../../database.js';
 import { PILLARS_LIST, PILLARS_BY_SLUG } from '../../frontend/src/data/pillarsData.js';
+import { tableHtml } from '../../frontend/src/lib/markdownTable.js';
 import { CAPABILITIES_UPDATED } from '../../frontend/src/data/capabilityContent.js';
 import { articleSchema, authorByline, wasUpdated } from '../../frontend/src/data/blogAuthors.js';
 
@@ -40,7 +41,7 @@ function inline(text) {
 /**
  * Minimal Markdown → HTML for crawler output. Escapes first, so DB content
  * can't inject markup; covers what the posts actually use (headings, lists,
- * quotes, links, emphasis, paragraphs). A content "#" becomes <h2> because the
+ * tables, quotes, links, emphasis, paragraphs). A content "#" becomes <h2> because the
  * page title is the only <h1>.
  */
 export function markdownToHtml(md) {
@@ -54,6 +55,8 @@ export function markdownToHtml(md) {
       const level = Math.max(heading[1].length, 2);
       return `<h${level}>${inline(heading[2])}</h${level}>`;
     }
+    const table = tableHtml(b);
+    if (table) return inline(table);
     const lines = b.split('\n');
     if (lines.every((l) => /^[-*] /.test(l))) {
       return `<ul>${lines.map((l) => `<li>${inline(l.slice(2))}</li>`).join('')}</ul>`;
