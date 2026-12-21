@@ -74,7 +74,9 @@ Every email makes this offer, so someone has to do each check by hand. At 25 pro
 
 **Goal and next step**
 
-> A reply saying yes to the free check. Then a 20-minute call to go through it. A win is a call held.
+> A 20-minute meeting. The free check earns it: they say yes to the check, we send it and ask for the meeting in the same email. A win is a meeting held, not a reply.
+> In the meeting: go through the findings, ask which treatments they want more patients for, then suggest one place to start (ads, website, SEO or content). Pitch only what fits what they said.
+> The full check is sent whether or not they book.
 
 ## 3. Brain → Approved claims
 
@@ -109,9 +111,9 @@ No sign-off: the Ops Center adds the sender's name, role, address and the opt-ou
 >
 > To be specific, the check covers three things: what Google and ChatGPT say about {{company}}, whether your clinic details match across listings, and how your site loads on a phone.
 >
-> We did this kind of work for a dermatology clinic in Whitefield: one clinic name everywhere, and the doctor's credentials set out so search engines can read them.
+> We run ads, websites and content for clinics. For a dermatology clinic in Whitefield, we put one clinic name everywhere and set out the doctor's credentials so search engines can read them.
 >
-> Would it be useful for {{company}}?
+> Would the check be useful for {{company}}?
 
 **Day 8. Subject: last note**
 
@@ -121,7 +123,38 @@ No sign-off: the Ops Center adds the sender's name, role, address and the opt-ou
 >
 > If you'd like the free check, reply "yes" and I'll send it.
 
-## 5. Before the first real send
+## 5. After they say yes
+
+A person sends these from the mailbox that got the reply. Change every detail to match that clinic's own check, and offer times that are really free.
+
+**With the report, within two working days**
+
+> Hello Dr. [surname],
+>
+> Here's the check for [clinic]. The most urgent one is [finding, in one plain sentence, and what it may be costing them].
+>
+> Could we take 20 minutes to go through it? I'd also like to hear which treatments you want more patients for. Would [day] at [time] or [day] at [time] suit you?
+
+**If there's no answer after two or three days, once only**
+
+> Hello Dr. [surname],
+>
+> Did the check make sense? The [first fix] is the one I'd do this week, and whoever runs your website can do it.
+>
+> If you'd like to go through the rest, I'm free [day] at [time] or [day] at [time]. A call or your clinic, whichever is easier.
+
+**What each finding leads to in the meeting**
+
+| Finding | Service |
+|---|---|
+| Broken buttons, slow or dated pages | Website and landing pages |
+| Missing from Google's map or ChatGPT's answers | SEO and content; ads for enquiries sooner |
+| Doctors hard to find or missing from search labels | Doctor profiles, treatment pages, educational video |
+| Several phone numbers, enquiries not counted | Call and form tracking, then ads |
+
+The report ends with the same offer: "Next step: 20 minutes to go through this together."
+
+## 6. Before the first real send
 
 1. Buy the domains and point both at hypheningmedia.com.
 2. Create the mailboxes; set up SPF, DKIM and DMARC.
