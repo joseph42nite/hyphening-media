@@ -13,6 +13,7 @@ import db from '../../database.js';
 import { outstandingCount } from './tabNotifications.js';
 import { money, formatDate } from './accounts/util.js';
 import { gstReturns, describeReturn } from './accounts/gst.js';
+import { statementsDue } from './accounts/statementsDue.js';
 
 const ADMIN = ['admin', 'super_admin'];
 const SMM = 'ops_social_media_manager';
@@ -32,6 +33,12 @@ function listed(sql, params, toItem) {
   return { count, items };
 }
 
+/** What is left to pay on a return, then the GST it comes from when that differs (monthly payments come off a quarter's). */
+function gstDetail(r) {
+  const gst = `${money(r.gst_paise)} GST on ${r.invoices} invoice${r.invoices === 1 ? '' : 's'}${r.in_progress ? ' so far' : ''}`;
+  return r.pays && r.to_pay_paise !== r.gst_paise ? `${money(r.to_pay_paise)} to pay · ${gst}` : gst;
+}
+
 const due = (inv) => inv.total_paise - inv.amount_paid_paise - inv.adjusted_paise;
 
 const SECTIONS = [
@@ -49,8 +56,26 @@ const SECTIONS = [
         tone: returns.some(r => r.overdue) ? 'danger' : 'warning',
         items: returns.slice(0, ROWS).map(r => {
           const d = describeReturn(r);
-          return { id: r.key, label: d.label, detail: `${money(r.gst_paise)} GST on ${r.invoices} invoice${r.invoices === 1 ? '' : 's'}${r.in_progress ? ' so far' : ''}`, when: d.when };
+          return { id: r.key, label: d.label, detail: gstDetail(r), when: d.when };
         }),
+      };
+    },
+  },
+  {
+    // Finished months with no statement in yet, per bank account. A row clears once its statement is imported.
+    key: 'bank_statements', title: 'Bank statements to upload', page: 'accounts', tone: 'warning',
+    roles: [], // admin only
+    build: ({ today }) => {
+      const runs = statementsDue(db, { today });
+      return {
+        count: runs.length,
+        items: runs.slice(0, ROWS).map(r => ({
+          id: `${r.bank_account_id}:${r.from}`,
+          label: `${r.bank_name}${r.last_four ? ` ••${r.last_four}` : ''}`,
+          detail: `${formatDate(r.from)} to ${formatDate(r.to)}`,
+          when: `${r.months} month${r.months === 1 ? '' : 's'}`,
+          empty_months: { bank_account_id: r.bank_account_id, from: r.from.slice(0, 7), to: r.to.slice(0, 7) },
+        })),
       };
     },
   },
@@ -203,7 +228,8 @@ export function sectionsFor(role) {
 
 /**
  * The Today page for one user: { date, role, total, sections: [{ key, title,
- * page, tone, count, items: [{ id, label, detail?, when? }] }] }.
+ * page, tone, count, items: [{ id, label, detail?, when?, empty_months? }] }] }.
+ * empty_months is what the "No transactions" button on a bank statement row sends.
  */
 export function todayFor(user, { today = localToday() } = {}) {
   const keys = new Set(sectionsFor(user.role));

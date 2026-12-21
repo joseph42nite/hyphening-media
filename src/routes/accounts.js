@@ -32,6 +32,7 @@
  *
  *   POST /api/accounts/statements/import        multipart: file, bank_account_id
  *   GET  /api/accounts/statements/imports
+ *   POST /api/accounts/statements/empty-months  { bank_account_id, from: 'YYYY-MM', to: 'YYYY-MM' }: no transactions then, stop asking (and /undo)
  *   GET  /api/accounts/bank-lines?status=unreconciled|matched
  *   GET  /api/accounts/bank-lines/:id/candidates
  *   POST /api/accounts/bank-lines/:id/match     { invoice_id, resolution }   (an open invoice, or one marked paid by hand)
@@ -58,6 +59,7 @@ import * as billing from '../services/accounts/billing.js';
 import { invoiceModel, renderInvoicePdf, invoiceFilename } from '../services/accounts/invoicePdf.js';
 import { signedPdfPath, LINK_DAYS } from '../services/accounts/links.js';
 import { importStatement } from '../services/accounts/statements.js';
+import { markEmptyMonths, unmarkEmptyMonths } from '../services/accounts/statementsDue.js';
 import * as recon from '../services/accounts/reconcile.js';
 import { AccountsError, money, formatDate } from '../services/accounts/util.js';
 import { summary } from '../services/accounts/summary.js';
@@ -347,6 +349,18 @@ router.get('/statements/imports', handle(() => ({
     ORDER BY s.id DESC LIMIT 50
   `).all(),
 })));
+
+router.post('/statements/empty-months', handle((req) => {
+  const months = markEmptyMonths(db, req.body || {}, { userId: req.user.id });
+  log(req, 'statement_empty_months', 'bank_account', Number(req.body.bank_account_id), { months });
+  return { months };
+}));
+
+router.post('/statements/empty-months/undo', handle((req) => {
+  const months = unmarkEmptyMonths(db, req.body || {});
+  log(req, 'statement_empty_months_undo', 'bank_account', Number(req.body.bank_account_id), { months });
+  return { months };
+}));
 
 router.get('/bank-lines', handle((req) => ({
   lines: recon.listBankLines(db, {

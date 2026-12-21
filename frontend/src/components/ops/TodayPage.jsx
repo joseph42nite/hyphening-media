@@ -47,6 +47,28 @@ export default function TodayPage({ auth, today, onOpen, pageName }) {
   const [busy, setBusy] = useState(false);
   const refresh = async () => { setBusy(true); await reload(); setBusy(false); };
 
+  // "No transactions" on a bank statement row: those months are no longer asked for.
+  const [marked, setMarked] = useState(null); // the last row marked, for Undo
+  const [saving, setSaving] = useState(false);
+  const [markError, setMarkError] = useState('');
+  const setEmpty = async (row, undo) => {
+    if (!undo && !window.confirm(`${row.label} had no transactions from ${row.detail}?\n\nToday will stop asking for this statement.`)) return;
+    setSaving(true);
+    setMarkError('');
+    try {
+      const res = await authFetch(`/api/accounts/statements/empty-months${undo ? '/undo' : ''}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(row.empty_months),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || 'Could not save that');
+      setMarked(undo ? null : row);
+      await reload();
+    } catch (err) {
+      setMarkError(err.message);
+    }
+    setSaving(false);
+  };
+
   const firstName = (auth?.name || '').split(' ')[0];
   const head = (
     <div className="today-head">
@@ -94,6 +116,14 @@ export default function TodayPage({ auth, today, onOpen, pageName }) {
       {head}
       {error && <div className="today-clear" style={{ color: 'var(--warning)', marginTop: 0, marginBottom: 12 }}>Showing the last load: {error}</div>}
 
+      {markError && <div role="alert" className="today-clear" style={{ color: 'var(--danger)', marginTop: 0, marginBottom: 12 }}>{markError}</div>}
+      {marked && (
+        <div role="status" className="today-clear" style={{ marginTop: 0, marginBottom: 12 }}>
+          {marked.label}: no transactions from {marked.detail}.{' '}
+          <button type="button" className="today-row-action" onClick={() => setEmpty(marked, true)} disabled={saving}>Undo</button>
+        </div>
+      )}
+
       {open.length === 0 ? (
         <div className="today-empty">
           <h2>All clear{firstName ? `, ${firstName}` : ''}</h2>
@@ -114,6 +144,12 @@ export default function TodayPage({ auth, today, onOpen, pageName }) {
                       <div className="today-row-main">
                         <div className="today-row-label" title={it.label}>{it.label}</div>
                         {it.detail && <div className="today-row-detail" title={it.detail}>{it.detail}</div>}
+                        {it.empty_months && (
+                          <button type="button" className="today-row-action" onClick={() => setEmpty(it, false)} disabled={saving}
+                            aria-label={`No transactions: ${it.label}, ${it.detail}`}>
+                            No transactions
+                          </button>
+                        )}
                       </div>
                       {it.when && <span className="today-row-when">{it.when}</span>}
                     </li>
