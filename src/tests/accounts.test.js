@@ -57,9 +57,9 @@ function credit(amount, extra = {}) {
   importLines(db, bank(), [{ reference, value_date: '17/12/2026', amount, ...extra }]);
   return db.prepare('SELECT * FROM bank_lines WHERE reference = ?').get(reference);
 }
-/** Close every open invoice so each test's suggestions see only its own. */
+/** Close every invoice a payment could fit (open, or marked paid by hand) so each test's suggestions see only its own. */
 function clearOpen() {
-  db.prepare("UPDATE invoices SET status = 'void' WHERE status IN ('sent', 'partially_paid')").run();
+  db.prepare("UPDATE invoices SET status = 'void' WHERE status IN ('sent', 'partially_paid', 'paid')").run();
 }
 
 // ------------------------------------------------------------------ money and dates
@@ -449,8 +449,104 @@ describe('matching, partial and short payments', () => {
     setUp(); clearOpen();
     const inv = issued(makeClient());
     expect(() => recon.matchLine(db, credit('100', { direction: 'debit' }).id, inv.id)).toThrow(/Only money received/);
-    billing.markPaid(db, inv.id, {});
-    expect(() => recon.matchLine(db, credit('100').id, inv.id)).toThrow(/not open/);
+    recon.matchLine(db, credit('59000').id, inv.id);
+    expect(() => recon.matchLine(db, credit('100').id, inv.id)).toThrow(/already paid by the bank payments/);
+    const gone = issued(makeClient());
+    billing.voidInvoice(db, gone.id);
+    expect(() => recon.matchLine(db, credit('100').id, gone.id)).toThrow(/not open/);
+  });
+});
+
+describe('a bank payment for an invoice marked paid by hand', () => {
+  const byHand = (opts = {}, on = '2026-12-16') => {
+    const inv = issued(makeClient({ price: '50000', ...opts })); // 59,000; 50,000 before GST
+    return billing.markPaid(db, inv.id, { paidOn: on, note: 'Paid before the portal' });
+  };
+  const payments = (id) => db.prepare('SELECT * FROM invoice_payments WHERE invoice_id = ? ORDER BY id').all(id);
+  const settled = (inv) => [inv.status, inv.amount_paid_paise, inv.adjusted_paise, inv.paid_at];
+
+  it('is suggested, and takes the place of the hand-made payment without counting twice', () => {
+    setUp(); clearOpen();
+    const inv = byHand();
+    const line = credit('59000.00');
+    const [c] = recon.candidates(db, line);
+    expect(c).toMatchObject({ confidence: 'high', suggested_resolution: null, invoice: { id: inv.id, marked_paid: true, balance_paise: 5900000 } });
+    const r = recon.matchLine(db, line.id, inv.id);
+    expect(settled(r.invoice)).toEqual(['paid', 5900000, 0, '2026-12-17']);
+    expect(payments(inv.id)).toHaveLength(1);
+    expect(payments(inv.id)[0]).toMatchObject({ bank_line_id: line.id, received_paise: 5900000 });
+    expect(recon.unprovenInvoices(db)).toEqual([]);
+    expect(recon.listBankLines(db, { status: 'matched' }).find(l => l.id === line.id).replaced_by_hand).toBe(1);
+  });
+
+  it('spots TDS, even at 10%, records it, and unmatching restores everything', () => {
+    setUp(); clearOpen();
+    const inv = byHand({ name: 'Zenith Kiran Infertility Clinic' });
+    const tds = recon.tdsReceivable(db).total_paise;
+    expect(recon.candidates(db, credit('57999.60'))[0]).toMatchObject({ confidence: 'medium', suggested_resolution: 'tds' }); // banks round
+    const line = credit('54000.00', { counterparty: 'KIRAN INFERTILI' }); // the bank cuts the name short
+    const [c] = recon.candidates(db, line);
+    expect(c).toMatchObject({ confidence: 'medium', suggested_resolution: 'tds' });
+    expect(c.reason).toMatch(/10% TDS on the value before GST/);
+    const r = recon.matchLine(db, line.id, inv.id, { resolution: 'tds' });
+    expect(settled(r.invoice)).toEqual(['paid', 5400000, 500000, '2026-12-17']);
+    expect(recon.tdsReceivable(db).total_paise - tds).toBe(500000);
+    const u = recon.unmatchLine(db, line.id);
+    expect(settled(u.invoice)).toEqual(['paid', 5900000, 0, '2026-12-16']);
+    expect(payments(inv.id)).toHaveLength(1);
+    expect(payments(inv.id)[0]).toMatchObject({ bank_line_id: null, received_paise: 5900000, paid_on: '2026-12-16', note: 'Paid before the portal' });
+    expect(recon.tdsReceivable(db).total_paise).toBe(tds);
+  });
+
+  it('two payments can prove it one at a time, undone in any order', () => {
+    setUp(); clearOpen();
+    const inv = byHand();
+    const a = credit('20000.00');
+    const b = credit('39000.00');
+    expect(settled(recon.matchLine(db, a.id, inv.id, { resolution: 'rest_by_hand' }).invoice).slice(0, 3)).toEqual(['paid', 5900000, 0]);
+    expect(recon.unprovenInvoices(db)[0].unproven_paise).toBe(3900000);
+    recon.matchLine(db, b.id, inv.id, { resolution: 'rest_by_hand' });
+    expect(recon.unprovenInvoices(db)).toEqual([]);
+    recon.unmatchLine(db, a.id);
+    const u = recon.unmatchLine(db, b.id);
+    expect(settled(u.invoice)).toEqual(['paid', 5900000, 0, '2026-12-16']);
+    expect(recon.unprovenInvoices(db)[0].unproven_paise).toBe(5900000);
+  });
+
+  it('left short, it is owed again; undoing never puts back more than is unsettled', () => {
+    setUp(); clearOpen();
+    const inv = byHand();
+    const a = credit('40000.00');
+    const r = recon.matchLine(db, a.id, inv.id, { resolution: 'short_paid' });
+    expect(settled(r.invoice)).toEqual(['partially_paid', 4000000, 0, null]);
+    recon.matchLine(db, credit('19000.00').id, inv.id);
+    const u = recon.unmatchLine(db, a.id);
+    expect(settled(u.invoice).slice(0, 3)).toEqual(['paid', 5900000, 0]);
+    expect(recon.unprovenInvoices(db)[0].unproven_paise).toBe(4000000);
+  });
+
+  it('paid over shows the extra; an open invoice cannot keep a rest by hand', () => {
+    setUp(); clearOpen();
+    const inv = byHand();
+    recon.matchLine(db, credit('59500.00').id, inv.id);
+    expect(recon.differences(db).find(x => x.kind === 'over' && x.invoice_id === inv.id)).toMatchObject({ difference_paise: 50000 });
+    const open = issued(makeClient({ price: '50000' }));
+    expect(() => recon.matchLine(db, credit('100').id, open.id, { resolution: 'rest_by_hand' })).toThrow(/marked paid by hand/);
+  });
+
+  it('the same amount every month: nearest invoice first, never one issued long after the payment', () => {
+    setUp(); clearOpen();
+    const [oct, nov, dec] = ['2026-10-10', '2026-11-10', '2026-12-10'].map((d) => {
+      const inv = byHand();
+      db.prepare('UPDATE invoices SET issued_on = ? WHERE id = ?').run(d, inv.id);
+      return inv.id;
+    });
+    const nove = recon.candidates(db, credit('59000.00', { value_date: '14/11/2026' }));
+    expect(nove[0].invoice.id).toBe(nov);
+    expect(nove.every(c => c.confidence === 'medium')).toBe(true);
+    const sept = recon.candidates(db, credit('59000.00', { value_date: '30/09/2026' })).map(c => c.invoice.id);
+    expect(sept).toEqual([oct]);
+    expect(sept).not.toContain(dec);
   });
 });
 
