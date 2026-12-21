@@ -350,6 +350,22 @@
   color: var(--text-secondary);
 }
 
+.today-row-action {
+  padding: 4px 0;
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.today-row-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .today-more {
   padding: 6px 0 0;
   font-size: 0.75rem;
