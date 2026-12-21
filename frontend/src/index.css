@@ -4192,6 +4192,40 @@ html.dark-theme {
   border-radius: 6px;
 }
 
+/* Tables in posts; wide ones scroll inside the box on phones */
+.blog-table-wrap {
+  margin: 28px 0;
+  overflow-x: auto;
+  border: 1px solid rgba(223, 231, 224, 0.12);
+  border-radius: 14px;
+  background: rgba(12, 17, 22, 0.6);
+}
+
+.blog-table-wrap table {
+  min-width: 540px;
+  font-size: 0.95rem;
+}
+
+.blog-table-wrap th,
+.blog-table-wrap td {
+  padding: 12px 18px;
+  white-space: normal;
+  vertical-align: top;
+  line-height: 1.55;
+  font-size: inherit;
+  font-weight: 400;
+  color: #b8c4bc;
+  border-bottom: 1px solid rgba(223, 231, 224, 0.1);
+}
+
+.blog-table-wrap th {
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  color: #dfe7e0;
+  background: rgba(223, 231, 224, 0.06);
+}
+
 .blog-link {
   color: #e0231c;
   text-decoration: underline;

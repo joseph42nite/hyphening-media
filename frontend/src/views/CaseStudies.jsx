@@ -6,6 +6,7 @@ import Footer from '../components/Footer';
 import SEOHead from '../components/SEOHead';
 import logoImg from '../assets/logo.png';
 import { formatDate } from '../formatDate.js';
+import { replaceTables } from '../lib/markdownTable.js';
 
 const API_BASE = import.meta.env.VITE_API_URL || '';
 
@@ -22,7 +23,7 @@ function renderMarkdown(md) {
     return embed ? `\n\n<div class="cs-video-embed"><iframe src="${embed}" title="Video" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen loading="lazy"></iframe></div>\n\n` : match;
   });
 
-  let html = text
+  let html = replaceTables(text
     .replace(/```(\w*)\n([\s\S]*?)```/g, '<pre class="blog-pre"><code class="blog-code blog-lang-$1">$2</code></pre>')
     .replace(/`([^`]+)`/g, '<code class="blog-inline-code">$1</code>')
     .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<div class="blog-img-frame"><img src="$2" alt="$1" class="blog-content-img" loading="lazy" /><span class="blog-img-caption">$1</span></div>')
@@ -39,7 +40,7 @@ function renderMarkdown(md) {
     .replace(/^- (.+)$/gm, '<li class="blog-li">$1</li>')
     .replace(/^\d+\. (.+)$/gm, '<li class="blog-li-num">$1</li>')
     .replace(/(<li class="blog-li">.*<\/li>\n?)+/g, '<ul class="blog-ul">$&</ul>')
-    .replace(/(<li class="blog-li-num">.*<\/li>\n?)+/g, '<ol class="blog-ol">$&</ol>')
+    .replace(/(<li class="blog-li-num">.*<\/li>\n?)+/g, '<ol class="blog-ol">$&</ol>'))
     .replace(/\n\n/g, '</p><p class="blog-p">')
     .replace(/\n/g, '<br />');
 
@@ -49,7 +50,7 @@ function renderMarkdown(md) {
   html = html.replace(/<p class="blog-p">(<blockquote)/g, '$1').replace(/(<\/blockquote>)<\/p>/g, '$1');
   html = html.replace(/<p class="blog-p">(<pre)/g, '$1').replace(/(<\/pre>)<\/p>/g, '$1');
   html = html.replace(/<p class="blog-p">(<ul|<ol)/g, '$1').replace(/(<\/ul>|<\/ol>)<\/p>/g, '$1');
-  html = html.replace(/<p class="blog-p">(<hr \/>|<div class="blog-img-frame"|<div class="cs-video-embed")/g, '$1').replace(/(<\/div>)<\/p>/g, '$1');
+  html = html.replace(/<p class="blog-p">(<hr \/>|<div class="blog-img-frame"|<div class="cs-video-embed"|<div class="blog-table-wrap")/g, '$1').replace(/(<\/div>)<\/p>/g, '$1');
 
   return html;
 }
