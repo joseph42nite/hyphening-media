@@ -23,12 +23,14 @@
  *      OUTBOUND_UNSUBSCRIBE_BASE_URL, OUTBOUND_UNSUBSCRIBE_SECRET (falls back
  *      to JWT_ACCESS_SECRET), OUTBOUND_DRY_RUN, OUTBOUND_GAP_MIN_MINUTES,
  *      OUTBOUND_GAP_MAX_MINUTES.
- * Tables: 142_outbound_titan_send.sql.
+ * Tables: 142_outbound_titan_send.sql. Replies are also emailed to the team
+ * when addresses are set (outboundAlerts.js); inboxes are read while paused.
  */
 
 import crypto from 'crypto';
 import db from '../../database.js';
 import { encrypt, decrypt } from './encryption.js';
+import { alertState, alertEmails, ownWords, plainText, sendReplyAlerts } from './outboundAlerts.js';
 import { getOutboundSettings, recordEvent, sendBlock, emailFooter, normEmail, normDomain } from './coldOutbound.js';
 
 const MAX_FAILURES = 3;
@@ -90,13 +92,22 @@ export function isDryRun(clientId) {
 }
 
 /** Admin only (the route checks): { dry_run?, paused? }. */
-export function setSendSwitches(clientId, { dry_run, paused } = {}, by = 'admin') {
+export function setSendSwitches(clientId, { dry_run, paused, reply_alert_emails } = {}, by = 'admin') {
   if (!db.prepare('SELECT 1 FROM crm_clients WHERE id = ?').get(clientId)) return { status: 404, error: 'Client not found' };
+  let alerts;
+  if (reply_alert_emails !== undefined) {
+    const list = (Array.isArray(reply_alert_emails) ? reply_alert_emails : String(reply_alert_emails ?? '').split(/[\s,;]+/)).map(x => String(x).trim()).filter(Boolean);
+    const bad = list.find(x => !normEmail(x));
+    if (bad) return { status: 400, error: `Not an email address: ${bad.slice(0, 100)}` };
+    alerts = [...new Set(list.map(normEmail))];
+    if (alerts.length > 5) return { status: 400, error: 'Send replies to 5 addresses at most' };
+  }
   if (!db.prepare('SELECT 1 FROM outbound_settings WHERE client_id = ?').get(clientId)) {
     db.prepare('INSERT INTO outbound_settings (client_id) VALUES (?)').run(clientId);
   }
   if (dry_run !== undefined) db.prepare('UPDATE outbound_settings SET dry_run = ?, updated_by = ?, updated_at = datetime(\'now\') WHERE client_id = ?').run(dry_run ? 1 : 0, String(by).slice(0, 80), clientId);
   if (paused !== undefined) db.prepare('UPDATE outbound_settings SET paused = ?, updated_by = ?, updated_at = datetime(\'now\') WHERE client_id = ?').run(paused ? 1 : 0, String(by).slice(0, 80), clientId);
+  if (alerts) db.prepare('UPDATE outbound_settings SET reply_alert_emails = ?, updated_by = ?, updated_at = datetime(\'now\') WHERE client_id = ?').run(JSON.stringify(alerts), String(by).slice(0, 80), clientId);
   return { status: 200, state: titanState(clientId) };
 }
 
@@ -269,9 +280,9 @@ export function buildEmail(clientId, lead, mailbox, step, kinds = ['sent']) {
 }
 
 const logMessage = (row) => db.prepare(`
-  INSERT INTO outbound_messages (client_id, lead_id, mailbox_id, step, direction, kind, message_id, subject, body, error, created_at)
-  VALUES (@client_id, @lead_id, @mailbox_id, @step, @direction, @kind, @message_id, @subject, @body, @error, @created_at)
-`).run({ lead_id: null, mailbox_id: null, step: null, message_id: null, subject: null, body: null, error: null, ...row }).lastInsertRowid;
+  INSERT INTO outbound_messages (client_id, lead_id, mailbox_id, step, direction, kind, message_id, subject, body, error, created_at, alert_status, alert_from, alert_text)
+  VALUES (@client_id, @lead_id, @mailbox_id, @step, @direction, @kind, @message_id, @subject, @body, @error, @created_at, @alert_status, @alert_from, @alert_text)
+`).run({ alert_status: null, alert_from: null, alert_text: null, lead_id: null, mailbox_id: null, step: null, message_id: null, subject: null, body: null, error: null, ...row }).lastInsertRowid;
 
 // ------------------------------------------------------------ sending
 /** The next lead this mailbox may write to: its own follow-ups first, else someone approved and not yet written to. */
@@ -360,10 +371,10 @@ export async function sendDueForClient(clientId, now = new Date()) {
   return out;
 }
 
-const titanClients = () => db.prepare(`
+const titanClients = ({ paused = false } = {}) => db.prepare(`
   SELECT c.id FROM crm_clients c JOIN outbound_settings s ON s.client_id = c.id
-  WHERE c.outbound_enabled = 1 AND s.sending_tool = 'titan' AND s.paused = 0
-`).all().map(r => r.id);
+  WHERE c.outbound_enabled = 1 AND s.sending_tool = 'titan' AND (s.paused = 0 OR ? = 1)
+`).all(paused ? 1 : 0).map(r => r.id);
 
 let ticking = false;
 /** Scheduler: every minute. */
@@ -421,7 +432,10 @@ export function applyInbound(clientId, mailboxId, msg, now = new Date()) {
   if (!lead) return null;
 
   const snippet = String(msg.text || '').replace(/\s+/g, ' ').trim().slice(0, 500);
-  logMessage({ client_id: clientId, lead_id: lead.id, mailbox_id: mailboxId, direction: 'in', kind: kind.type, message_id: msg.messageId || null, subject: String(msg.subject || '').slice(0, 300), body: snippet, created_at: sqlTime(now) });
+  logMessage({ client_id: clientId, lead_id: lead.id, mailbox_id: mailboxId, direction: 'in', kind: kind.type, message_id: msg.messageId || null, subject: String(msg.subject || '').slice(0, 300), body: snippet, created_at: sqlTime(now),
+    // A real reply is emailed to the team, if anyone is set to get it (outboundAlerts.js).
+    ...(kind.type === 'reply' && normEmail(msg.fromAddress) && alertEmails(clientId).length
+      ? { alert_status: 'pending', alert_from: normEmail(msg.fromAddress), alert_text: ownWords(msg.text).slice(0, 5000) } : {}) });
   if (kind.type !== 'auto_reply') {
     recordEvent(clientId, { lead_id: lead.id, type: kind.type, detail: kind.type === 'bounce' ? `Bounced: ${msg.subject || ''}`.slice(0, 300) : snippet, source: 'sending_tool' });
     db.prepare('UPDATE outbound_leads SET next_send_at = NULL WHERE id = ?').run(lead.id);
@@ -469,7 +483,7 @@ export async function pollMailbox(mailbox, now = new Date()) {
           references: [header(m.headers, 'References')],
           autoSubmitted: header(m.headers, 'Auto-Submitted'),
           contentType: header(m.headers, 'Content-Type'),
-          raw, text: roughText(raw),
+          raw, text: plainText(raw) || roughText(raw),
         }, now)) handled++;
       }
     }
@@ -481,20 +495,20 @@ export async function pollMailbox(mailbox, now = new Date()) {
 }
 
 let polling = false;
-/** Scheduler: every 5 minutes, each active mailbox with a password, for Titan clients not paused. */
+/** Scheduler: every 5 minutes, each active mailbox with a password, paused or not (pause stops sending; people still reply), then the team's alerts. */
 export async function pollOutboundMailboxes(now = new Date()) {
   if (polling) return;
   polling = true;
   try {
-    const ids = titanClients();
-    if (!ids.length) return;
-    const boxes = db.prepare(`SELECT * FROM outbound_mailboxes WHERE is_active = 1 AND password_enc IS NOT NULL AND client_id IN (${ids.map(() => '?').join(',')})`).all(...ids);
+    const ids = titanClients({ paused: true });
+    const boxes = !ids.length ? [] : db.prepare(`SELECT * FROM outbound_mailboxes WHERE is_active = 1 AND password_enc IS NOT NULL AND client_id IN (${ids.map(() => '?').join(',')})`).all(...ids);
     for (const m of boxes) {
       try { await pollMailbox(m, now); } catch (err) {
         db.prepare('UPDATE outbound_mailboxes SET last_poll_error = ?, last_polled_at = ? WHERE id = ?').run(mailError(err).slice(0, 300), sqlTime(now), m.id);
         console.warn(`[OUTBOUND-TITAN] Inbox check failed for mailbox #${m.id}:`, mailError(err));
       }
     }
+    await sendReplyAlerts(now);
   } finally { polling = false; }
 }
 
@@ -523,6 +537,6 @@ export function titanState(clientId, now = new Date()) {
   `).all(clientId);
   return {
     sending_tool: settings.sending_tool, dry_run: isDryRun(clientId), dry_run_forced: forcedDryRun(), paused: settings.paused,
-    in_hours: isSendingWindow(now), mailboxes, missing, recent,
+    in_hours: isSendingWindow(now), mailboxes, missing, recent, reply_alerts: alertState(clientId),
   };
 }

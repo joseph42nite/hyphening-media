@@ -20,7 +20,7 @@ import db from '../../database.js';
 import { getBrain, saveBrain, renderBrainMarkdown, missingSections, partlyUnknown, onlyUnknown, BRAIN_SECTIONS } from './clientBrain.js';
 import { getOutboundSettings, listSuppression, addLeadsFromRun, leadStats, serializeLead, MAX_PROSPECTS_PER_RUN } from './coldOutbound.js';
 import { addRecommendations, listRecommendations } from './growthTasks.js';
-import { contextFor, competitorDomains, linkOutreachDomains, suggestCompetitors } from './marketingContext.js';
+import { agencyContacts, contextFor, competitorDomains, linkOutreachDomains, suggestCompetitors } from './marketingContext.js';
 
 export { listRecommendations };
 
@@ -238,7 +238,9 @@ function jobFor(run) {
   if (run.card_key === 'outbound_prospects') {
     const ob = job.outbound;
     job.wanted = Math.min(ob.weekly_new_prospects || 30, MAX_PROSPECTS_PER_RUN);
-    job.suppression = [...new Set([...listSuppression(run.client_id).map((s) => s.value), ...competitorDomains(run.client_id), ...linkOutreachDomains(run.client_id)])];
+    job.suppression = [...new Set([...listSuppression(run.client_id).map((s) => s.value), ...competitorDomains(run.client_id), ...linkOutreachDomains(run.client_id),
+      // Domains only: people's addresses stay here and are checked when the leads come back.
+      ...Object.values(agencyContacts(run.client_id)).flatMap((g) => g.domains)])];
     job.known_domains = db.prepare('SELECT DISTINCT domain FROM outbound_leads WHERE client_id = ? AND domain IS NOT NULL ORDER BY id DESC LIMIT 3000').all(run.client_id).map((r) => r.domain);
     job.rejected_examples = db.prepare("SELECT company, why_prospect FROM outbound_leads WHERE client_id = ? AND status = 'rejected' ORDER BY id DESC LIMIT 15").all(run.client_id);
   }
