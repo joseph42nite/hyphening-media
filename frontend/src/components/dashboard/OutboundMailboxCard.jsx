@@ -39,6 +39,7 @@ export default function OutboundMailboxCard({ base, state, isAdmin, showToast, r
   const [busy, setBusy] = useState(null);
   const [open, setOpen] = useState(null);
   const [shown, setShown] = useState(null);
+  const [alertTo, setAlertTo] = useState(null); // the "Send replies to" box while it is being edited
 
   const act = async (key, fn, ok) => {
     setBusy(key);
@@ -48,6 +49,10 @@ export default function OutboundMailboxCard({ base, state, isAdmin, showToast, r
   const goLive = () => {
     if (!window.confirm('Turn dry run off? Approved leads start getting real emails from these mailboxes in sending hours (Mon-Fri 10:00-18:00 IST).')) return;
     switches({ dry_run: false }, 'Dry run off: approved leads will be emailed');
+  };
+  const saveAlerts = async () => {
+    const d = await switches({ reply_alert_emails: alertTo }, 'Saved who gets replies');
+    if (d) setAlertTo(null);
   };
   const saveBox = async () => {
     const { id, provider, ...body } = form;
@@ -68,6 +73,7 @@ export default function OutboundMailboxCard({ base, state, isAdmin, showToast, r
 
   if (!state) return null;
   const titan = state.sending_tool === 'titan';
+  const alerts = state.reply_alerts;
   const f = (k) => ({ value: form[k] ?? '', onChange: e => setForm({ ...form, [k]: e.target.value }) });
 
   const renderForm = () => (
@@ -120,7 +126,7 @@ export default function OutboundMailboxCard({ base, state, isAdmin, showToast, r
             <h3 style={heading}>{!titan ? 'Another tool sends for this client' : state.paused ? 'Sending is paused' : state.dry_run ? 'Dry run is on' : 'Sending is on'}</h3>
             <p style={{ ...muted, margin: '4px 0 0' }}>
               {!titan ? 'To send from these mailboxes, choose "Ops Center (automatic)" in Outbound setup.'
-                : state.paused ? 'Nothing is sent or read until you resume.'
+                : state.paused ? 'Nothing is sent until you resume. Replies are still read.'
                   : state.dry_run ? 'Emails are written but not sent.'
                     : `Approved leads are emailed Monday to Friday, 10 am to 6 pm IST${state.in_hours ? '.' : '. Outside those hours now.'}`}
             </p>
@@ -132,7 +138,7 @@ export default function OutboundMailboxCard({ base, state, isAdmin, showToast, r
                 : <button className="btn btn-secondary" style={btn} disabled={busy === 'switch'} onClick={() => switches({ dry_run: true }, 'Back in dry run')}>Back to dry run</button>}
               {state.paused
                 ? <button className="btn btn-secondary" style={btn} disabled={busy === 'switch'} onClick={() => switches({ paused: false }, 'Resumed')}>Resume</button>
-                : <button className="btn btn-secondary" style={btn} disabled={busy === 'switch'} onClick={() => switches({ paused: true }, 'Paused: nothing sends or is read until you resume')}>Pause everything</button>}
+                : <button className="btn btn-secondary" style={btn} disabled={busy === 'switch'} onClick={() => switches({ paused: true }, 'Paused: nothing sends until you resume. Replies are still read')}>Pause sending</button>}
             </div>
           )}
         </div>
@@ -144,6 +150,29 @@ export default function OutboundMailboxCard({ base, state, isAdmin, showToast, r
         )}
         {titan && <More>Each approved lead gets its drafted emails from one mailbox, with follow-ups in the same thread. Inboxes are read every 5 minutes. A reply, bounce or unsubscribe stops the emails to that lead.</More>}
       </div>
+
+      {titan && alerts && (
+        <div style={card}>
+          <h3 style={heading}>Reply alerts</h3>
+          <p style={{ ...muted, margin: '4px 0 10px' }}>Each real reply is emailed to these people so they can take over. Replies that ask to meet say so in the subject.</p>
+          {isAdmin ? (
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
+              <div style={{ flex: '1 1 260px', minWidth: 0 }}>
+                <Field name="Send replies to (commas between addresses)">
+                  <input className="form-control" placeholder="name@company.com, name@company.com" value={alertTo ?? alerts.emails.join(', ')} onChange={e => setAlertTo(e.target.value)} />
+                </Field>
+              </div>
+              <button className="btn btn-secondary" style={btn} disabled={alertTo === null || busy === 'switch'} onClick={saveAlerts}>Save</button>
+            </div>
+          ) : <div style={{ fontSize: '0.85rem', overflowWrap: 'anywhere' }}>{alerts.emails.join(', ') || 'Nobody yet'}</div>}
+          {alerts.emails.length > 0 && alerts.mail === 'off' && <p style={{ margin: '10px 0 0', fontSize: '0.85rem', color: TONE.bad }}>Alerts can't be sent: email is not set up on this server.</p>}
+          {alerts.problems.map(p => (
+            <p key={p.id} style={{ margin: '10px 0 0', fontSize: '0.85rem', color: TONE.bad, overflowWrap: 'anywhere' }}>
+              {p.company || 'A reply'}: {p.status === 'pending' ? 'the alert failed and will be tried again' : 'the alert did not reach everyone'}. {p.error}
+            </p>
+          ))}
+        </div>
+      )}
 
       <div style={card}>
         <div style={{ ...row, marginBottom: '12px' }}>

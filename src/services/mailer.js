@@ -62,5 +62,5 @@ export async function sendMail({ to, subject, text, html, attachments = [], repl
   }
 
   const info = await getTransporter().sendMail(message);
-  return { mode, messageId: info.messageId };
+  return { mode, messageId: info.messageId, rejected: info.rejected || [] };
 }

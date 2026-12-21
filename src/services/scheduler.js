@@ -182,7 +182,8 @@ export function initScheduler() {
   // minute, send what is due; the service keeps to Mon-Fri 10:00-18:00 IST,
   // approved leads, the do-not-contact list, warm-up caps, random gaps, the
   // pause switch and dry run (on by default). Every 5 minutes, read the
-  // mailboxes' inboxes read-only for replies and bounces. First pm2 instance
+  // mailboxes' inboxes read-only for replies and bounces (also while paused),
+  // and email the team about new replies (outboundAlerts.js). First pm2 instance
   // only, so cluster mode never sends twice.
   cron.schedule('* * * * *', () => {
     if (process.env.NODE_APP_INSTANCE && process.env.NODE_APP_INSTANCE !== '0') return;

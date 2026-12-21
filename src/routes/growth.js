@@ -162,10 +162,10 @@ router.get('/:id/outbound/export.csv', authorize('admin'), guard((req, res) => {
 /** Dry run and pause, the client's mailboxes with today's sends and cap, what is still missing, the latest emails. */
 router.get('/:id/outbound/titan', authorize(...READ), guard((req, res) => res.json(titanState(id(req)))));
 
-/** { dry_run?, paused? }: only an admin turns dry run off or pauses. */
+/** { dry_run?, paused?, reply_alert_emails? }: only an admin turns dry run off, pauses, or sets who gets reply alerts. */
 router.put('/:id/outbound/titan', authorize('admin'), guard((req, res) => {
-  const r = setSendSwitches(id(req), { dry_run: req.body?.dry_run, paused: req.body?.paused }, who(req));
-  if (r.status === 200) audit(req, 'outbound_titan_switches', 'outbound_settings', { dry_run: req.body?.dry_run, paused: req.body?.paused });
+  const r = setSendSwitches(id(req), { dry_run: req.body?.dry_run, paused: req.body?.paused, reply_alert_emails: req.body?.reply_alert_emails }, who(req));
+  if (r.status === 200) audit(req, 'outbound_titan_switches', 'outbound_settings', { dry_run: req.body?.dry_run, paused: req.body?.paused, reply_alert_emails: req.body?.reply_alert_emails });
   send(res, r, (x) => ({ state: x.state }));
 }));
 

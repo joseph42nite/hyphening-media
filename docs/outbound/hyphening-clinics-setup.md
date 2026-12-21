@@ -125,7 +125,7 @@ No sign-off: the Ops Center adds the sender's name, role, address and the opt-ou
 
 ## 5. After they say yes
 
-A person sends these from the mailbox that got the reply. Change every detail to match that clinic's own check, and offer times that are really free.
+Every real reply is emailed to Deepanjan and Joseph, usually within 5 minutes, and says so in the subject if they want to meet. Whoever takes it presses Reply: it goes to the clinic, with both of you copied. Change every detail to match that clinic's own check, and offer times that are really free.
 
 **With the report, within two working days**
 
@@ -133,7 +133,13 @@ A person sends these from the mailbox that got the reply. Change every detail to
 >
 > Here's the check for [clinic]. The most urgent one is [finding, in one plain sentence, and what it may be costing them].
 >
-> Could we take 20 minutes to go through it? I'd also like to hear which treatments you want more patients for. Would [day] at [time] or [day] at [time] suit you?
+> Could we take 20 minutes to go through it? I'd also like to hear which treatments you want more patients for. Would [day] at [time] or [day] at [time] suit you? If so, what's the best number to reach you on?
+
+**If they pick a time but give no number**
+
+> [Day] at [time] works. What's the best number to call you on? I'll send a calendar invite too.
+
+The number is optional: a video call or a visit is fine, so book it without one. Use it only to arrange and hold this meeting.
 
 **If there's no answer after two or three days, once only**
 
@@ -158,7 +164,7 @@ The report ends with the same offer: "Next step: 20 minutes to go through this t
 
 1. Buy the domains and point both at hypheningmedia.com.
 2. Create the mailboxes; set up SPF, DKIM and DMARC.
-3. Add the mailboxes in Outbound → Mailboxes, with each sender's name and role.
+3. Add the mailboxes in Outbound → Mailboxes, with each sender's name and role. Under Reply alerts, enter deepanjan@hypheningmedia.com and joseph@hypheningmedia.com, then test with one reply of our own.
 4. Turn on Outbound for Hyphening Media and run "Sending domain check".
 5. Run "Find prospects" for 10 clinics. Approve or reject each.
 6. Leave dry run on and read what it would have sent.

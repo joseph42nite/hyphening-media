@@ -1,0 +1,163 @@
+/**
+ * Tells the team when a prospect replies to outbound email, so a person takes
+ * over. outboundTitan.js reads the inboxes and marks each real reply (not
+ * bounces, out-of-office or unsubscribes) as pending; this sends the alert to
+ * the client's "Send replies to" addresses through mailer.js. It never writes
+ * to the prospect. A failed alert stays pending, is retried, and shows on the
+ * Outbound tab.
+ *
+ * Reply-To holds the prospect and the team, so pressing Reply answers the
+ * prospect with colleagues copied. The subject and body may therefore end up
+ * quoted to the prospect: keep internal notes out of them.
+ */
+
+import db from '../../database.js';
+import { sendMail as realSendMail, mailMode } from './mailer.js';
+
+const RETRY_MIN = 5;
+const RETRY_MAX = 360;
+
+// ------------------------------------------------------------ reading the reply
+const decodeQp = (s) => Buffer.from(s.replace(/=[ \t]*\r?\n/g, '').replace(/=([0-9A-F]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))), 'latin1');
+const ENTITY = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+const htmlToText = (h) => h.replace(/<(style|script|head)\b[\s\S]*?<\/\1>/gi, '')
+  .replace(/<(blockquote|div class="gmail_quote)[\s\S]*$/i, '')
+  .replace(/<br\s*\/?>|<\/(p|div|li|tr|h\d)>/gi, '\n').replace(/<[^>]+>/g, '')
+  .replace(/&#(\d+);/g, (m, n) => (Number(n) <= 0x10ffff ? String.fromCodePoint(Number(n)) : m))
+  .replace(/&([a-z]+);/gi, (m, n) => ENTITY[n.toLowerCase()] ?? m);
+
+/** The readable text of a raw email: its text/plain part, else its HTML one, decoded. '' if there is none. */
+export function plainText(raw, depth = 0) {
+  const src = String(raw || '');
+  const cut = /\r?\n\r?\n/.exec(src);
+  if (!cut) return '';
+  const head = src.slice(0, cut.index).replace(/\r?\n[ \t]+/g, ' ');
+  const body = src.slice(cut.index + cut[0].length);
+  const h = (n) => (new RegExp(`^${n}:\\s*(.*)$`, 'im').exec(head) || [])[1] || '';
+  const type = h('Content-Type') || 'text/plain';
+  if (/attachment/i.test(h('Content-Disposition'))) return '';
+  if (/^multipart\//i.test(type)) {
+    const b = /boundary="?([^";]+)"?/i.exec(type)?.[1]?.trim();
+    if (!b || depth > 5) return '';
+    const parts = body.split(new RegExp(`(?:^|\\r?\\n)--${b.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:--)?[ \\t]*(?:\\r?\\n|$)`)).slice(1);
+    const isHtml = (p) => /^content-type:\s*text\/html/im.test(p.split(/\r?\n\r?\n/)[0]);
+    // A part may have no headers at all: then it starts with the blank line the split consumed.
+    for (const p of [...parts.filter(x => !isHtml(x)), ...parts.filter(isHtml)]) {
+      const t = plainText(/^[\w-]+:/.test(p) ? p : `\n\n${p}`, depth + 1);
+      if (t) return t;
+    }
+    return '';
+  }
+  if (!/^text\/(plain|html)/i.test(type)) return '';
+  const enc = h('Content-Transfer-Encoding').trim().toLowerCase();
+  const latin = /charset="?(iso-8859-1|windows-1252|us-ascii)/i.test(type);
+  let text = body;
+  if (enc === 'base64') text = Buffer.from(body.replace(/[^A-Za-z0-9+/=]/g, ''), 'base64').toString(latin ? 'latin1' : 'utf8');
+  else if (enc === 'quoted-printable') text = decodeQp(Buffer.from(body, 'utf8').toString('latin1')).toString(latin ? 'latin1' : 'utf8');
+  return (/^text\/html/i.test(type) ? htmlToText(text) : text).replace(/\r\n/g, '\n').trim();
+}
+
+/** Only what they wrote: cut at the quoted thread ("On ... wrote:", "From: ..."), drop ">" lines. */
+export function ownWords(text) {
+  const s = String(text || '').replace(/\r\n/g, '\n');
+  const at = [/^On [^\n]{5,200}(\n[^\n]{0,200})?wrote:\s*$/im, /^-{2,}\s*Original Message\s*-{2,}/im, /^_{10,}\s*$/m, /^\*?From:\*? .+\n\*?(Sent|Date|To):/im]
+    .map(re => re.exec(s)?.index).filter(i => i !== undefined);
+  return s.slice(0, at.length ? Math.min(...at) : undefined).split('\n').filter(l => !/^\s*>/.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+const NO_RE = /\b(not interested|no,? thank(s| you)|(don'?t|do not|please stop|stop) (call|contact|email|messag)\w*|no need)\b/i;
+const MEET_RE = /\b(meet(ing)?|call (me|us|back)|(a|quick|phone|video) call|give (me|us) a (call|ring)|(let'?s|can we|could we|happy to) (talk|speak|discuss|chat|connect)|schedule|appointment|calendar|zoom|google meet|book (a|the|it)|(come|drop|stop) (by|over)|visit (us|the clinic|our)|(what|which) time|(i'?m|we'?re|am|are) (free|available)|(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)\b[^.\n]{0,30}\b(works?|suits?|fine|ok(ay)?|at \d))/i;
+
+/** A hint for the subject line only: every real reply is forwarded either way. */
+export const wantsMeeting = (text) => {
+  const t = String(text || '').replace(/’/g, "'");
+  return MEET_RE.test(t) && !NO_RE.test(t);
+};
+
+/** Phone numbers in their own words (10 to 13 digits), dates left out. */
+export function phonesIn(text) {
+  const found = String(text || '').replace(/\d{1,4}[-/.]\d{1,2}[-/.]\d{2,4}/g, ' ').match(/(?<![\w@+])\+?\(?\d[\d ().-]{8,17}\d(?!\w)/g) || [];
+  return [...new Set(found.map(p => p.trim()).filter(p => { const n = p.replace(/\D/g, '').length; return n >= 10 && n <= 13; }))].slice(0, 3);
+}
+
+// ------------------------------------------------------------ the alert
+const oneLine = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+
+/** The alert for one reply row joined to its lead. Plain text only: the message is someone else's words. */
+export function buildAlert(m, to) {
+  const who = oneLine(m.company) || m.contact_email || m.alert_from;
+  const meet = wantsMeeting(m.alert_text);
+  const phones = phonesIn(m.alert_text);
+  const answered = db.prepare(`SELECT subject, body FROM outbound_messages WHERE lead_id = ? AND direction = 'out' AND kind = 'sent' AND id < ? ORDER BY id DESC LIMIT 1`).get(m.lead_id, m.id);
+  const text = [
+    `Pressing Reply writes to ${m.alert_from}, with ${to.join(' and ')} copied.`,
+    '',
+    `Company: ${who}`,
+    m.domain && `Website: ${m.domain}`,
+    `Contact: ${[oneLine(m.contact_name), m.contact_email].filter(Boolean).join(', ')}`,
+    m.alert_from !== m.contact_email && `Replied from: ${m.alert_from}`,
+    `Phone: ${phones.length ? phones.join(', ') : 'No number given'}`,
+    '',
+    'Their message:',
+    '',
+    m.alert_text || '(No readable text. Open the mailbox to see it.)',
+    ...(answered ? ['', '----', 'The email they answered:', '', `Subject: ${answered.subject || ''}`, '', answered.body || ''] : []),
+    '', '----',
+    `Received in ${m.mailbox || 'the sending mailbox'}. No more automatic emails go to them.`,
+  ].filter(l => l !== false && l != null).join('\n');
+  return { to, replyTo: [m.alert_from, ...to], subject: oneLine(`${who} ${meet ? 'wants to meet' : 'replied'}: ${m.subject || ''}`).replace(/:$/, '').slice(0, 200), text };
+}
+
+// Swappable in tests, so nothing reaches a real mail server.
+let sendMail = realSendMail;
+export function _setSender(fn) { sendMail = fn || realSendMail; }
+
+const emailsOf = (row) => { try { return JSON.parse(row?.reply_alert_emails || '[]'); } catch { return []; } };
+export const alertEmails = (clientId) => emailsOf(db.prepare('SELECT reply_alert_emails FROM outbound_settings WHERE client_id = ?').get(clientId));
+
+let sending = false;
+/** Send every pending alert that is due. After a failure: 5 minutes, then twice as long each time, up to 6 hours. */
+export async function sendReplyAlerts(now = new Date()) {
+  const out = { sent: 0, failed: 0 };
+  if (sending) return out;
+  sending = true;
+  try {
+    const rows = db.prepare(`
+      SELECT m.*, l.company, l.domain, l.contact_name, l.contact_email, b.email AS mailbox
+      FROM outbound_messages m LEFT JOIN outbound_leads l ON l.id = m.lead_id LEFT JOIN outbound_mailboxes b ON b.id = m.mailbox_id
+      WHERE m.alert_status = 'pending' AND (m.alert_next_at IS NULL OR m.alert_next_at <= ?) ORDER BY m.id LIMIT 20
+    `).all(now.toISOString());
+    for (const m of rows) {
+      const to = alertEmails(m.client_id);
+      // The addresses were removed after the reply came in: nobody to tell.
+      if (!to.length) { db.prepare('UPDATE outbound_messages SET alert_status = NULL, alert_error = NULL WHERE id = ?').run(m.id); continue; }
+      try {
+        const info = await sendMail(buildAlert(m, to));
+        const missed = info?.rejected?.length ? `Not accepted for ${info.rejected.join(', ')}` : null;
+        db.prepare("UPDATE outbound_messages SET alert_status = 'sent', alert_attempts = alert_attempts + 1, alert_error = ? WHERE id = ?").run(missed, m.id);
+        out.sent++;
+      } catch (err) {
+        const wait = Math.min(RETRY_MAX, RETRY_MIN * 2 ** Math.min(m.alert_attempts, 10));
+        db.prepare('UPDATE outbound_messages SET alert_attempts = alert_attempts + 1, alert_next_at = ?, alert_error = ? WHERE id = ?')
+          .run(new Date(now.getTime() + wait * 60000).toISOString(), String(err.message || err).slice(0, 300), m.id);
+        console.warn(`[OUTBOUND-ALERTS] Alert for message #${m.id} failed:`, err.message);
+        out.failed++;
+      }
+    }
+  } finally { sending = false; }
+  return out;
+}
+
+/** For the Outbound tab: who gets alerts, whether mail works here, and recent alerts that did not get through. */
+export function alertState(clientId) {
+  return {
+    emails: alertEmails(clientId),
+    mail: mailMode(),
+    problems: db.prepare(`
+      SELECT m.id, l.company, m.alert_status AS status, m.alert_error AS error, m.alert_next_at AS next_at
+      FROM outbound_messages m LEFT JOIN outbound_leads l ON l.id = m.lead_id
+      WHERE m.client_id = ? AND m.alert_error IS NOT NULL AND (m.alert_status = 'pending' OR m.created_at >= datetime('now', '-7 days'))
+      ORDER BY m.id DESC LIMIT 5
+    `).all(clientId),
+  };
+}
