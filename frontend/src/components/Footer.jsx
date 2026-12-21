@@ -113,7 +113,7 @@ export default function Footer({ showCta = true }) {
               />
             </Link>
             <p className="footer-desc">
-              We design and scale creative operations for forward-thinking brands. 
+              Hyphening Media, Bengaluru. We design and scale creative operations for forward-thinking brands. 
               From content strategy to high-performance web development.
             </p>
           </div>
@@ -148,7 +148,7 @@ export default function Footer({ showCta = true }) {
         
         {/* Bottom Bar */}
         <div className="footer-bottom">
-          <span>© {new Date().getFullYear()} HYPHENING MEDIA (Hyphening Marketing LLP). All rights reserved.</span>
+          <span>© {new Date().getFullYear()} HYPHENING MEDIA, BENGALURU (Hyphening Marketing LLP). All rights reserved.</span>
           <span className="footer-legal">
             <Link to="/privacy-policy">Privacy Policy</Link>
             <Link to="/terms">Terms and Conditions</Link>
