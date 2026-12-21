@@ -23,6 +23,7 @@ import crypto from 'crypto';
 import db from '../../database.js';
 import { tabooHits } from '../../scripts/lib/writerBrief.mjs';
 import { agencyContacts, competitorDomains, linkOutreachDomains } from './marketingContext.js';
+import { bookingAlertDue } from './outboundAlerts.js';
 
 export const MAILBOX_PROVIDERS = ['godaddy', 'titan', 'google', 'microsoft', 'zoho', 'other'];
 export const SENDING_TOOLS = ['manual', 'titan', 'instantly', 'smartlead', 'other'];
@@ -467,8 +468,10 @@ export function recordEvent(clientId, { lead_id, email, type, detail, occurred_a
   const src = ['sending_tool', 'booking', 'staff', 'worker'].includes(source) ? source : 'staff';
 
   db.transaction(() => {
-    db.prepare('INSERT INTO outbound_events (client_id, lead_id, email, type, detail, source, occurred_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(clientId, lead?.id ?? null, e || lead?.contact_email || null, type, str(detail, 2000), src, at);
+    // A booked meeting is emailed to the team, if anyone is set to get it (outboundAlerts.js).
+    const alert = type === 'meeting_booked' && lead && bookingAlertDue(clientId, lead.id, { detail, source: src, at }) ? 'pending' : null;
+    db.prepare('INSERT INTO outbound_events (client_id, lead_id, email, type, detail, source, occurred_at, alert_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(clientId, lead?.id ?? null, e || lead?.contact_email || null, type, str(detail, 2000), src, at, alert);
     if (['bounce', 'unsubscribe', 'complaint'].includes(type) && (e || lead?.contact_email)) {
       const reason = type === 'bounce' ? 'bounced' : type === 'complaint' ? 'complaint' : 'unsubscribed';
       db.prepare('INSERT OR IGNORE INTO outbound_suppression (client_id, value, kind, reason, source) VALUES (?, ?, \'email\', ?, ?)')

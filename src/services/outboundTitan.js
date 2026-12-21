@@ -30,7 +30,7 @@
 import crypto from 'crypto';
 import db from '../../database.js';
 import { encrypt, decrypt } from './encryption.js';
-import { alertState, alertEmails, ownWords, plainText, sendReplyAlerts } from './outboundAlerts.js';
+import { alertState, alertEmails, ownWords, plainText, sendAlerts } from './outboundAlerts.js';
 import { getOutboundSettings, recordEvent, sendBlock, emailFooter, normEmail, normDomain } from './coldOutbound.js';
 
 const MAX_FAILURES = 3;
@@ -100,7 +100,7 @@ export function setSendSwitches(clientId, { dry_run, paused, reply_alert_emails 
     const bad = list.find(x => !normEmail(x));
     if (bad) return { status: 400, error: `Not an email address: ${bad.slice(0, 100)}` };
     alerts = [...new Set(list.map(normEmail))];
-    if (alerts.length > 5) return { status: 400, error: 'Send replies to 5 addresses at most' };
+    if (alerts.length > 5) return { status: 400, error: 'Send alerts to 5 addresses at most' };
   }
   if (!db.prepare('SELECT 1 FROM outbound_settings WHERE client_id = ?').get(clientId)) {
     db.prepare('INSERT INTO outbound_settings (client_id) VALUES (?)').run(clientId);
@@ -508,7 +508,7 @@ export async function pollOutboundMailboxes(now = new Date()) {
         console.warn(`[OUTBOUND-TITAN] Inbox check failed for mailbox #${m.id}:`, mailError(err));
       }
     }
-    await sendReplyAlerts(now);
+    await sendAlerts(now);
   } finally { polling = false; }
 }
 

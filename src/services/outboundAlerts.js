@@ -1,12 +1,15 @@
 /**
- * Tells the team when a prospect replies to outbound email, so a person takes
- * over. outboundTitan.js reads the inboxes and marks each real reply (not
+ * Tells the team when a prospect replies to outbound email or books a meeting,
+ * so a person takes over. For replies, outboundTitan.js reads the inboxes and marks each real reply (not
  * bounces, out-of-office or unsubscribes) as pending; this sends the alert to
- * the client's "Send replies to" addresses through mailer.js. It never writes
+ * the client's "Send alerts to" addresses through mailer.js. It never writes
  * to the prospect. A failed alert stays pending, is retried, and shows on the
  * Outbound tab.
  *
- * Reply-To holds the prospect and the team, so pressing Reply answers the
+ * Bookings (coldOutbound.recordEvent, from the booking tool or by hand) are
+ * marked pending the same way and go to the same addresses.
+ *
+ * In a reply alert, Reply-To holds the prospect and the team, so pressing Reply answers the
  * prospect with colleagues copied. The subject and body may therefore end up
  * quoted to the prospect: keep internal notes out of them.
  */
@@ -115,33 +118,83 @@ export function _setSender(fn) { sendMail = fn || realSendMail; }
 const emailsOf = (row) => { try { return JSON.parse(row?.reply_alert_emails || '[]'); } catch { return []; } };
 export const alertEmails = (clientId) => emailsOf(db.prepare('SELECT reply_alert_emails FROM outbound_settings WHERE client_id = ?').get(clientId));
 
+/**
+ * Whether a new booking should be emailed: the lead's first since the last
+ * meeting held, or the booking tool sending different details (moved to a new
+ * time). Not a repeat of the same booking, someone marking by hand what the
+ * tool already reported, or a tool loading its old bookings.
+ */
+export function bookingAlertDue(clientId, leadId, { detail, source, at }) {
+  if (!alertEmails(clientId).length || Date.now() - Date.parse(at) > 7 * 86400000) return false;
+  const earlier = db.prepare(`
+    SELECT detail FROM outbound_events WHERE lead_id = ? AND type = 'meeting_booked'
+      AND id > COALESCE((SELECT MAX(id) FROM outbound_events WHERE lead_id = ? AND type = 'meeting_held'), 0)
+  `).all(leadId, leadId);
+  if (!earlier.length) return true;
+  return source === 'booking' && !!detail && !earlier.some(e => oneLine(e.detail) === oneLine(detail));
+}
+
+/**
+ * The alert for one booking event joined to its lead. Unlike a reply alert,
+ * Reply goes to the team: the details may be a colleague's own note.
+ */
+export function buildMeetingAlert(e, to) {
+  const who = oneLine(e.company) || e.contact_email || e.email;
+  const last = db.prepare("SELECT body, alert_text, created_at FROM outbound_messages WHERE lead_id = ? AND direction = 'in' AND kind = 'reply' ORDER BY id DESC LIMIT 1").get(e.lead_id);
+  const said = last?.alert_text || last?.body || '';
+  const phones = [...new Set([...phonesIn(e.detail), ...phonesIn(said), oneLine(e.phone)].filter(Boolean))];
+  const text = [
+    `A meeting is booked with ${who}.`,
+    `Pressing Reply writes to ${to.join(' and ')}, not to them.`,
+    '',
+    `Company: ${who}`,
+    e.domain && `Website: ${e.domain}`,
+    `Contact: ${[oneLine(e.contact_name), e.contact_email || e.email].filter(Boolean).join(', ')}`,
+    `Phone: ${phones.length ? phones.join(', ') : 'No number given'}`,
+    '',
+    `Meeting details, from ${e.source === 'staff' ? 'whoever marked it in the Ops Center' : 'the booking tool'}:`,
+    '',
+    e.detail || 'None given. Check the booking itself for the date and time.',
+    ...(said ? ['', '----', 'Their last message:', '', said] : []),
+  ].filter(l => l !== false && l != null).join('\n');
+  return { to, replyTo: to, subject: `Meeting confirmed: ${who}`.slice(0, 200), text };
+}
+
+/** What can be pending: replies (outbound_messages) and bookings (outbound_events). */
+const KINDS = [
+  { table: 'outbound_messages', build: buildAlert, rows: `
+    SELECT m.*, l.company, l.domain, l.contact_name, l.contact_email, b.email AS mailbox
+    FROM outbound_messages m LEFT JOIN outbound_leads l ON l.id = m.lead_id LEFT JOIN outbound_mailboxes b ON b.id = m.mailbox_id` },
+  { table: 'outbound_events', build: buildMeetingAlert, rows: `
+    SELECT m.*, l.company, l.domain, l.contact_name, l.contact_email, l.phone
+    FROM outbound_events m LEFT JOIN outbound_leads l ON l.id = m.lead_id` },
+];
+
 let sending = false;
 /** Send every pending alert that is due. After a failure: 5 minutes, then twice as long each time, up to 6 hours. */
-export async function sendReplyAlerts(now = new Date()) {
+export async function sendAlerts(now = new Date()) {
   const out = { sent: 0, failed: 0 };
   if (sending) return out;
   sending = true;
   try {
-    const rows = db.prepare(`
-      SELECT m.*, l.company, l.domain, l.contact_name, l.contact_email, b.email AS mailbox
-      FROM outbound_messages m LEFT JOIN outbound_leads l ON l.id = m.lead_id LEFT JOIN outbound_mailboxes b ON b.id = m.mailbox_id
-      WHERE m.alert_status = 'pending' AND (m.alert_next_at IS NULL OR m.alert_next_at <= ?) ORDER BY m.id LIMIT 20
-    `).all(now.toISOString());
-    for (const m of rows) {
-      const to = alertEmails(m.client_id);
-      // The addresses were removed after the reply came in: nobody to tell.
-      if (!to.length) { db.prepare('UPDATE outbound_messages SET alert_status = NULL, alert_error = NULL WHERE id = ?').run(m.id); continue; }
-      try {
-        const info = await sendMail(buildAlert(m, to));
-        const missed = info?.rejected?.length ? `Not accepted for ${info.rejected.join(', ')}` : null;
-        db.prepare("UPDATE outbound_messages SET alert_status = 'sent', alert_attempts = alert_attempts + 1, alert_error = ? WHERE id = ?").run(missed, m.id);
-        out.sent++;
-      } catch (err) {
-        const wait = Math.min(RETRY_MAX, RETRY_MIN * 2 ** Math.min(m.alert_attempts, 10));
-        db.prepare('UPDATE outbound_messages SET alert_attempts = alert_attempts + 1, alert_next_at = ?, alert_error = ? WHERE id = ?')
-          .run(new Date(now.getTime() + wait * 60000).toISOString(), String(err.message || err).slice(0, 300), m.id);
-        console.warn(`[OUTBOUND-ALERTS] Alert for message #${m.id} failed:`, err.message);
-        out.failed++;
+    for (const { table, build, rows } of KINDS) {
+      const due = db.prepare(`${rows} WHERE m.alert_status = 'pending' AND (m.alert_next_at IS NULL OR m.alert_next_at <= ?) ORDER BY m.id LIMIT 20`).all(now.toISOString());
+      for (const m of due) {
+        const to = alertEmails(m.client_id);
+        // The addresses were removed since: nobody to tell.
+        if (!to.length) { db.prepare(`UPDATE ${table} SET alert_status = NULL, alert_error = NULL WHERE id = ?`).run(m.id); continue; }
+        try {
+          const info = await sendMail(build(m, to));
+          const missed = info?.rejected?.length ? `Not accepted for ${info.rejected.join(', ')}` : null;
+          db.prepare(`UPDATE ${table} SET alert_status = 'sent', alert_attempts = alert_attempts + 1, alert_error = ? WHERE id = ?`).run(missed, m.id);
+          out.sent++;
+        } catch (err) {
+          const wait = Math.min(RETRY_MAX, RETRY_MIN * 2 ** Math.min(m.alert_attempts, 10));
+          db.prepare(`UPDATE ${table} SET alert_attempts = alert_attempts + 1, alert_next_at = ?, alert_error = ? WHERE id = ?`)
+            .run(new Date(now.getTime() + wait * 60000).toISOString(), String(err.message || err).slice(0, 300), m.id);
+          console.warn(`[OUTBOUND-ALERTS] Alert for ${table} #${m.id} failed:`, err.message);
+          out.failed++;
+        }
       }
     }
   } finally { sending = false; }
@@ -153,11 +206,11 @@ export function alertState(clientId) {
   return {
     emails: alertEmails(clientId),
     mail: mailMode(),
-    problems: db.prepare(`
-      SELECT m.id, l.company, m.alert_status AS status, m.alert_error AS error, m.alert_next_at AS next_at
-      FROM outbound_messages m LEFT JOIN outbound_leads l ON l.id = m.lead_id
+    problems: KINDS.flatMap(({ table }) => db.prepare(`
+      SELECT '${table}-' || m.id AS id, l.company, m.alert_status AS status, m.alert_error AS error, m.alert_next_at AS next_at
+      FROM ${table} m LEFT JOIN outbound_leads l ON l.id = m.lead_id
       WHERE m.client_id = ? AND m.alert_error IS NOT NULL AND (m.alert_status = 'pending' OR m.created_at >= datetime('now', '-7 days'))
       ORDER BY m.id DESC LIMIT 5
-    `).all(clientId),
+    `).all(clientId)),
   };
 }

@@ -39,7 +39,7 @@ export default function OutboundMailboxCard({ base, state, isAdmin, showToast, r
   const [busy, setBusy] = useState(null);
   const [open, setOpen] = useState(null);
   const [shown, setShown] = useState(null);
-  const [alertTo, setAlertTo] = useState(null); // the "Send replies to" box while it is being edited
+  const [alertTo, setAlertTo] = useState(null); // the "Send alerts to" box while it is being edited
 
   const act = async (key, fn, ok) => {
     setBusy(key);
@@ -51,7 +51,7 @@ export default function OutboundMailboxCard({ base, state, isAdmin, showToast, r
     switches({ dry_run: false }, 'Dry run off: approved leads will be emailed');
   };
   const saveAlerts = async () => {
-    const d = await switches({ reply_alert_emails: alertTo }, 'Saved who gets replies');
+    const d = await switches({ reply_alert_emails: alertTo }, 'Saved who gets alerts');
     if (d) setAlertTo(null);
   };
   const saveBox = async () => {
@@ -153,12 +153,12 @@ export default function OutboundMailboxCard({ base, state, isAdmin, showToast, r
 
       {titan && alerts && (
         <div style={card}>
-          <h3 style={heading}>Reply alerts</h3>
-          <p style={{ ...muted, margin: '4px 0 10px' }}>Each real reply is emailed to these people so they can take over. Replies that ask to meet say so in the subject.</p>
+          <h3 style={heading}>Reply and meeting alerts</h3>
+          <p style={{ ...muted, margin: '4px 0 10px' }}>Each real reply and each confirmed meeting is emailed to these people so they can take over. Replies that ask to meet say so in the subject.</p>
           {isAdmin ? (
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
               <div style={{ flex: '1 1 260px', minWidth: 0 }}>
-                <Field name="Send replies to (commas between addresses)">
+                <Field name="Send alerts to (commas between addresses)">
                   <input className="form-control" placeholder="name@company.com, name@company.com" value={alertTo ?? alerts.emails.join(', ')} onChange={e => setAlertTo(e.target.value)} />
                 </Field>
               </div>
@@ -168,7 +168,7 @@ export default function OutboundMailboxCard({ base, state, isAdmin, showToast, r
           {alerts.emails.length > 0 && alerts.mail === 'off' && <p style={{ margin: '10px 0 0', fontSize: '0.85rem', color: TONE.bad }}>Alerts can't be sent: email is not set up on this server.</p>}
           {alerts.problems.map(p => (
             <p key={p.id} style={{ margin: '10px 0 0', fontSize: '0.85rem', color: TONE.bad, overflowWrap: 'anywhere' }}>
-              {p.company || 'A reply'}: {p.status === 'pending' ? 'the alert failed and will be tried again' : 'the alert did not reach everyone'}. {p.error}
+              {p.company || 'A lead'}: {p.status === 'pending' ? 'the alert failed and will be tried again' : 'the alert did not reach everyone'}. {p.error}
             </p>
           ))}
         </div>
