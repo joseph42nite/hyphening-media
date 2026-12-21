@@ -165,6 +165,7 @@ export default function OutboundTab({ auth, clients = [], showToast }) {
         <>
           <div hidden={shownTab !== 'leads'}>
             <OutboundLeads key={clientId} base={base} leads={data.leads} cards={cards} view={view} setView={setView} ownTool={sending?.sending_tool === 'titan'}
+              alerts={sending?.reply_alerts}
               hideFind={step?.action?.type === 'run' && !cards.find(c => c.key === 'outbound_prospects')?.last_run}
               isAdmin={isAdmin} act={act} post={post} showToast={showToast} reload={load} runProps={runProps} />
           </div>

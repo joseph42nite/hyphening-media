@@ -3,10 +3,12 @@ import db from '../../database.js';
 import * as ob from '../services/coldOutbound.js';
 import * as titan from '../services/outboundTitan.js';
 import * as al from '../services/outboundAlerts.js';
+import { meetingFromForm, meetingFromTool, meetingIcs, meetingWhen } from '../services/outboundMeeting.js';
+import { normalizeEvent } from '../routes/outboundEvents.js';
 
 // One transaction rolled back at the end; nothing reaches a mail server.
 const saved = process.env.OUTBOUND_MAILBOX_KEY;
-beforeAll(() => { process.env.OUTBOUND_MAILBOX_KEY = 'c'.repeat(64); db.exec('BEGIN'); db.prepare("UPDATE outbound_messages SET alert_status = NULL").run(); });
+beforeAll(() => { process.env.OUTBOUND_MAILBOX_KEY = 'c'.repeat(64); db.exec('BEGIN'); for (const t of ['outbound_messages', 'outbound_events']) db.prepare(`UPDATE ${t} SET alert_status = NULL`).run(); });
 afterAll(() => { db.exec('ROLLBACK'); al._setSender(null); if (saved === undefined) delete process.env.OUTBOUND_MAILBOX_KEY; else process.env.OUTBOUND_MAILBOX_KEY = saved; });
 
 const NOW = new Date('2026-12-16T05:30:00Z');
@@ -34,7 +36,7 @@ describe('who is told', () => {
   it('emails both people once, with Reply going to the prospect and both of them', async () => {
     const { inbound, email, c } = setup();
     inbound('Yes, can we meet Tuesday? Call me on 98450 12345\n\nOn Wed, 16 Dec 2026 at 11:00, J <j@getmainco.test> wrote:\n> Hello 97409 00000');
-    expect(await al.sendReplyAlerts(NOW)).toEqual({ sent: 1, failed: 0 });
+    expect(await al.sendAlerts(NOW)).toEqual({ sent: 1, failed: 0 });
     const m = send.mock.calls[0][0];
     expect(m.to).toEqual(TEAM);
     expect(m.replyTo).toEqual([email, ...TEAM]);
@@ -42,20 +44,20 @@ describe('who is told', () => {
     expect(m.text).toContain('Phone: 98450 12345\n');
     expect(m.text).toContain('Hello Dr Rao');
     expect(m.text).not.toContain('97409 00000');
-    await al.sendReplyAlerts(later(60));
+    await al.sendAlerts(later(60));
     expect(send).toHaveBeenCalledTimes(1);
     expect(al.alertState(c).problems).toEqual([]);
   });
   it('forwards a plain reply too, and says when there is no number', async () => {
     setup().inbound('What does it cost?');
-    await al.sendReplyAlerts(NOW);
+    await al.sendAlerts(NOW);
     expect(send.mock.calls[0][0].subject).toMatch(/replied: /);
     expect(send.mock.calls[0][0].text).toContain('Phone: No number given');
   });
   it('replies to whoever wrote, when a colleague answers', async () => {
     const { inbound } = setup();
     inbound('Please call us', { fromAddress: 'Desk@Clinic.test' });
-    await al.sendReplyAlerts(NOW);
+    await al.sendAlerts(NOW);
     expect(send.mock.calls[0][0].replyTo[0]).toBe('desk@clinic.test');
   });
   it('says nothing about unsubscribes, bounces and out-of-office', async () => {
@@ -63,12 +65,12 @@ describe('who is told', () => {
     inbound('away', { subject: 'Automatic reply: hi' });
     inbound('unsubscribe');
     inbound('', { fromAddress: 'mailer-daemon@x.test', subject: 'Undelivered Mail Returned to Sender' });
-    await al.sendReplyAlerts(NOW);
+    await al.sendAlerts(NOW);
     expect(send).not.toHaveBeenCalled();
   });
   it('emails nobody for a client with no addresses set', async () => {
     setup(null).inbound('Yes please');
-    await al.sendReplyAlerts(NOW);
+    await al.sendAlerts(NOW);
     expect(send).not.toHaveBeenCalled();
   });
 });
@@ -78,20 +80,134 @@ describe('when an alert fails', () => {
     const { c, inbound } = setup();
     inbound('Yes');
     send.mockRejectedValueOnce(new Error('smtp down'));
-    expect((await al.sendReplyAlerts(NOW)).failed).toBe(1);
+    expect((await al.sendAlerts(NOW)).failed).toBe(1);
     expect(titan.titanState(c).reply_alerts.problems[0]).toMatchObject({ status: 'pending', error: 'smtp down' });
-    await al.sendReplyAlerts(later(2));
+    await al.sendAlerts(later(2));
     expect(send).toHaveBeenCalledTimes(1);
-    expect((await al.sendReplyAlerts(later(6))).sent).toBe(1);
+    expect((await al.sendAlerts(later(6))).sent).toBe(1);
     expect(al.alertState(c).problems).toEqual([]);
   });
   it('shows an address the server refused', async () => {
     const { c, inbound } = setup();
     inbound('Yes');
     send.mockResolvedValueOnce({ rejected: ['two@team.test'] });
-    await al.sendReplyAlerts(NOW);
+    await al.sendAlerts(NOW);
     db.prepare("UPDATE outbound_messages SET created_at = datetime('now') WHERE client_id = ?").run(c);
     expect(al.alertState(c).problems[0]).toMatchObject({ status: 'sent', error: 'Not accepted for two@team.test' });
+  });
+});
+
+describe('when a meeting is booked', () => {
+  const book = (c, email, detail, o = {}) => ob.recordEvent(c, { email, type: 'meeting_booked', detail, source: 'booking', ...o });
+  it('emails the team the details, the number and their last message', async () => {
+    const { c, email, inbound } = setup();
+    inbound('Yes, my number is 98450 12345');
+    await al.sendAlerts(NOW);
+    expect(book(c, email, 'Tue 22 Dec, 1 pm, Google Meet').status).toBe(200);
+    expect(await al.sendAlerts(NOW)).toEqual({ sent: 1, failed: 0 });
+    const m = send.mock.calls[1][0];
+    expect(m).toMatchObject({ to: TEAM, replyTo: TEAM });
+    expect(m.subject).toMatch(/^Meeting confirmed: Clinic \d+$/);
+    for (const t of ['Tue 22 Dec, 1 pm, Google Meet', 'Phone: 98450 12345', 'Yes, my number is', email]) expect(m.text).toContain(t);
+  });
+  it('sends once per booking, again only when the tool moves it or after a meeting was held', async () => {
+    const { c, email, lead } = setup();
+    const count = async () => { await al.sendAlerts(NOW); return send.mock.calls.length; };
+    book(c, email, 'Tue 1 pm');
+    book(c, email, 'Tue  1 pm');
+    ob.recordEvent(c, { lead_id: lead.id, type: 'meeting_booked', detail: 'booked, see calendar', source: 'staff' });
+    expect(await count()).toBe(1);
+    book(c, email, 'Wed 4 pm');
+    expect(await count()).toBe(2);
+    ob.recordEvent(c, { lead_id: lead.id, type: 'meeting_held', source: 'staff' });
+    ob.recordEvent(c, { lead_id: lead.id, type: 'meeting_booked', source: 'staff' });
+    expect(await count()).toBe(3);
+    expect(send.mock.calls[2][0].text).toContain('None given');
+  });
+  it('says nothing for other events, old bookings, unknown people or a client with no addresses', async () => {
+    const { c, email } = setup();
+    ob.recordEvent(c, { email, type: 'positive_reply', source: 'sending_tool' });
+    book(c, email, 'long ago', { occurred_at: '2020-01-01' });
+    book(c, 'stranger@else.test', 'Tue');
+    const quiet = setup(null);
+    book(quiet.c, quiet.email, 'Tue');
+    await al.sendAlerts(NOW);
+    expect(send).not.toHaveBeenCalled();
+  });
+  it('a failed one is shown and tried again', async () => {
+    const { c, email } = setup();
+    book(c, email, 'Tue');
+    send.mockRejectedValueOnce(new Error('smtp down'));
+    await al.sendAlerts(NOW);
+    expect(al.alertState(c).problems[0]).toMatchObject({ status: 'pending', error: 'smtp down' });
+    expect((await al.sendAlerts(later(6))).sent).toBe(1);
+    expect(al.alertState(c).problems).toEqual([]);
+  });
+});
+
+describe('the meeting form', () => {
+  const FORM = { date: '2026-12-22', time: '13:00', minutes: '20', how: 'visit', place: 'Clinic, 7th Block; Jayanagar', phone: '98450 12345' };
+  const mark = (c, id, o) => ob.recordEvent(c, { lead_id: id, type: 'meeting_booked', source: 'staff', detail: 'Wants implants ads', meeting: FORM, ...o });
+  it('emails the people named for this meeting, with a calendar file', async () => {
+    const { c, lead } = setup();
+    expect(mark(c, lead.id, { notify: 'sales@team.test, one@team.test' }).status).toBe(200);
+    await al.sendAlerts(NOW);
+    const m = send.mock.calls[0][0];
+    expect(m.to).toEqual(['sales@team.test', 'one@team.test']);
+    expect(m.subject).toMatch(/^Meeting confirmed: Clinic \d+, Tue 22 Dec 2026, 1:00 pm$/);
+    for (const t of ['When: Tue 22 Dec 2026, 1:00 pm India time, 20 minutes', 'How: Visit', 'Phone: 98450 12345', 'Wants implants ads']) expect(m.text).toContain(t);
+    expect(m.attachments[0].filename).toBe('meeting.ics');
+    expect(m.attachments[0].content).toContain('DTSTART:20261222T073000Z\r\nDTEND:20261222T075000Z');
+    expect(ob.listLeads(c)[0].meeting).toMatchObject({ at: '2026-12-22T07:30:00.000Z', how: 'visit' });
+  });
+  it('nobody is emailed when the box is emptied; a changed meeting is sent again and updates the same entry', async () => {
+    const { c, lead } = setup();
+    mark(c, lead.id, { notify: '' });
+    await al.sendAlerts(NOW);
+    expect(send).not.toHaveBeenCalled();
+    mark(c, lead.id, { notify: TEAM });
+    mark(c, lead.id, { notify: TEAM, meeting: { ...FORM, time: '16:00' } });
+    await al.sendAlerts(NOW);
+    const [a, b] = send.mock.calls.map(x => x[0].attachments[0].content);
+    const get = (s, k) => new RegExp(`${k}:(.*)\\r`).exec(s)[1];
+    expect(get(a, 'UID')).toBe(get(b, 'UID'));
+    expect(Number(get(b, 'SEQUENCE'))).toBeGreaterThan(Number(get(a, 'SEQUENCE')));
+  });
+  it('refuses a missing time, an impossible date and a bad address, and saves nothing', () => {
+    const { c, lead } = setup();
+    expect(mark(c, lead.id, { meeting: { ...FORM, time: '' } }).status).toBe(400);
+    expect(mark(c, lead.id, { meeting: { ...FORM, date: '2026-02-31' } }).status).toBe(400);
+    expect(mark(c, lead.id, { notify: 'nope' }).status).toBe(400);
+    expect(ob.getLead(c, lead.id).status).not.toBe('meeting_booked');
+  });
+  it('a booking tool uses the client\'s meeting list, and cannot choose who is emailed', async () => {
+    const { c, email } = setup();
+    expect(titan.setSendSwitches(c, { meeting_alert_emails: 'sales@team.test' }).status).toBe(200);
+    const e = normalizeEvent({ email, type: 'booked', start_time: '2026-12-22T13:00:00+05:30' });
+    const book = (at) => ob.recordEvent(c, { email, type: e.type, source: 'booking', meeting: { at }, notify: 'x@evil.test' });
+    book(e.meeting_at); book(e.meeting_at);
+    await al.sendAlerts(NOW);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0].to).toEqual(['sales@team.test']);
+    expect(send.mock.calls[0][0].attachments).toHaveLength(1);
+    expect(book('2026-12-23T13:00:00+05:30').status).toBe(200);
+    expect(book('next Tuesday').status).toBe(200);
+    await al.sendAlerts(NOW);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(al.alertEmails(c)).toEqual(TEAM);
+  });
+  it('uses a tool\'s time only when it names the time zone', () => {
+    expect(meetingFromTool({ at: '2026-12-22T13:00:00' })).toBeNull();
+    expect(meetingFromTool({ at: '2026-12-22T13:00:00Z' }).at).toBe('2026-12-22T13:00:00.000Z');
+    expect(meetingWhen('2026-12-21T18:30:00Z')).toBe('Tue 22 Dec 2026, 12:00 am');
+  });
+  it('writes a calendar file that cannot be broken by what people type', () => {
+    const { meeting } = meetingFromForm({ ...FORM, place: 'A, B;\r\nATTENDEE:x' });
+    const ics = meetingIcs({ uid: 'u', title: `Meeting: ${'क्लिनिक '.repeat(20)}`, description: 'a\nEND:VEVENT', meeting });
+    expect(ics).toContain('LOCATION:A\\, B\\;\\nATTENDEE:x');
+    expect(ics.match(/^END:VEVENT/gm)).toHaveLength(1);
+    for (const l of ics.split('\r\n')) expect(Buffer.byteLength(l)).toBeLessThanOrEqual(75);
+    expect(ics.replace(/\r\n /g, '')).toContain('क्लिनिक '.repeat(20).trim());
   });
 });
 

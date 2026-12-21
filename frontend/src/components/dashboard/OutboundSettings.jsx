@@ -58,7 +58,7 @@ export default function OutboundSettings({ base, dnc, events, isAdmin, busy, act
         <More title="Details for the developer">
           <p style={{ margin: '0 0 6px' }}>Send the key in the <code>x-outbound-key</code> header:</p>
           <code style={{ display: 'block', wordBreak: 'break-all' }}>POST {window.location.origin}/api/outbound/events</code>
-          <code style={{ display: 'block', wordBreak: 'break-all', marginTop: '4px' }}>{'{ "email": "...", "type": "meeting_booked", "detail": "..." }'}</code>
+          <code style={{ display: 'block', wordBreak: 'break-all', marginTop: '4px' }}>{'{ "email": "...", "type": "meeting_booked", "detail": "...", "meeting_at": "2026-12-22T13:00:00+05:30" }'}</code>
         </More>
         {events.length > 0 && (
           <More title={`Latest activity (${events.length})`}>

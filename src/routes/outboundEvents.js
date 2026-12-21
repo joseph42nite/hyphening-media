@@ -8,7 +8,9 @@
  * decides the client, so one client's tool can never move another's leads.
  *
  * Body: one event or { events: [...] } (up to 100):
- *   { email, type, detail?, occurred_at? }
+ *   { email, type, detail?, occurred_at?, meeting_at? }
+ *   meeting_at: when a booked meeting starts, with its time zone
+ *   (2026-12-22T13:00:00+05:30); it puts a calendar file in the team's alert.
  *   type: sent | reply | positive_reply | bounce | unsubscribe | complaint |
  *         meeting_booked | meeting_held | opportunity | won | lost | note
  * Common sending-tool field names are accepted too (lead_email, event_type,
@@ -44,6 +46,7 @@ export function normalizeEvent(e = {}) {
     email: e.email || e.lead_email || e.to_email || e.recipient || null,
     detail: e.detail || e.reply_text || e.text || e.message || e.notes || null,
     occurred_at: e.occurred_at || e.timestamp || e.time || null,
+    meeting_at: e.meeting_at || e.start_time || e.starts_at || null,
   };
 }
 
@@ -58,7 +61,7 @@ router.post('/events', (req, res) => {
     if (!e.type) return { ok: false, error: `unknown type "${e.raw_type}"` };
     if (!e.email) return { ok: false, error: 'email is required' };
     const source = ['meeting_booked', 'meeting_held'].includes(e.type) ? 'booking' : 'sending_tool';
-    const r = recordEvent(clientId, { email: e.email, type: e.type, detail: e.detail, occurred_at: e.occurred_at, source });
+    const r = recordEvent(clientId, { email: e.email, type: e.type, detail: e.detail, occurred_at: e.occurred_at, source, meeting: e.meeting_at ? { at: e.meeting_at } : undefined });
     return r.status === 200 ? { ok: true, type: e.type, matched_lead: r.matched } : { ok: false, error: r.error };
   });
   const accepted = results.filter((r) => r.ok).length;

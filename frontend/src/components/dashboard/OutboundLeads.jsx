@@ -3,6 +3,7 @@ import { CheckCircle, XCircle, Download, Upload } from 'lucide-react';
 import { API_BASE } from '../../api.js';
 import { api, card, muted } from './blogMonitorShared.js';
 import OutboundImportCard from './OutboundImportCard.jsx';
+import OutboundMeetingForm from './OutboundMeetingForm.jsx';
 import OutboundRunRow from './OutboundRunRow.jsx';
 import { TONE, btn, row, line, pill, when } from './outboundUi.jsx';
 
@@ -21,9 +22,11 @@ const EVENT_LABEL = {
   opportunity: 'Opportunity', won: 'Won', lost: 'Lost', bounce: 'Bounced', unsubscribe: 'Unsubscribed', note: 'Note',
 };
 const EMAIL_CHECK = { valid: 'checked', risky: 'risky', invalid: 'does not work', unverified: 'not checked' };
+const HOW = { phone: 'phone call', video: 'video call', visit: 'visit' };
+const meetingTime = (at) => `${new Date(at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} IST`;
 const text = { margin: '0 0 8px', fontSize: '0.85rem', overflowWrap: 'anywhere' };
 
-function LeadRow({ lead, open, onToggle, onDecide, onSave, onEvent, isAdmin }) {
+function LeadRow({ lead, open, onToggle, onDecide, onSave, onEvent, meetingPeople, isAdmin }) {
   const [seq, setSeq] = useState(lead.sequence);
   const [eventType, setEventType] = useState('reply');
   const [detail, setDetail] = useState('');
@@ -49,6 +52,7 @@ function LeadRow({ lead, open, onToggle, onDecide, onSave, onEvent, isAdmin }) {
       {open && (
         <div style={{ marginTop: '14px' }}>
           <p style={text}><strong>Email:</strong> {lead.contact_email} <span style={muted}>({EMAIL_CHECK[lead.email_status] || lead.email_status})</span></p>
+          {lead.meeting && <p style={text}><strong>Meeting:</strong> {[meetingTime(lead.meeting.at), HOW[lead.meeting.how], lead.meeting.place, lead.meeting.phone].filter(Boolean).join(' · ')}</p>}
           {lead.why_prospect && <p style={text}><strong>Why them:</strong> {lead.why_prospect}</p>}
           {lead.signal && <p style={text}><strong>Why now:</strong> {lead.signal}</p>}
           {lead.reply_note && <p style={{ ...text, whiteSpace: 'pre-line' }}><strong>Their reply:</strong> {lead.reply_note}</p>}
@@ -82,9 +86,12 @@ function LeadRow({ lead, open, onToggle, onDecide, onSave, onEvent, isAdmin }) {
               <select className="form-control" aria-label="What happened" style={{ width: 'auto' }} value={eventType} onChange={e => setEventType(e.target.value)}>
                 {Object.entries(EVENT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
-              <input className="form-control" aria-label="Note" style={{ flex: '1 1 200px', width: 'auto' }} placeholder="What they said, or a note" value={detail} onChange={e => setDetail(e.target.value)} />
-              <button className="btn btn-secondary" style={btn} onClick={() => onEvent(lead, eventType, detail).then(ok => ok && setDetail(''))}>Record</button>
+              {eventType !== 'meeting_booked' && <><input className="form-control" aria-label="Note" style={{ flex: '1 1 200px', width: 'auto' }} placeholder="What they said, or a note" value={detail} onChange={e => setDetail(e.target.value)} />
+              <button className="btn btn-secondary" style={btn} onClick={() => onEvent(lead, eventType, detail).then(ok => ok && setDetail(''))}>Record</button></>}
             </div>
+          )}
+          {isAdmin && eventType === 'meeting_booked' && !['to_approve', 'rejected'].includes(lead.status) && (
+            <OutboundMeetingForm lead={lead} people={meetingPeople} onSave={(...a) => onEvent(...a).then(ok => { if (ok) setEventType('reply'); return ok; })} />
           )}
         </div>
       )}
@@ -92,7 +99,7 @@ function LeadRow({ lead, open, onToggle, onDecide, onSave, onEvent, isAdmin }) {
   );
 }
 
-export default function OutboundLeads({ base, leads, cards, view, setView, ownTool, hideFind, isAdmin, act, post, showToast, reload, runProps }) {
+export default function OutboundLeads({ base, leads, cards, view, setView, ownTool, alerts, hideFind, isAdmin, act, post, showToast, reload, runProps }) {
   const [openLead, setOpenLead] = useState(null);
   const [importing, setImporting] = useState(false);
   const current = VIEWS.find(v => v.id === view);
@@ -107,7 +114,9 @@ export default function OutboundLeads({ base, leads, cards, view, setView, ownTo
     return post(`/outbound/leads/${lead.id}/decide`, { decision });
   }, decision === 'approve' ? `${lead.company} approved` : `${lead.company} rejected`);
   const save = (lead, sequence) => act(`lead${lead.id}`, () => patch(lead, sequence), 'Saved');
-  const record = (lead, type, detail) => act(`lead${lead.id}`, () => post(`/outbound/leads/${lead.id}/event`, { type, detail }), 'Recorded');
+  const meetingPeople = alerts?.meeting_emails?.length ? alerts.meeting_emails : alerts?.emails || [];
+  const record = (lead, type, detail, extra = {}) => act(`lead${lead.id}`, () => post(`/outbound/leads/${lead.id}/event`, { type, detail, ...extra }),
+    type === 'meeting_booked' ? 'Meeting saved. The lead is under Meetings' : 'Recorded');
   const download = (mark) => {
     if (mark && !window.confirm('Download the CSV and mark these leads as in sequence? Do this when you load them into the sending tool.')) return;
     window.location.href = `${API_BASE}${base}/outbound/export.csv${mark ? '?mark=1' : ''}`;
@@ -137,7 +146,7 @@ export default function OutboundLeads({ base, leads, cards, view, setView, ownTo
         {rows.length === 0 && <p style={{ ...muted, textAlign: 'center', padding: '28px 0', margin: 0 }}>{current.empty}</p>}
         {rows.map(l => (
           <LeadRow key={l.id} lead={l} open={openLead === l.id} onToggle={() => setOpenLead(openLead === l.id ? null : l.id)}
-            onDecide={decide} onSave={save} onEvent={record} isAdmin={isAdmin} />
+            onDecide={decide} onSave={save} onEvent={record} meetingPeople={meetingPeople} isAdmin={isAdmin} />
         ))}
       </div>
       {find && !hideFind && <div style={{ ...card, padding: '2px 16px' }}><OutboundRunRow c={find} title="Find more prospects" first {...runProps} /></div>}

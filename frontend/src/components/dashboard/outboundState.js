@@ -4,7 +4,7 @@
  * time to contact more companies. No React, so it can be tested on its own
  * (src/tests/outbound_layout.test.js).
  */
-const todayIst = (now = new Date()) => new Date(now.getTime() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+export const todayIst = (now = new Date()) => new Date(now.getTime() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
 export const shortDay = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const AUTH_ERROR = /\b535\b|auth|login|credential|password/i;
@@ -55,7 +55,7 @@ export function nextStep({ cards = [], stats, sending, now = new Date() }) {
   const find = cards.find(c => c.key === 'outbound_prospects');
   const open = (label, tab, view) => ({ type: 'open', label, tab, view });
   const waiting = by.replied + by.positive;
-  if (waiting) return { title: `Answer ${plural(waiting, 'reply', 'replies')}`, detail: `They are waiting for a person.${sending?.reply_alerts?.problems?.length ? ' An alert email about a reply failed: see Mailboxes.' : ''}`, action: open('See replies', 'leads', 'replied') };
+  if (waiting) return { title: `Answer ${plural(waiting, 'reply', 'replies')}`, detail: `They are waiting for a person.${sending?.reply_alerts?.problems?.length ? ' An alert email failed: see Mailboxes.' : ''}`, action: open('See replies', 'leads', 'replied') };
   if (by.to_approve) return { title: `Approve ${plural(by.to_approve, 'lead')}`, detail: 'Read each one, then approve or reject it.', action: open('Review leads', 'leads', 'to_approve') };
   if (find?.live_run) {
     return { title: 'Finding prospects', detail: find.live_run.status === 'queued' ? 'Waiting for the Mac to start. You can leave this page.' : 'This can take up to 35 minutes. You can leave this page.' };

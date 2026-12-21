@@ -141,6 +141,8 @@ Every real reply is emailed to Deepanjan and Joseph, usually within 5 minutes, a
 
 The number is optional: a video call or a visit is fine, so book it without one. Use it only to arrange and hold this meeting.
 
+Once it's agreed, choose Meeting booked on the lead in the Outbound tab, fill in the date, time and how you are meeting, and check who gets the email. They get the details and a calendar file. The clinic is not emailed, so send them the invite yourself.
+
 **If there's no answer after two or three days, once only**
 
 > Hello Dr. [surname],
@@ -164,7 +166,7 @@ The report ends with the same offer: "Next step: 20 minutes to go through this t
 
 1. Buy the domains and point both at hypheningmedia.com.
 2. Create the mailboxes; set up SPF, DKIM and DMARC.
-3. Add the mailboxes in Outbound → Mailboxes, with each sender's name and role. Under Reply alerts, enter deepanjan@hypheningmedia.com and joseph@hypheningmedia.com, then test with one reply of our own.
+3. Add the mailboxes in Outbound → Mailboxes, with each sender's name and role. Under Reply and meeting alerts, enter deepanjan@hypheningmedia.com and joseph@hypheningmedia.com, then test with one reply of our own.
 4. Turn on Outbound for Hyphening Media and run "Sending domain check".
 5. Run "Find prospects" for 10 clinics. Approve or reject each.
 6. Leave dry run on and read what it would have sent.
