@@ -17,6 +17,7 @@
 
 import db from '../../database.js';
 import { PILLARS_LIST, PILLARS_BY_SLUG } from '../../frontend/src/data/pillarsData.js';
+import { CAPABILITIES_UPDATED } from '../../frontend/src/data/capabilityContent.js';
 import { articleSchema, authorByline, wasUpdated } from '../../frontend/src/data/blogAuthors.js';
 
 const escapeHtml = (str) => String(str ?? '').replace(/[&<>"']/g, (c) => (
@@ -141,15 +142,33 @@ function capabilitiesIndex() {
 function capability(slug) {
   const p = PILLARS_BY_SLUG[slug];
   if (!p) return null;
-  const list = (rows, fmt) => (rows?.length ? rows.map(fmt).join('\n') : '');
+  const c = p.content;
+  const h2 = (text, id) => `<h2${id ? ` id="${id}"` : ''}>${escapeHtml(text)}</h2>`;
+  const para = (text) => `<p>${escapeHtml(text)}</p>`;
+  const links = (rows) => `<ul>\n${rows.map(([label, href]) => `<li><a href="${href}">${escapeHtml(label)}</a></li>`).join('\n')}\n</ul>`;
   return wrap(`<article>
-${p.seo ? `<h1>${escapeHtml(p.seo.h1)}</h1>\n<p>${escapeHtml(p.tagline)}</p>` : `<h1>${escapeHtml(p.title)}: ${escapeHtml(p.tagline)}</h1>`}
+<h1>${escapeHtml(p.seo.h1)}</h1>
+<p>${escapeHtml(p.tagline)}</p>
 <p>${escapeHtml(p.summary)}</p>
-<h2>What We Deliver</h2>
-<ul>\n${list(p.deliverables, (d) => `<li><strong>${escapeHtml(d.title)}.</strong> ${escapeHtml(d.desc)}</li>`)}\n</ul>
-<h2>How We Work</h2>
-<ol>\n${list(p.methodology, (m) => `<li><strong>${escapeHtml(m.title)}.</strong> ${escapeHtml(m.desc)}</li>`)}\n</ol>
+${h2(c.question)}
+${para(c.answer)}
+<h2>What do you get?</h2>
+<table>
+<thead><tr><th>Deliverable</th><th>What it covers</th><th>What it's for</th></tr></thead>
+<tbody>
+${p.deliverables.map((d, i) => `<tr><th scope="row">${escapeHtml(d.title)}</th><td>${escapeHtml(d.desc)}</td><td>${escapeHtml(c.uses[i])}</td></tr>`).join('\n')}
+</tbody>
+</table>
+${c.section ? `${h2(c.section.title, c.section.id)}\n${c.section.paragraphs.map(para).join('\n')}\n${links(c.section.links)}\n` : ''}<h2>How does it work?</h2>
+<ol>\n${p.methodology.map((m) => `<li><strong>${escapeHtml(m.title)}.</strong> ${escapeHtml(m.desc)}</li>`).join('\n')}\n</ol>
 ${markdownToHtml(p.editorial)}
+<h2>Who is it for?</h2>
+${para(c.who)}
+${c.caseStudy ? `<h2>Where have we done this?</h2>\n${para(c.caseStudy.text)}\n${links([[`Read the ${c.caseStudy.label}`, c.caseStudy.href]])}\n` : ''}<h2>Frequently asked questions</h2>
+${c.faqs.map(([q, a]) => `<h3>${escapeHtml(q)}</h3>\n${para(a)}`).join('\n')}
+<h2>Related reading</h2>
+${links(c.related)}
+<p>Last updated: <time datetime="${CAPABILITIES_UPDATED}">${CAPABILITIES_UPDATED}</time></p>
 </article>
 <p><a href="/capabilities">All capabilities</a> · <a href="/">Hyphening Media home</a></p>`);
 }
@@ -206,6 +225,57 @@ export function blogPostJsonLd(pathname) {
   // Escape "<" so post text can't close the script tag.
   const json = JSON.stringify(articleSchema(p)).replace(/</g, '\\u003c');
   return `<script type="application/ld+json" id="article-jsonld" data-slug="${escapeHtml(p.slug)}">${json}</script>`;
+}
+
+// Details VideoObject markup needs that a bare YouTube link doesn't carry. Add an
+// entry here when a case study gets a new video; one without an entry still
+// plays on the page, just without the markup.
+const VIDEO_META = {
+  xlSKyNNsRM8: {
+    name: 'DentAlchemy dental clinic, Hennur',
+    description: 'A short video of the DentAlchemy dental clinic in Hennur, Bengaluru, from the DentAlchemy case study by Hyphening Media.',
+    uploadDate: '2026-10-08T00:32:11-07:00',
+    duration: 'PT29S',
+  },
+};
+
+/**
+ * VideoObject JSON-LD for the video a page shows: the first case-study video on
+ * the homepage (the same pick as dynamic-sections.js) or a case study's own.
+ */
+export function videoJsonLd(pathname) {
+  const m = pathname.match(/^\/case-studies\/([^/]+)$/);
+  if (pathname !== '/' && !m) return '';
+  let slug = null;
+  try {
+    slug = m && decodeURIComponent(m[1]);
+  } catch {
+    return '';
+  }
+  const rows = safeQuery(() => (slug
+    ? db.prepare(`SELECT video_embed_urls FROM case_studies WHERE slug = ? AND status = 'published'`).all(slug)
+    : db.prepare(`SELECT video_embed_urls FROM case_studies WHERE status = 'published' ORDER BY published_at DESC, created_at DESC`).all()
+  ), 'video json-ld') || [];
+  for (const row of rows) {
+    let url;
+    try {
+      [url] = JSON.parse(row.video_embed_urls || '[]');
+    } catch {
+      continue;
+    }
+    if (!url) continue;
+    const id = String(url).match(/(?:youtu\.be\/|\/(?:shorts|embed|live)\/|[?&]v=)([\w-]{11})/)?.[1];
+    const video = id && Object.hasOwn(VIDEO_META, id) && VIDEO_META[id];
+    if (!video) return '';
+    return `<script type="application/ld+json" id="video-jsonld">${JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'VideoObject',
+      ...video,
+      thumbnailUrl: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+      embedUrl: `https://www.youtube-nocookie.com/embed/${id}`,
+    }).replace(/</g, '\\u003c')}</script>`;
+  }
+  return '';
 }
 
 const SITE_URL = 'https://hypheningmedia.com';

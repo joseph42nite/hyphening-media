@@ -355,6 +355,9 @@ h1,h2,h3{ font-weight:400; margin:0; letter-spacing:-.005em; }
   border-color:rgba(224,35,28,.45);
   box-shadow:0 40px 110px rgba(0,0,0,.92), 0 0 75px rgba(224,35,28,.20);
 }
+/* Shorts are 9:16; dynamic-sections.js adds this for /shorts/ links */
+.port-video-fr.is-short{ max-width:360px; margin-inline:auto; padding-top:min(177.78%, 640px); }
+.port-video-cap{ margin:14px 0 0; text-align:center; font-size:.95rem; color:#dfe7e0; }
 .port-video-fr iframe{ position:absolute; inset:0; width:100%; height:100%; border:0; display:block; }
 
 /* — standalone blog preview section, directly after Trusted Growth
@@ -1909,9 +1912,9 @@ html.in-iframe #nav{
 <section class="hero" id="hero" data-cam="0">
   <div class="hero-top">
     <div class="eyebrow" data-rv="fade"><span class="dot"></span> Chapter 00 — Creative Operations</div>
-    <p class="hero-eyebrow" style="font-size:.8rem;letter-spacing:.28em;text-transform:uppercase;opacity:.65;margin:0 0 1rem">Hyphening Media</p>
+    <p class="hero-eyebrow" style="font-size:.8rem;letter-spacing:.28em;text-transform:uppercase;opacity:.65;margin:0 0 1rem">Hyphening Media, Bengaluru</p>
     <h1 class="display h-hero">
-      <span class="sr-only">Hyphening Media — </span>
+      <span class="sr-only">Hyphening Media, Bengaluru: </span>
       <span class="mask-line"><span>Where craft</span></span>
       <span class="mask-line"><span>scales into</span></span>
       <span class="mask-line"><span>performance.</span></span>
@@ -1927,7 +1930,7 @@ html.in-iframe #nav{
       <div class="chip" data-chip="0" data-rv="up" data-cursor><span class="num">01</span>
         <span class="tx"><b>Our Story</b><p>Turn fleeting attention into timeless brand craft.</p></span></div>
       <div class="chip" data-chip="1" data-rv="up" data-cursor><span class="num">02</span>
-        <span class="tx"><b>Portfolio</b><p>1.2B+ views & 2X+ ROAS across D2C, B2B, healthcare & F&B.</p></span></div>
+        <span class="tx"><b>Portfolio</b><p>Client work across D2C, B2B, healthcare & F&B.</p></span></div>
       <div class="chip" data-chip="2" data-rv="up" data-cursor><span class="num">03</span>
         <span class="tx"><b>Capabilities</b><p>End-to-end creative ops from reels to apps.</p></span></div>
       <div class="chip" data-chip="3" data-rv="up" data-cursor><span class="num">04</span>
@@ -1974,8 +1977,8 @@ html.in-iframe #nav{
     </div>
   </div>
   <div class="gate-stats" data-rv="up">
-    <div><b>1.2B+</b><span>Views Gained</span></div>
-    <div><b>2X+</b><span>ROAS Generated</span></div>
+    <div><b>9</b><span>Capabilities</span></div>
+    <div><b>1</b><span>Team, Script to Report</span></div>
     <div><b>20+</b><span>Active Partners</span></div>
     <div><b>4</b><span>Core Verticals</span></div>
   </div>
@@ -2017,57 +2020,58 @@ html.in-iframe #nav{
       <div class="card-fr" data-frame>
         <span class="card-ar"><svg viewBox="0 0 14 14" fill="none"><path d="M3 11 11 3M5 3h6v6" stroke="#dfe7e0" stroke-width="1.3"/></svg></span>
         <i class="glow" style="--gx:80.2%; --gy:23.9%; --gr:22%; --gt:6.1s; --gt2:9.7s; --gc1:rgba(255,142,108,.50); --gc2:rgba(212,56,38,.24)"></i>
-        <div class="card-lab"><div class="card-lab-main"><span class="card-tag">Case Study 01</span><b>D2C Beverage Brand</b><span class="card-client"></span></div><span class="jp">飲料</span></div>
+        <div class="card-lab"><div class="card-lab-main"><span class="card-tag">Case Study 01</span><b>Dr. Divya Sharma</b><span class="card-client"></span></div><span class="jp">実績</span></div>
       </div>
-      <div class="card-meta"><span>0 → 250K Followers · 12.4M Views</span><span>01 / 06</span></div>
+      <div class="card-meta"><span>Healthcare</span><span>01 / 06</span></div>
     </a>
     <a class="card" data-rv="up" data-view="1" data-cursor href="/case-studies" target="_top">
       <div class="card-fr" data-frame>
         <span class="card-ar"><svg viewBox="0 0 14 14" fill="none"><path d="M3 11 11 3M5 3h6v6" stroke="#dfe7e0" stroke-width="1.3"/></svg></span>
         <i class="glow glow--flame" style="--gx:70.5%; --gy:47.2%; --gr:14%; --gt:3.7s; --gt2:5.3s; --gc1:rgba(255,198,124,.62); --gc2:rgba(226,118,40,.30)"></i>
-        <div class="card-lab"><div class="card-lab-main"><span class="card-tag">Case Study 02</span><b>SaaS Thought Leader</b><span class="card-client"></span></div><span class="jp">成長</span></div>
+        <div class="card-lab"><div class="card-lab-main"><span class="card-tag">Case Study 02</span><b>DentAlchemy</b><span class="card-client"></span></div><span class="jp">実績</span></div>
       </div>
-      <div class="card-meta"><span>3X Inbound Leads · 3.1M Reach</span><span>02 / 06</span></div>
+      <div class="card-meta"><span>Healthcare · Google Ads</span><span>02 / 06</span></div>
     </a>
     <a class="card" data-rv="up" data-view="2" data-cursor href="/case-studies" target="_top">
       <div class="card-fr" data-frame>
         <span class="card-ar"><svg viewBox="0 0 14 14" fill="none"><path d="M3 11 11 3M5 3h6v6" stroke="#dfe7e0" stroke-width="1.3"/></svg></span>
         <i class="glow" style="--gx:48.0%; --gy:16.8%; --gr:20%; --gt:7.3s; --gt2:11.2s; --gc1:rgba(255,138,104,.52); --gc2:rgba(208,54,36,.24)"></i>
-        <div class="card-lab"><div class="card-lab-main"><span class="card-tag">Case Study 03</span><b>Fitness Creator Blitz</b><span class="card-client"></span></div><span class="jp">躍進</span></div>
+        <div class="card-lab"><div class="card-lab-main"><span class="card-tag">Case Study 03</span><b>TBC</b><span class="card-client"></span></div><span class="jp">実績</span></div>
       </div>
-      <div class="card-meta"><span>52M+ Views · Top 10 Trending</span><span>03 / 06</span></div>
+      <div class="card-meta"><span>Artist Curation</span><span>03 / 06</span></div>
     </a>
     <a class="card" data-rv="up" data-view="3" data-cursor href="/case-studies" target="_top">
       <div class="card-fr" data-frame>
         <span class="card-ar"><svg viewBox="0 0 14 14" fill="none"><path d="M3 11 11 3M5 3h6v6" stroke="#dfe7e0" stroke-width="1.3"/></svg></span>
         <i class="glow glow--flame" style="--gx:62.5%; --gy:38.2%; --gr:18%; --gt:4.2s; --gt2:7.1s; --gc1:rgba(255,180,90,.58); --gc2:rgba(224,90,30,.26)"></i>
-        <div class="card-lab"><div class="card-lab-main"><span class="card-tag">Case Study 04</span><b>F&B Multi-Location Chain</b><span class="card-client"></span></div><span class="jp">飲食</span></div>
+        <div class="card-lab"><div class="card-lab-main"><span class="card-tag">Case Study 04</span><b>Case studies</b><span class="card-client"></span></div><span class="jp">実績</span></div>
       </div>
-      <div class="card-meta"><span>40% Foot Traffic ↑ · 1.8M Reach</span><span>04 / 06</span></div>
+      <div class="card-meta"><span>View case studies</span><span>04 / 06</span></div>
     </a>
     <a class="card" data-rv="up" data-view="4" data-cursor href="/case-studies" target="_top">
       <div class="card-fr" data-frame>
         <span class="card-ar"><svg viewBox="0 0 14 14" fill="none"><path d="M3 11 11 3M5 3h6v6" stroke="#dfe7e0" stroke-width="1.3"/></svg></span>
         <i class="glow" style="--gx:74.0%; --gy:28.0%; --gr:20%; --gt:5.8s; --gt2:8.9s; --gc1:rgba(255,142,108,.50); --gc2:rgba(212,56,38,.24)"></i>
-        <div class="card-lab"><div class="card-lab-main"><span class="card-tag">Case Study 05</span><b>Healthcare & MedTech Network</b><span class="card-client"></span></div><span class="jp">医療</span></div>
+        <div class="card-lab"><div class="card-lab-main"><span class="card-tag">Case Study 05</span><b>Case studies</b><span class="card-client"></span></div><span class="jp">実績</span></div>
       </div>
-      <div class="card-meta"><span>Healthcare Case Study</span><span>05 / 06</span></div>
+      <div class="card-meta"><span>View case studies</span><span>05 / 06</span></div>
     </a>
     <a class="card" data-rv="up" data-view="5" data-cursor href="/case-studies" target="_top">
       <div class="card-fr" data-frame>
         <span class="card-ar"><svg viewBox="0 0 14 14" fill="none"><path d="M3 11 11 3M5 3h6v6" stroke="#dfe7e0" stroke-width="1.3"/></svg></span>
         <i class="glow glow--flame" style="--gx:52.0%; --gy:22.0%; --gr:16%; --gt:4.9s; --gt2:6.8s; --gc1:rgba(255,198,124,.62); --gc2:rgba(226,118,40,.30)"></i>
-        <div class="card-lab"><div class="card-lab-main"><span class="card-tag">Case Study 06</span><b>E-Commerce DTC Fashion</b><span class="card-client"></span></div><span class="jp">服飾</span></div>
+        <div class="card-lab"><div class="card-lab-main"><span class="card-tag">Case Study 06</span><b>Case studies</b><span class="card-client"></span></div><span class="jp">実績</span></div>
       </div>
-      <div class="card-meta"><span>85M+ Views</span><span>06 / 06</span></div>
+      <div class="card-meta"><span>View case studies</span><span>06 / 06</span></div>
     </a>
   </div>
 
   <!-- hidden until a real reel URL is set below — avoids shipping an empty iframe -->
   <div class="port-video" data-rv="up" style="display:none">
     <div class="port-video-fr">
-      <iframe src="about:blank" title="Hyphening Media — Case Study Reel" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+      <iframe src="about:blank" title="Hyphening Media case study video" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
     </div>
+    <p class="port-video-cap"></p>
   </div>
 </section>
 
@@ -2098,9 +2102,9 @@ html.in-iframe #nav{
         <img src="/capabilities/content-strategy.webp" alt="Open notebook showing a brand strategy blueprint beside a fountain pen, for Hyphening Media content strategy" width="1672" height="941" loading="lazy" decoding="async">
         <span class="card-ar"><svg viewBox="0 0 14 14" fill="none"><path d="M3 11 11 3M5 3h6v6" stroke="#dfe7e0" stroke-width="1.3"/></svg></span>
         <i class="glow" style="--gx:78%; --gy:26%; --gr:20%; --gt:6.1s; --gt2:9.7s; --gc1:rgba(255,142,108,.50); --gc2:rgba(212,56,38,.24)"></i>
-        <div class="card-lab"><div class="card-lab-main"><span class="card-tag">Pillar 01</span><b>Content Strategy</b><span class="card-client">Viral Hooks &amp; Scheduling</span></div><span class="jp">戦略</span></div>
+        <div class="card-lab"><div class="card-lab-main"><span class="card-tag">Pillar 01</span><b>Content Strategy</b><span class="card-client">Plans, Scripts &amp; Scheduling</span></div><span class="jp">戦略</span></div>
       </div>
-      <div class="card-meta"><span>Viral Hooks &amp; Sched</span><span>01 / 09</span></div>
+      <div class="card-meta"><span>Plans &amp; Scripts</span><span>01 / 09</span></div>
     </a>
 
     <a class="card" data-rv="up" data-cursor href="/capabilities/video-production" target="_top">
@@ -2701,7 +2705,7 @@ html.in-iframe #nav{
     <div class="foot-brand">
       <img src="secret-pathways-assets/hyphening-logo.png" alt="Hyphening Media"
            width="422" height="166" loading="lazy" decoding="async">
-      <p>Hyphening Media is a creative operations and marketing performance agency scaling D2C, B2B, F&B, and healthcare brands through data-driven content engines, video production, and bespoke web apps.</p>
+      <p>Hyphening Media, Bengaluru, is a creative operations and marketing performance agency scaling D2C, B2B, F&B, and healthcare brands through data-driven content engines, video production, and bespoke web apps.</p>
     </div>
     <div><h4>Navigation</h4><ul>
       <li><a href="#gate" data-cursor>Our Story</a></li>
@@ -2717,7 +2721,7 @@ html.in-iframe #nav{
     </ul></div>
   </div>
   <div class="foot-base">
-    <span>© 2026 Hyphening Media — All rights reserved.</span>
+    <span>© 2026 Hyphening Media, Bengaluru. All rights reserved.</span>
     <span class="jp">一期一会 — いちごいちえ</span>
     <span>Nikoo, Bharatiya City, Bengaluru 560064</span>
   </div>

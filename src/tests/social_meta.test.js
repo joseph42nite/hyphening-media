@@ -2,7 +2,8 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import db from '../../database.js';
-import { injectSocialMeta, prerenderPath } from '../services/prerender.js';
+import { injectSocialMeta, prerenderPath, videoJsonLd } from '../services/prerender.js';
+import { PILLARS_LIST } from '../../frontend/src/data/pillarsData.js';
 
 const SLUG = `og-test-${Date.now()}`;
 const SHELL = fs.readFileSync(path.resolve('frontend/index.html'), 'utf8');
@@ -75,7 +76,7 @@ describe('served HTML for blog, case study and capability pages', () => {
     ['/blog', 'Journal &amp; Insights — Hyphening Media | Marketing &amp; Creative Operations'],
     [`/blog/${SLUG2}`, 'Meta Title — Hyphening Media', 'Meta description.'],
     ['/capabilities', 'Nine Pillars of Growth — Hyphening Media Capabilities'],
-    ['/capabilities/content-strategy', 'Content Strategy — Hyphening Media Capabilities'],
+    ['/capabilities/content-strategy', 'Content Strategy Services in Bengaluru | Hyphening Media'],
   ];
 
   it('each page has its own title and description, not the homepage\'s', () => {
@@ -101,5 +102,46 @@ describe('served HTML for blog, case study and capability pages', () => {
   it('listing pages stay og:type website', () => {
     expect(meta(serve('/blog'), 'og:type')).toBe('website');
     expect(meta(serve('/capabilities/content-strategy'), 'og:type')).toBe('article');
+  });
+});
+
+describe('capability copy', () => {
+  it('every pillar has the full plain-language copy, in both the data and the served HTML', () => {
+    for (const p of PILLARS_LIST) {
+      expect(p.content.uses, p.slug).toHaveLength(p.deliverables.length);
+      expect(p.seo.title.length, p.slug).toBeLessThanOrEqual(65);
+      const words = p.content.answer.split(/\s+/).length;
+      expect(words, `${p.slug} answer`).toBeGreaterThanOrEqual(40);
+      expect(words, `${p.slug} answer`).toBeLessThanOrEqual(60);
+      const html = prerenderPath(`/capabilities/${p.slug}`);
+      expect(html.match(/<h1>/g), p.slug).toHaveLength(1);
+      expect(html, p.slug).not.toMatch(/undefined|\[object/);
+      expect(html.replace(/<[^>]*>/g, ' ').split(/\s+/).length, `${p.slug} length`).toBeGreaterThan(600);
+    }
+  });
+});
+
+describe('videoJsonLd', () => {
+  const VSLUG = `video-test-${Date.now()}`;
+  const add = (slug, urls) => db.prepare(
+    `INSERT INTO case_studies (title, slug, content, video_embed_urls, status, published_at) VALUES ('V', ?, 'Body', ?, 'published', '2999-01-01')`
+  ).run(slug, JSON.stringify(urls));
+  afterAll(() => {
+    db.prepare('DELETE FROM case_studies WHERE slug LIKE ?').run(`${VSLUG}%`);
+  });
+
+  it('marks up a known video on its case study and the homepage only', () => {
+    add(VSLUG, ['https://youtube.com/shorts/xlSKyNNsRM8?si=abc']);
+    for (const path of [`/case-studies/${VSLUG}`, '/']) {
+      const data = JSON.parse(videoJsonLd(path).replace(/<[^>]*>/g, ''));
+      expect(data).toMatchObject({ '@type': 'VideoObject', embedUrl: 'https://www.youtube-nocookie.com/embed/xlSKyNNsRM8' });
+      expect(data.uploadDate).toBeTruthy();
+    }
+    expect(videoJsonLd('/blog')).toBe('');
+  });
+
+  it('emits nothing for a video we hold no details for', () => {
+    add(`${VSLUG}-b`, ['https://youtu.be/aaaaaaaaaaa']);
+    expect(videoJsonLd(`/case-studies/${VSLUG}-b`)).toBe('');
   });
 });

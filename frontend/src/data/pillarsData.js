@@ -1,3 +1,5 @@
+import { CAPABILITY_CONTENT } from './capabilityContent.js';
+
 export const PILLARS_LIST = [
   {
     slug: 'content-strategy',
@@ -5,12 +7,10 @@ export const PILLARS_LIST = [
     kanji: '戦略',
     kanjiRomaji: 'SENRYAKU',
     title: 'Content Strategy',
-    tagline: 'Viral Hooks, Algorithmic Cadence & Retention Engineering',
+    tagline: 'Monthly plans, scripts and hooks built around what your customers ask',
     summary: 'We build monthly editorial calendars, high-retention script formulas, and platform-native distribution loops engineered to capture immediate attention and compound organic reach.',
     image: '/capabilities/content-strategy.webp',
     accentColor: '#e0231c',
-    heroStat: '65%+',
-    heroStatLabel: 'Average Watch Duration Target',
     deliverables: [
       {
         title: '30-Day Omnichannel Roadmap',
@@ -47,7 +47,7 @@ export const PILLARS_LIST = [
       {
         step: '03',
         title: 'Systematic Production Blueprint',
-        desc: 'We package shoots into high-efficiency batch days, delivering 30 to 60 multi-format assets per filming session.'
+        desc: 'We package shoots into high-efficiency batch days, so one session produces many different assets.'
       },
       {
         step: '04',
@@ -56,11 +56,6 @@ export const PILLARS_LIST = [
       }
     ],
     techStack: ['Notion Enterprise', 'TubeBuddy', 'VidIQ', 'Meta Insights', 'Custom Python Trend Scrapers'],
-    metrics: [
-      { value: '> 65%', label: 'Watch Completion Rate' },
-      { value: '3.2X', label: 'Average Organic Reach Surge' },
-      { value: '< 24hr', label: 'Trend-to-Production Velocity' }
-    ],
     editorial: `
 ### Why Most Content Strategies Fail
 
@@ -96,8 +91,6 @@ By standardizing this architecture across every asset, our partners transform er
     summary: 'End-to-end cinematic short-form and long-form video execution — from pre-production storyboarding and on-site direction to color grading, sound design, and kinetic motion graphics.',
     image: '/capabilities/video-production.webp',
     accentColor: '#e0231c',
-    heroStat: '4K DCI',
-    heroStatLabel: 'Cinema Grade 10-bit Color Capture',
     deliverables: [
       {
         title: 'On-Location & Studio 4K Filming',
@@ -143,11 +136,6 @@ By standardizing this architecture across every asset, our partners transform er
       }
     ],
     techStack: ['DaVinci Resolve Studio', 'Adobe Premiere Pro', 'After Effects', 'Sony FX Cinema Line', 'Sennheiser & Rode Pro Audio'],
-    metrics: [
-      { value: '4K 10-bit', label: 'Color Depth Standards' },
-      { value: '> 85%', label: 'Sound-On Audience Engagement' },
-      { value: '48hr', label: 'Fast-Track First Cut Turnaround' }
-    ],
     editorial: `
 ### Cinematic Polish Meets Social Pacing
 
@@ -183,8 +171,6 @@ This relentless visual momentum creates a hypnotic viewing experience that locks
     summary: 'End-to-end multi-platform operations across Instagram, YouTube and LinkedIn with proactive community nurturing, daily posting, and real-time algorithmic adaptation.',
     image: '/capabilities/social-media-ops.webp',
     accentColor: '#e0231c',
-    heroStat: '24/7',
-    heroStatLabel: 'Community Response & Channel Governance',
     deliverables: [
       {
         title: 'Omnichannel Daily Publishing',
@@ -192,7 +178,7 @@ This relentless visual momentum creates a hypnotic viewing experience that locks
       },
       {
         title: 'Proactive Community Nurturing',
-        desc: 'Engaging high-value comments within 15 minutes of posting to trigger early platform velocity and community warmth.'
+        desc: 'Replying to comments soon after posting to trigger early platform velocity and community warmth.'
       },
       {
         title: 'Inbound Direct Message Funneling',
@@ -230,11 +216,6 @@ This relentless visual momentum creates a hypnotic viewing experience that locks
       }
     ],
     techStack: ['Metricool Enterprise', 'Meta Business Suite', 'YouTube Studio', 'LinkedIn Sales Navigator', 'Notion Channel CRM'],
-    metrics: [
-      { value: '240%', label: 'Avg Engagement Rate Uplift' },
-      { value: '< 15min', label: 'First-Wave Response Velocity' },
-      { value: '180%', label: 'Inbound Lead Qualified Inquiries' }
-    ],
     editorial: `
 ### Beyond Scheduling: Active Social Operations
 
@@ -264,8 +245,6 @@ Follower count is an ego metric; qualified conversations are enterprise revenue.
     summary: 'Bespoke web applications, high-converting digital storefronts, and immersive interactive 3D landing experiences built with React, Next.js, Three.js, and headless CMS integrations.',
     image: '/capabilities/web-development.webp',
     accentColor: '#e0231c',
-    heroStat: '95+',
-    heroStatLabel: 'Google Core Web Vitals Benchmark',
     deliverables: [
       {
         title: 'Custom React & Next.js Platforms',
@@ -311,11 +290,6 @@ Follower count is an ego metric; qualified conversations are enterprise revenue.
       }
     ],
     techStack: ['React', 'Next.js', 'TypeScript', 'Three.js / WebGL', 'Tailwind CSS', 'PostgreSQL', 'Node.js', 'Cloudflare Edge'],
-    metrics: [
-      { value: '< 0.8s', label: 'First Contentful Paint (FCP)' },
-      { value: '100%', label: 'Responsive Device Compatibility' },
-      { value: '+38%', label: 'Average Conversion Lift Over Legacy' }
-    ],
     editorial: `
 ### Digital Flagships Built to Command Respect
 
@@ -345,8 +319,6 @@ Search engines and prospective clients have zero patience. Every 100 millisecond
     summary: 'Native iOS, Android, and cross-platform mobile solutions designed for frictionless UX, push notification retention engines, and mission-critical backend scalability.',
     image: '/capabilities/app-development.webp',
     accentColor: '#e0231c',
-    heroStat: '99.9%',
-    heroStatLabel: 'Crash-Free Session Target',
     deliverables: [
       {
         title: 'Cross-Platform React Native & Flutter',
@@ -392,11 +364,6 @@ Search engines and prospective clients have zero patience. Every 100 millisecond
       }
     ],
     techStack: ['React Native', 'Expo', 'Flutter', 'Swift / Kotlin', 'Supabase', 'Firebase Cloud Messaging', 'RevenueCat'],
-    metrics: [
-      { value: '99.9%', label: 'Crash-Free User Sessions' },
-      { value: '4.8★', label: 'Average Client App Store Rating' },
-      { value: '42%', label: 'Day-30 Cohort Retention Target' }
-    ],
     editorial: `
 ### Native Polish for High-Retention Mobile Products
 
@@ -415,12 +382,10 @@ A successful mobile app must handle explosive user growth without server degrada
     kanji: '解析',
     kanjiRomaji: 'KAISEKI',
     title: 'Performance Analytics',
-    tagline: 'Real Attribution, Conversion Funnels & CAC Optimization',
+    tagline: 'Know which marketing brings in customers, and what each one costs',
     summary: 'No vanity numbers. We build robust server-side attribution, custom BI dashboards, and funnel analytics to reveal true customer acquisition costs, lifetime value, and return on ad spend.',
     image: '/capabilities/performance-analytics.webp',
     accentColor: '#e0231c',
-    heroStat: '100%',
-    heroStatLabel: 'Server-Side Attribution Hygiene',
     deliverables: [
       {
         title: 'Server-Side Tracking (GTM & CAPI)',
@@ -452,7 +417,7 @@ A successful mobile app must handle explosive user growth without server degrada
       {
         step: '02',
         title: 'Server-Side Pipeline Deployment',
-        desc: 'Deploying cloud server containers with hashed customer parameters for 100% compliant, first-party data capture.'
+        desc: 'Deploying cloud server containers with hashed customer parameters for first-party data capture.'
       },
       {
         step: '03',
@@ -466,11 +431,6 @@ A successful mobile app must handle explosive user growth without server degrada
       }
     ],
     techStack: ['Google Tag Manager Server', 'Meta CAPI', 'GA4', 'Mixpanel', 'Looker Studio', 'PostHog', 'BigQuery'],
-    metrics: [
-      { value: '98%+', label: 'Attribution Match Rate' },
-      { value: '-28%', label: 'Blended CAC Reduction' },
-      { value: '100%', label: 'First-Party Data Ownership' }
-    ],
     editorial: `
 ### Escaping the Vanity Metric Trap
 
@@ -489,7 +449,7 @@ When your attribution is accurate, scaling ad spend ceases to be a gamble. You k
     kanji: '統合',
     kanjiRomaji: 'TOGO',
     title: 'Campaign Management',
-    tagline: 'Paid Performance, Omnichannel Funnels & Scaled ROAS',
+    tagline: 'Paid campaigns judged on enquiries, bookings and cost per acquisition',
     summary: 'End-to-end paid media campaigns across Meta, Google Ads and YouTube — combining algorithmic bidding strategies with relentless creative A/B testing.',
     image: '/capabilities/campaign-management.webp',
     accentColor: '#e0231c',
@@ -500,7 +460,7 @@ When your attribution is accurate, scaling ad spend ceases to be a gamble. You k
       },
       {
         title: 'High-Volume Creative Sandbox Testing',
-        desc: 'Deploying 10 to 20 creative iterations weekly — testing hooks, visual angles, sound design, and text callouts.'
+        desc: 'Running new creative variations regularly, testing hooks, visual angles, sound design, and text callouts.'
       },
       {
         title: 'Audience Segmentation & Retargeting',
@@ -538,10 +498,6 @@ When your attribution is accurate, scaling ad spend ceases to be a gamble. You k
       }
     ],
     techStack: ['Meta Ads Manager', 'Google Ads 360', 'Triple Whale', 'Hyros', 'Stripe Sigma'],
-    metrics: [
-      { value: '-32%', label: 'CPA Reduction via Creative Testing' },
-      { value: '10-20', label: 'Fresh Creative Assets Tested Weekly' }
-    ],
     editorial: `
 ### Creative is the New Targeting
 
@@ -571,8 +527,6 @@ We combine high-volume cinema-grade video production with rigorous quantitative 
     summary: 'From strategic positioning and core narrative to typography, color tokens, and comprehensive brand books — we create unmistakable visual and verbal identities built to endure.',
     image: '/capabilities/brand-development.webp',
     accentColor: '#e0231c',
-    heroStat: '100%',
-    heroStatLabel: 'Bespoke Visual & Verbal System',
     deliverables: [
       {
         title: 'Brand Archetype & Positioning Matrix',
@@ -618,11 +572,6 @@ We combine high-volume cinema-grade video production with rigorous quantitative 
       }
     ],
     techStack: ['Figma', 'Adobe Illustrator', 'Photoshop', 'Glyphs', 'Brandfolder', 'Pitch'],
-    metrics: [
-      { value: '100%', label: 'Original Identity Ownership' },
-      { value: 'Premium', label: 'Pricing Power Multiplier' },
-      { value: 'Zero', label: 'Visual Drift Across Channels' }
-    ],
     editorial: `
 ### Brand is What Commands the Premium
 
@@ -652,8 +601,6 @@ Trends fade rapidly; timeless design principles endure. Our brand development pr
     summary: 'Earned media strategies that establish unquestioned market authority. We secure high-impact press coverage, founder profiles, podcast placements, and industry recognition.',
     image: '/capabilities/news-media-pr.webp',
     accentColor: '#e0231c',
-    heroStat: 'Tier-1',
-    heroStatLabel: 'Editorial & Wire Media Placements',
     deliverables: [
       {
         title: 'Targeted Tier-1 Editorial Outreach',
@@ -685,7 +632,7 @@ Trends fade rapidly; timeless design principles endure. Our brand development pr
       {
         step: '02',
         title: 'Targeted Media Roster Building',
-        desc: 'Curating an exclusive list of journalists who actively write about your sector, ensuring zero spam and high reply rates.'
+        desc: 'Curating an exclusive list of journalists who actively write about your sector, so every pitch is relevant.'
       },
       {
         step: '03',
@@ -699,11 +646,6 @@ Trends fade rapidly; timeless design principles endure. Our brand development pr
       }
     ],
     techStack: ['Muck Rack', 'Cision PR Newswire', 'HARO / Connectively', 'Google Alerts', 'Notion PR CRM'],
-    metrics: [
-      { value: 'Tier-1', label: 'Press Reach & Media Placements' },
-      { value: 'High DA', label: 'Editorial Authority Backlinks' },
-      { value: '3.5X', label: 'Inbound Sales Conversion Trust Lift' }
-    ],
     editorial: `
 ### Earned Media: The Ultimate Trust Multiplier
 
@@ -717,6 +659,12 @@ A press feature that lives and dies in a single day is a wasted opportunity. We 
 `
   }
 ];
+
+// Attach the plain-language copy; seo set there fills in for pillars without their own.
+PILLARS_LIST.forEach((p) => {
+  p.content = CAPABILITY_CONTENT[p.slug];
+  p.seo = p.seo || p.content.seo;
+});
 
 export const PILLARS_BY_SLUG = PILLARS_LIST.reduce((acc, p) => {
   acc[p.slug] = p;
