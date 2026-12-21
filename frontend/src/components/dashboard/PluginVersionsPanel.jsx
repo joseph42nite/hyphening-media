@@ -3,7 +3,7 @@ import { api, card, muted, label } from './blogMonitorShared.js';
 
 /**
  * The open-source plugins a monitor runs on (claude-seo, claude-blog and
- * marketing-skills in the SEO Monitor, claude-ads in the Ads Monitor;
+ * marketing-skills in the SEO Monitor, paid-ads in the Ads Monitor;
  * marketing-skills shows as "not installed yet" until it is): installed vs latest, Q's weekly
  * review, and one Update & test button. The Mac's plugin_update_worker does
  * the update, checks our skills are still there, rebuilds, runs one smoke
@@ -43,6 +43,8 @@ const btn = (primary, disabled) => ({
   border: `1px solid ${primary ? 'var(--accent)' : 'var(--border-color)'}`,
   background: primary ? 'var(--accent-glow)' : 'transparent', color: 'var(--text-primary)',
 });
+// claude-ads was renamed paid-ads in 3.0.0; its key on the server kept the old name.
+const nameOf = (p) => p.display_name || p.plugin;
 const when = (t) => (t ? new Date(`${String(t).replace(' ', 'T')}Z`).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '');
 
 export default function PluginVersionsPanel({ monitor, showToast, isAdmin = true }) {
@@ -67,11 +69,11 @@ export default function PluginVersionsPanel({ monitor, showToast, isAdmin = true
     const how = p.vendored
       ? 'The Mac re-copies upstream on a local branch, checks the skills and tools the Reel Lab uses are still there and runs the Reel Lab tests. The live copy is not touched and nothing is pushed: you read the branch and push it.'
       : 'The Mac updates it, checks every skill our workers call is still there, runs one smoke check and rolls back on any failure. It waits for running SEO, ads and blog runs, and never runs during the night runs.';
-    if (!window.confirm(`Update ${p.plugin} ${p.installed_label} → ${p.latest_label}? ${reviewLine}\n\n${how}`)) return;
+    if (!window.confirm(`Update ${nameOf(p)} ${p.installed_label} → ${p.latest_label}? ${reviewLine}\n\n${how}`)) return;
     setBusy(p.plugin);
     try {
       const r = await api(`/api/plugins/${p.plugin}/update`, { method: 'POST', body: '{}' });
-      showToast?.(r.starts === 'now' ? `${p.plugin} update queued; the Mac starts it now` : `${p.plugin} update queued; it starts ${r.starts}`, 'success');
+      showToast?.(r.starts === 'now' ? `${nameOf(p)} update queued; the Mac starts it now` : `${nameOf(p)} update queued; it starts ${r.starts}`, 'success');
       load();
     } catch (err) {
       showToast?.(err.message, 'error');
@@ -95,8 +97,8 @@ export default function PluginVersionsPanel({ monitor, showToast, isAdmin = true
     const reported = data.plugins.map(p => p.status_reported_at).filter(Boolean).sort().pop();
     return (
       <p style={{ ...muted, margin: '0 0 12px' }}>
-        Plugins up to date: {data.plugins.filter(p => !p.not_installed).map(p => `${p.plugin} ${p.installed_label || '?'}`).join(' · ')}
-        {data.plugins.filter(p => p.not_installed).map(p => ` · ${p.plugin} not installed yet${p.latest_version ? ` (latest ${p.latest_version}${p.review_current && p.review_verdict ? `, Q: ${VERDICT[p.review_verdict]?.text}` : ', not reviewed yet'})` : ''}`).join('')}
+        Plugins up to date: {data.plugins.filter(p => !p.not_installed).map(p => `${nameOf(p)} ${p.installed_label || '?'}`).join(' · ')}
+        {data.plugins.filter(p => p.not_installed).map(p => ` · ${nameOf(p)} not installed yet${p.latest_version ? ` (latest ${p.latest_version}${p.review_current && p.review_verdict ? `, Q: ${VERDICT[p.review_verdict]?.text}` : ', not reviewed yet'})` : ''}`).join('')}
         {data.plugins.some(p => p.status_stale) && ` (Mac last reported ${reported ? when(reported) : 'never'})`}
       </p>
     );
@@ -117,7 +119,7 @@ export default function PluginVersionsPanel({ monitor, showToast, isAdmin = true
           <div key={p.plugin} style={{ borderTop: '1px solid var(--border-color)', padding: '10px 0' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <strong>{p.plugin}</strong>
+                <strong>{nameOf(p)}</strong>
                 <span style={{ fontSize: '0.85rem' }}>
                   {p.installed_label || '?'}
                   {p.behind && <> → <strong style={{ color: '#facc15' }}>{p.latest_label}</strong></>}

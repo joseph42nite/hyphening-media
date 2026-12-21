@@ -82,7 +82,7 @@ The server's full list is in `.env.example`.
 
 ## 5. Claude Code plugins and the claude-seo runtime
 
-1. Copy `~/agent-setup/claude/settings.json` to `~/.claude/settings.json` and start `claude` once; claude-seo, claude-blog and claude-ads install from their marketplaces.
+1. Copy `~/agent-setup/claude/settings.json` to `~/.claude/settings.json` and start `claude` once; claude-seo, claude-blog and paid-ads install from their marketplaces.
 2. Check `~/.claude/settings.json` has `env.CLAUDE_SEO_DATA_DIR` set to `~/.claude/plugins/data/claude-seo-agricidaniel-claude-seo`. Without it, skills pick up a stale runtime with no Chromium.
 3. Build claude-seo's Python runtime for the version Claude Code runs (see `installPath` in `~/.claude/plugins/installed_plugins.json`):
 

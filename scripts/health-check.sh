@@ -90,7 +90,7 @@ system.append((OK, "Claude CLI", claude_bin) if claude_bin else (BLOCKED, "Claud
 plugin_ids = {
     "claude-seo plugin": "claude-seo@agricidaniel-claude-seo",
     "claude-blog plugin": "claude-blog@agricidaniel-blog",
-    "claude-ads plugin": "claude-ads@ai-marketing-hub-claude-ads",
+    "paid-ads plugin": "paid-ads@ai-marketing-hub-claude-ads",
 }
 try:
     installed = json.load(open(f"{HOME}/.claude/plugins/installed_plugins.json")).get("plugins", {})

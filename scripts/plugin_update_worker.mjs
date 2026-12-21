@@ -356,7 +356,7 @@ export async function smokeCheck(job, root) {
     if (job.plugin === 'claude-ads') {
       const out = await runClaude({
         bin: CLAUDE_BIN, model: MODEL, cwd: dir, allowedTools: 'Skill,Read,Glob,Grep', timeoutMs: 10 * MIN,
-        prompt: 'Use the `ads-math` skill from the claude-ads plugin. A product sells for 100 at a 40% gross margin. '
+        prompt: 'Use the `paid-ads:ads-math` skill from the paid-ads plugin. A product sells for 100 at a 40% gross margin. '
           + 'What is the break-even CPA? Answer with one line of JSON as the last line: {"ok": true, "break_even_cpa": <number>, "skill_used": "<name>"}',
       });
       const j = lastJson(out);

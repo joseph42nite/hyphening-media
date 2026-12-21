@@ -40,9 +40,12 @@ export const PLUGINS = {
     label: 'Blog drafts',
     monitors: ['seo'],
   },
+  // 3.0.0 renamed the plugin to paid-ads. The key stays claude-ads: it is the
+  // plugin_status primary key, and the repo and marketplace kept the old name.
   'claude-ads': {
     repo: 'AgriciDaniel/claude-ads',
-    install_id: 'claude-ads@ai-marketing-hub-claude-ads',
+    display_name: 'paid-ads',
+    install_id: 'paid-ads@ai-marketing-hub-claude-ads',
     marketplace: 'ai-marketing-hub-claude-ads',
     label: 'Ads Monitor',
     monitors: ['ads'],
