@@ -34,7 +34,7 @@
  *   GET  /api/accounts/statements/imports
  *   GET  /api/accounts/bank-lines?status=unreconciled|matched
  *   GET  /api/accounts/bank-lines/:id/candidates
- *   POST /api/accounts/bank-lines/:id/match     { invoice_id, resolution }
+ *   POST /api/accounts/bank-lines/:id/match     { invoice_id, resolution }   (an open invoice, or one marked paid by hand)
  *   POST /api/accounts/bank-lines/:id/unmatch
  *   GET  /api/accounts/differences
  *   POST /api/accounts/differences/draft-query  { kind, invoice_id?, bank_line_id? }  (nothing is sent)
@@ -363,6 +363,9 @@ router.get('/bank-lines/:id/candidates', handle((req) => {
     // Every other open invoice, for a payment none of the suggestions fits.
     open_invoices: billing.listInvoices(db, { status: 'open' }).filter(i => i.currency === line.currency)
       .map(i => ({ id: i.id, invoice_no: i.invoice_no, client_name: i.client_name, balance_paise: i.balance_paise, balance_text: i.balance_text, due_on: i.due_on })),
+    // Invoices marked paid by hand, with no bank payment behind them yet.
+    paid_invoices: recon.unprovenInvoices(db).filter(i => i.currency === line.currency)
+      .map(i => ({ id: i.id, invoice_no: i.invoice_no, client_name: i.client_name, balance_paise: i.unproven_paise, balance_text: money(i.unproven_paise, i.currency), issued_on: i.issued_on, marked_paid: true })),
     resolutions: recon.RESOLUTIONS.map(r => ({ value: r, label: recon.RESOLUTION_LABEL[r] })),
   };
 }));

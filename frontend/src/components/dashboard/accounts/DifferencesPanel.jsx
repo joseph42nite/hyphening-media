@@ -11,7 +11,7 @@ import { api, post, card, muted, pill, input, smallBtn, inr, day } from './accou
 const KIND = {
   short: { title: 'Paid short', color: '#facc15', note: 'Still owed after the payment we matched.' },
   over: { title: 'Paid over', color: '#60a5fa', note: 'More arrived than the invoice asked for.' },
-  unidentified: { title: 'Fits no invoice', color: '#a5b4fc', note: 'Money in the bank that matches no open invoice.' },
+  unidentified: { title: 'Fits no invoice', color: '#a5b4fc', note: 'Money in the bank that matches no invoice.' },
 };
 
 function Draft({ diff, onClose, showToast }) {
