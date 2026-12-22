@@ -341,8 +341,40 @@ h1,h2,h3{ font-weight:400; margin:0; letter-spacing:-.005em; }
   border-radius:inherit;
 }
 
-/* — chapter II: playable reel beneath the portfolio cards */
+/* — chapter II: a sideways row of every case-study video beneath the cards.
+   The auto margins on the end items centre the row while it fits and fall
+   to zero once it overflows, so it then starts at the left edge and swipes. */
 .port-video{ margin-top:clamp(28px,4.5vw,64px); }
+.port-reel{
+  display:flex; align-items:flex-start; gap:clamp(14px,2vw,26px);
+  overflow-x:auto; overscroll-behavior-x:contain; scroll-snap-type:x mandatory;
+  scroll-padding-inline:var(--pad); padding:6px var(--pad) 34px;
+  margin-inline:calc(var(--pad) * -1); scrollbar-width:none; -webkit-overflow-scrolling:touch;
+}
+.port-reel::-webkit-scrollbar{ display:none; }
+.port-reel-item:first-child{ margin-left:auto; }
+.port-reel-item:last-child{ margin-right:auto; }
+.port-reel-item{ flex:0 0 auto; width:clamp(280px,78vw,640px); scroll-snap-align:start; margin:0; }
+.port-reel-item.is-short{ width:clamp(200px,58vw,300px); }
+.port-reel-item .port-video-fr{ padding-top:56.25%; }
+.port-reel-item.is-short .port-video-fr{ padding-top:177.78%; }
+.port-poster{ position:absolute; inset:0; width:100%; height:100%; padding:0; border:0; cursor:pointer;
+  background:#06080c; color:#fff; display:block; }
+.port-poster img{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; }
+.port-poster::after{ content:''; position:absolute; inset:0; background:linear-gradient(180deg,rgba(3,6,9,0) 55%,rgba(3,6,9,.55)); }
+.port-play{ position:absolute; left:50%; top:50%; z-index:1; width:64px; height:64px; margin:-32px 0 0 -32px;
+  border-radius:50%; background:rgba(224,35,28,.9); box-shadow:0 0 34px rgba(224,35,28,.45);
+  display:grid; place-items:center; transition:transform .3s var(--ease-out); }
+.port-play::before{ content:''; margin-left:5px; border-style:solid; border-width:11px 0 11px 18px;
+  border-color:transparent transparent transparent #fff; }
+.port-poster:hover .port-play,.port-poster:focus-visible .port-play{ transform:scale(1.08); }
+.port-reel-nav{ display:flex; justify-content:flex-end; gap:10px; margin-top:-14px; }
+.port-reel-nav[hidden]{ display:none; }
+.port-reel-btn{ width:42px; height:42px; border-radius:50%; border:1px solid rgba(223,231,224,.22);
+  background:rgba(6,8,12,.6); color:#dfe7e0; font-size:18px; cursor:pointer; }
+.port-reel-btn:hover{ border-color:rgba(224,35,28,.6); }
+.port-reel-btn:disabled{ opacity:.3; cursor:default; }
+@media (hover:none){ .port-reel-nav{ display:none; } }
 .port-video-fr{
   position:relative; width:100%; padding-top:56.25%;
   border-radius:clamp(12px, 1.8vw, 22px); overflow:hidden;
@@ -355,8 +387,6 @@ h1,h2,h3{ font-weight:400; margin:0; letter-spacing:-.005em; }
   border-color:rgba(224,35,28,.45);
   box-shadow:0 40px 110px rgba(0,0,0,.92), 0 0 75px rgba(224,35,28,.20);
 }
-/* Shorts are 9:16; dynamic-sections.js adds this for /shorts/ links */
-.port-video-fr.is-short{ max-width:360px; margin-inline:auto; padding-top:min(177.78%, 640px); }
 .port-video-cap{ margin:14px 0 0; text-align:center; font-size:.95rem; color:#dfe7e0; }
 .port-video-fr iframe{ position:absolute; inset:0; width:100%; height:100%; border:0; display:block; }
 
@@ -2069,12 +2099,14 @@ html.in-iframe #nav{
     </a>
   </div>
 
-  <!-- hidden until a real reel URL is set below — avoids shipping an empty iframe -->
+  <!-- Hidden until dynamic-sections.js finds case-study videos. It fills the
+       row with one poster per video; the player loads only on tap. -->
   <div class="port-video" data-rv="up" style="display:none">
-    <div class="port-video-fr">
-      <iframe src="about:blank" title="Hyphening Media case study video" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+    <div class="port-reel" role="list" aria-label="Case study videos"></div>
+    <div class="port-reel-nav" hidden>
+      <button type="button" class="port-reel-btn" data-dir="-1" aria-label="Previous video">&#8592;</button>
+      <button type="button" class="port-reel-btn" data-dir="1" aria-label="Next video">&#8594;</button>
     </div>
-    <p class="port-video-cap"></p>
   </div>
 </section>
 
