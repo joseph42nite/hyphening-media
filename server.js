@@ -626,7 +626,7 @@ if (IS_PROD || fs.existsSync(frontendPath)) {
         <p><strong>Deepanjan Sarkar, COO.</strong> Deepanjan is a computer engineer with an MBA in marketing and finance from IIM. He runs day-to-day operations and client delivery, bringing an engineer's process discipline and a finance-minded view of campaign returns.</p>
 
         <h2>Trusted By</h2>
-        <p>Client partners including Dr. Divya Sharma Skin and Hair Solutions, DentAlchemy Dental Clinic, TBC HSR Layout, TBC Kadubesanahalli, Zaffran Fine Dine, Jango Cafe and Brewery, F16s E-Freight Solutions, Ventura Capitals, and Muse-ing.</p>
+        <p>Client partners including Dr. Divya Sharma Skin and Hair Solutions, DentAlchemy Dental Clinic, TBC HSR Layout, TBC Kadubesanahalli, Zaffran Fine Dine, Jango Cafe and Brewery, F16s E-Freight Solutions, Ventura Capitals, Muse-ing, and Skin Shop 24/7.</p>
 
         <h2>From the Blog</h2>
         <ul>
