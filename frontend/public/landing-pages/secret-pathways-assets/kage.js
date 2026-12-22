@@ -3142,8 +3142,8 @@ function wireHeroExit() {
   const seq = [
     { el: $('.peek'),      at: .00, span: .26, blur: 10 },
     { el: $('.hero-cue'),  at: .10, span: .30, shift: true },
-    ...$$('.chip').map((el, i) => ({ el: el, at: .20 + i * .10, span: .30, shift: true })),
-    { el: $('.chapters'),  at: .60, span: .30 },  /* shifting it carries the chips twice */
+    ...$$('.chip').map((el, i) => ({ el: el, at: .20 + i * .10, span: .30, shift: true, chip: true })),
+    { el: $('.chapters'),  at: .60, span: .30, chip: true },  /* shifting it carries the chips twice */
     { el: $('.hero-side'), at: .70, span: .30 }   /* its transform is the centring -50% */
   ].filter(o => o.el);
   let on = false;
@@ -3158,7 +3158,16 @@ function wireHeroExit() {
       on = false; return;
     }
     on = true;
+    /* On a phone the chips stack two by two and 03/04 start below the fold,
+       so the exit took them before they were ever on screen. There they are
+       left alone and simply scroll away with the page. */
+    const phone = matchMedia('(max-width:560px)').matches;
     seq.forEach(o => {
+      if (phone && o.chip) {
+        o.el.style.opacity = ''; o.el.style.transform = ''; o.el.style.pointerEvents = '';
+        o.el.style.transition = '';
+        return;
+      }
       /* these carry the reveal's own .9s opacity transition, which would
          animate every value written here — the fade would then trail the
          scroll by most of a second and stop reading as scroll-driven */
