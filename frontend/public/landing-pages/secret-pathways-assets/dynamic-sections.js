@@ -66,6 +66,85 @@
     });
   }
 
+  // Every video from every published case study, side by side under the
+  // cards. Each shows a poster first and loads its player only when tapped,
+  // so a row of videos costs the page no more than a row of images.
+  function renderVideoRow(studies) {
+    var box = document.querySelector('.port-video');
+    var row = box && box.querySelector('.port-reel');
+    if (!row) return;
+    var items = [];
+    studies.forEach(function (cs) {
+      var list = [];
+      try { list = JSON.parse(cs.video_embed_urls || '[]') || []; } catch (e) {}
+      list.forEach(function (url) {
+        var embed = url && toEmbedUrl(url);
+        if (embed) items.push({ url: String(url), embed: embed, client: cs.client_name || cs.title });
+      });
+    });
+    if (!items.length) return;
+
+    items.forEach(function (v) {
+      var yt = v.embed.match(/youtube-nocookie\.com\/embed\/([a-zA-Z0-9_-]+)/);
+      var fig = document.createElement('figure');
+      fig.className = 'port-reel-item' + (/\/shorts\//.test(v.url) ? ' is-short' : '');
+      fig.setAttribute('role', 'listitem');
+      var fr = document.createElement('div');
+      fr.className = 'port-video-fr';
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'port-poster';
+      btn.setAttribute('aria-label', 'Play the ' + esc(v.client) + ' video');
+      if (yt) {
+        var img = document.createElement('img');
+        img.src = 'https://i.ytimg.com/vi/' + yt[1] + '/hqdefault.jpg';
+        img.alt = '';
+        img.loading = 'lazy';
+        btn.appendChild(img);
+      }
+      var play = document.createElement('span');
+      play.className = 'port-play';
+      btn.appendChild(play);
+      btn.addEventListener('click', function () {
+        var f = document.createElement('iframe');
+        f.src = v.embed + (v.embed.indexOf('?') === -1 ? '?' : '&') + 'autoplay=1&playsinline=1';
+        f.title = esc(v.client) + ' video, from the case study';
+        f.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
+        f.referrerPolicy = 'strict-origin-when-cross-origin';
+        f.allowFullscreen = true;
+        fr.replaceChild(f, btn);
+      });
+      fr.appendChild(btn);
+      var cap = document.createElement('figcaption');
+      cap.className = 'port-video-cap';
+      cap.textContent = 'From our ' + esc(v.client) + ' case study';
+      fig.appendChild(fr);
+      fig.appendChild(cap);
+      row.appendChild(fig);
+    });
+    box.style.display = 'block';
+
+    // Arrow buttons for mouse users, shown only while the row overflows.
+    var nav = box.querySelector('.port-reel-nav');
+    if (!nav) return;
+    var btns = nav.querySelectorAll('.port-reel-btn');
+    var sync = function () {
+      var max = row.scrollWidth - row.clientWidth;
+      nav.hidden = max < 4;
+      btns[0].disabled = row.scrollLeft < 4;
+      btns[1].disabled = row.scrollLeft > max - 4;
+    };
+    btns.forEach(function (b) {
+      b.addEventListener('click', function () {
+        var step = row.firstElementChild ? row.firstElementChild.getBoundingClientRect().width : 300;
+        row.scrollBy({ left: Number(b.getAttribute('data-dir')) * (step + 20), behavior: 'smooth' });
+      });
+    });
+    row.addEventListener('scroll', sync, { passive: true });
+    addEventListener('resize', sync, { passive: true });
+    sync();
+  }
+
   // Wire click navigation on static cards immediately
   wireCardClicks();
 
@@ -108,35 +187,7 @@
           slots[j].style.display = 'none';
         }
 
-        // If any case study has a video embed, unhide the portfolio reel
-        var reel = document.querySelector('.port-video');
-        var reelFrame = reel && reel.querySelector('iframe');
-        if (reel && reelFrame) {
-          var videoUrl = null;
-          var videoStudy = null;
-          for (var k = 0; k < studies.length; k++) {
-            try {
-              var vList = JSON.parse(studies[k].video_embed_urls || '[]');
-              if (vList && vList.length && vList[0]) {
-                videoUrl = vList[0];
-                videoStudy = studies[k];
-                break;
-              }
-            } catch (e) {}
-          }
-          if (videoUrl) {
-            var embed = toEmbedUrl(videoUrl);
-            if (embed) {
-              var client = videoStudy.client_name || videoStudy.title;
-              reelFrame.title = esc(client) + ' video, from the case study';
-              reelFrame.parentNode.classList.toggle('is-short', /\/shorts\//.test(videoUrl));
-              var cap = reel.querySelector('.port-video-cap');
-              if (cap) cap.textContent = 'From our ' + esc(client) + ' case study';
-              reelFrame.src = embed;
-              reel.style.display = 'block';
-            }
-          }
-        }
+        renderVideoRow(studies);
       } else {
         // Fallback: ensure all default demo cards link to /case-studies
         slots.forEach(function (slot) {
