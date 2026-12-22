@@ -1853,6 +1853,9 @@ body[data-layout-footer="b"] .foot-base span:last-child{ text-align:right; }
    to a line. Standing the numeral above the label gives the copy the whole
    column back. */
 @media (max-width:560px){
+  /* The four chips stack two by two here, so the hero runs past one screen and
+     the spacer sits at its minimum; a shorter minimum lifts 01/02 into view. */
+  .hero-spacer{ min-height:clamp(72px,14svh,120px); }
   body[data-layout-hero="b"] .chip{ flex-direction:column; gap:4px; }
   body[data-layout-hero="b"] .chip .num{ font-size:clamp(22px,7.4vw,30px); }
   body[data-layout-hero="b"] .chip .tx{ padding-top:0; }
