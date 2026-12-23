@@ -118,7 +118,7 @@ function PaidUpTo({ onChanged, showToast }) {
   );
 }
 
-export default function SummaryBar({ summary: s, onOpenSetup, onOpenPeople, onChanged, showToast }) {
+export default function SummaryBar({ summary: s, onOpenSetup, onOpenPeople, onOpenBooks, onChanged, showToast }) {
   const [open, setOpen] = useState(false);
   if (!s) return null;
   const gst = s.gst || { plan: {}, returns: [], late: {} };
@@ -152,12 +152,12 @@ export default function SummaryBar({ summary: s, onOpenSetup, onOpenPeople, onCh
             ? `${inr(s.tds.confirmed_paise)} confirmed · ${inr(s.tds.expected_paise)} estimated on ${s.tds.expected_count} invoice${s.tds.expected_count === 1 ? '' : 's'}`
             : s.tds.confirmed_paise ? 'Confirmed: deducted by clients' : 'No TDS recorded or expected'} />
         <Tile name={`Received, ${s.month.name}`} value={inr(s.month.received_paise)} sub={`${s.fy.label}: ${inr(s.fy.received_paise)}`} />
-        {profit && (profit.month.people_paise
-          ? <Tile name={`Profit, ${s.month.name}`} value={inr(profit.month.profit_paise)} tone={profit.month.profit_paise < 0 ? 'red' : 'green'}
-            onClick={onOpenPeople}
-            sub={`After ${inr(profit.month.people_paise)} staff & freelancers · ${s.fy.label}: ${inr(profit.fy.profit_paise)}`} />
-          : <Tile name={`Profit, ${s.month.name}`} value="No costs added" onClick={onOpenPeople}
-            sub="Would only repeat revenue. Add staff & freelancer pay to see profit" />)}
+        {profit && (profit.month.costs_paise || profit.fy.costs_paise
+          ? <Tile name={`Profit, ${s.fy.label}`} value={inr(profit.fy.profit_paise)} tone={profit.fy.profit_paise < 0 ? 'red' : 'green'}
+            onClick={onOpenBooks}
+            sub={`After ${inr(profit.fy.costs_paise)} costs${profit.fy.unsorted_count ? ` · ${profit.fy.unsorted_count} payments not sorted yet` : ''} · ${s.month.name}: ${inr(profit.month.profit_paise)}`} />
+          : <Tile name={`Profit, ${s.fy.label}`} value="No costs added" onClick={onOpenBooks}
+            sub="Would only repeat revenue. Import the bank statement and sort payments to see profit" />)}
         {late.count > 0 || late.filings > 0
           ? <Tile name="GST late" value={inr(late.paise)} tone="red" onClick={openGst}
             sub={[

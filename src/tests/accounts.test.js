@@ -1101,14 +1101,16 @@ describe('people we pay', () => {
     expect(() => people.savePayee(db, null, { name: 'No key', kind: 'freelancer', payment_details: 'a@upi' })).toThrow(/CLIENT_CREDENTIALS_KEY/);
   });
 
-  it("profit is the month's revenue less what people cost that month; dues count what is left to transfer", () => {
+  it("profit is the month's revenue less every cost of that month; dues count what is left to transfer", () => {
     const before = summary(db, TODAY);
     const id = people.savePayee(db, null, { name: `Designer ${Math.random()}`, kind: 'freelancer', tds_percent: '10' }, { today: TODAY });
     people.addPayment(db, { payee_id: id, description: 'Posters', amount: '10000', due_on: '2026-12-10', month: '2026-12' }, { today: TODAY });
     people.addPayment(db, { payee_id: id, description: 'Next month', amount: '5000', due_on: '2027-01-10', month: '2027-01' }, { today: TODAY });
     const after = summary(db, TODAY);
     expect(after.profit.month.people_paise - before.profit.month.people_paise).toBe(1000000);
-    expect(after.profit.month.profit_paise).toBe(after.profit.month.revenue_paise - after.profit.month.people_paise);
+    // Every recorded cost comes off, not only people: bank charges and discounts too.
+    expect(after.profit.month.costs_paise - before.profit.month.costs_paise).toBe(1000000);
+    expect(after.profit.month.profit_paise - before.profit.month.profit_paise).toBe(-1000000);
     expect(after.people_due.paise - before.people_due.paise).toBe(900000 + 450000);
     expect(after.people_due.overdue_paise - before.people_due.overdue_paise).toBe(900000);
   });

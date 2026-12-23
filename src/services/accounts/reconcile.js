@@ -81,6 +81,8 @@ export function listBankLines(db, { status = 'unreconciled', bankAccountId = nul
   const where = ["l.direction = 'credit'"];
   const args = [];
   if (status) { where.push('l.status = ?'); args.push(status); }
+  // Sorted as something else (a refund, a partner's money): not waiting for an invoice.
+  if (status === 'unreconciled') where.push('l.category IS NULL');
   if (bankAccountId) { where.push('l.bank_account_id = ?'); args.push(bankAccountId); }
   return db.prepare(`
     SELECT l.*, a.bank_name, a.last_four, i.invoice_no, c.name AS client_name,

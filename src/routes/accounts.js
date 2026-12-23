@@ -46,6 +46,14 @@
  *   POST /api/accounts/people-payments            { payee_id, description, amount, due_on, month?, client_id?, tds_percent? }
  *   PUT  /api/accounts/people-payments/:id        change one not yet paid
  *   POST /api/accounts/people-payments/:id/delete | /mark-paid { paid_on, note? } | /mark-unpaid
+ *
+ *   GET  /api/accounts/books/lines?view=out|in|sorted&from=&to=   bank lines to sort, each with a suggestion
+ *   POST /api/accounts/books/lines/sort           { items: [{ id, category, gst_percent?, tds_percent?, note? }] }   all or none (and /lines/:id/unsort)
+ *   GET  /api/accounts/books/openings             PUT { books_start_on?, amounts: { account: '861.85' } }
+ *   GET  /api/accounts/books/balance-sheet?date=  what we own, owe and the partners' share, with what is missing
+ *   GET  /api/accounts/books/profit-loss?from=&to=
+ *   GET  /api/accounts/books/month-end?month=     PUT /api/accounts/books/month-balance { bank_account_id, month, balance }
+ *   GET  /api/accounts/books/export/:what?format=pdf|csv   balance-sheet, profit-loss, transactions (CSV only)
  */
 
 import { Router } from 'express';
@@ -61,11 +69,14 @@ import { signedPdfPath, LINK_DAYS } from '../services/accounts/links.js';
 import { importStatement } from '../services/accounts/statements.js';
 import { markEmptyMonths, unmarkEmptyMonths } from '../services/accounts/statementsDue.js';
 import * as recon from '../services/accounts/reconcile.js';
-import { AccountsError, money, formatDate } from '../services/accounts/util.js';
+import { AccountsError, money, formatDate, parseIsoDate } from '../services/accounts/util.js';
 import { summary } from '../services/accounts/summary.js';
 import * as gst from '../services/accounts/gst.js';
 import { encrypt, decrypt } from '../services/encryption.js';
 import * as people from '../services/accounts/payees.js';
+import * as sorting from '../services/accounts/categories.js';
+import * as books from '../services/accounts/books.js';
+import * as files from '../services/accounts/booksExport.js';
 
 const router = Router();
 router.use(authenticate);
@@ -415,6 +426,81 @@ router.post('/differences/draft-query', handle((req) => {
 }));
 
 router.get('/tds', handle(() => recon.tdsReceivable(db)));
+
+// ---------------------------------------------------------------- the books
+
+const dateParam = (v) => {
+  if (!v) return null;
+  const d = parseIsoDate(v);
+  if (!d) throw new AccountsError('That is not a date.', 400);
+  return d;
+};
+
+router.get('/books/lines', handle((req) => ({
+  lines: sorting.listLines(db, { view: req.query.view || 'out', from: dateParam(req.query.from), to: dateParam(req.query.to) }),
+  counts: sorting.countLines(db),
+  categories: sorting.CATEGORIES,
+})));
+
+router.post('/books/lines/sort', handle((req) => {
+  const sorted = sorting.sortLines(db, req.body?.items, { userId: req.user.id });
+  log(req, 'bank_lines_sort', 'bank_line', null, { count: sorted, items: req.body.items.slice(0, 200).map(i => ({ id: i.id, category: i.category })) });
+  return { sorted };
+}));
+
+router.post('/books/lines/:id/unsort', handle((req) => {
+  const lineId = id(req.params.id);
+  sorting.unsortLine(db, lineId);
+  log(req, 'bank_line_unsort', 'bank_line', lineId, {});
+  return { ok: true };
+}));
+
+router.get('/books/openings', handle(() => books.openings(db)));
+
+router.put('/books/openings', handle((req) => {
+  const before = books.openings(db);
+  const after = books.saveOpenings(db, req.body || {}, { userId: req.user.id });
+  const figures = (o) => Object.fromEntries(o.fields.filter(f => f.amount_paise !== null).map(f => [f.account, f.amount_paise]));
+  log(req, 'book_openings_save', 'book_openings', null, { from: { start: before.books_start_on, ...figures(before) }, to: { start: after.books_start_on, ...figures(after) } });
+  return after;
+}));
+
+router.get('/books/balance-sheet', handle((req) => books.balanceSheet(db, dateParam(req.query.date))));
+router.get('/books/profit-loss', handle((req) => books.profitLoss(db, req.query.from, req.query.to)));
+router.get('/books/month-end', handle((req) => books.monthEndChecks(db, req.query.month || null)));
+
+router.put('/books/month-balance', handle((req) => {
+  books.saveMonthBalance(db, req.body || {}, { userId: req.user.id });
+  log(req, 'bank_month_balance', 'bank_account', Number(req.body.bank_account_id), { month: req.body.month, balance: req.body.balance });
+  return books.monthEndChecks(db, req.body.month);
+}));
+
+router.get('/books/export/:what', handle(async (req, res) => {
+  const { what } = req.params;
+  const pdf = req.query.format !== 'csv';
+  const name = billing.getSettings(db).supplier_name;
+  let body;
+  let period;
+  if (what === 'balance-sheet') {
+    const b = books.balanceSheet(db, dateParam(req.query.date));
+    period = b.as_of;
+    body = pdf ? await files.renderStatementPdf(files.balanceSheetModel(b, name)) : files.balanceSheetCsv(b, name);
+  } else if (what === 'profit-loss') {
+    const p = books.profitLoss(db, req.query.from, req.query.to);
+    period = `${p.from}-to-${p.to}`;
+    body = pdf ? await files.renderStatementPdf(files.profitLossModel(p, name)) : files.profitLossCsv(p, name);
+  } else if (what === 'transactions' && !pdf) {
+    const from = dateParam(req.query.from);
+    const to = dateParam(req.query.to);
+    if (!from || !to) throw new AccountsError('Choose the dates.', 400);
+    period = `${from}-to-${to}`;
+    body = files.transactionsCsv(db, from, to);
+  } else throw new AccountsError('No such file.', 404);
+  res.setHeader('Content-Type', pdf ? 'application/pdf' : 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${what}-${period}.${pdf ? 'pdf' : 'csv'}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(body);
+}));
 
 // ---------------------------------------------------------------- people we pay
 
