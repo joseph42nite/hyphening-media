@@ -6,7 +6,8 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import db from '../../database.js';
-import { portalLimiter } from '../middleware/rateLimit.js';
+import { portalLimiter, portalPinLimiter } from '../middleware/rateLimit.js';
+import { PIN_SESSION_MS, pinCookieName, pinCookieValue, verifyPinCookie } from '../services/portalPin.js';
 import { logAction } from '../services/auditLogger.js';
 import { syncContentToKanbanTask } from '../services/kanbanSync.js';
 import { getConnectUrl, getClientConnectedAccounts } from '../services/composioService.js';
@@ -31,7 +32,7 @@ router.use(portalLimiter);
 
 /**
  * Portal authentication middleware.
- * Validates token and optional PIN.
+ * Validates the token and, if a PIN is set, the signed cookie from verify-pin.
  */
 function portalAuth(req, res, next) {
   const { token } = req.params;
@@ -44,28 +45,9 @@ function portalAuth(req, res, next) {
     return res.status(404).json({ error: 'Not found' });
   }
 
-  // If PIN is set, check session or require PIN
-  if (client.portal_pin) {
-    const sessionPin = req.cookies?.[`portal_pin_${token}`];
-    if (!sessionPin || sessionPin !== 'verified') {
-      // Check if PIN is provided in body (for initial auth)
-      const { pin } = req.body || {};
-      if (!pin) {
-        return res.status(401).json({ error: 'PIN required', requires_pin: true });
-      }
-
-      const valid = bcrypt.compareSync(pin, client.portal_pin);
-      if (!valid) {
-        return res.status(401).json({ error: 'Invalid PIN' });
-      }
-
-      // Set session cookie for PIN verification
-      res.cookie(`portal_pin_${token}`, 'verified', {
-        httpOnly: true,
-        maxAge: 24 * 60 * 60 * 1000, // 24 hours
-        sameSite: 'strict',
-      });
-    }
+  // A PIN is only ever entered through verify-pin, which limits wrong guesses.
+  if (client.portal_pin && !verifyPinCookie(client, req.cookies?.[pinCookieName(token)])) {
+    return res.status(401).json({ error: 'PIN required', requires_pin: true });
   }
 
   // Update last accessed
@@ -80,12 +62,12 @@ function portalAuth(req, res, next) {
  * POST /api/portal/:token/verify-pin
  * Verify PIN for portal access.
  */
-router.post('/:token/verify-pin', (req, res) => {
+router.post('/:token/verify-pin', portalPinLimiter, (req, res) => {
   const { token } = req.params;
-  const { pin } = req.body;
+  const { pin } = req.body || {};
 
   const client = db.prepare(
-    'SELECT id, name, portal_pin, portal_enabled FROM crm_clients WHERE portal_token = ? AND portal_enabled = 1'
+    'SELECT id, name, portal_token, portal_pin, portal_enabled FROM crm_clients WHERE portal_token = ? AND portal_enabled = 1'
   ).get(token);
 
   if (!client) return res.status(404).json({ error: 'Not found' });
@@ -96,12 +78,13 @@ router.post('/:token/verify-pin', (req, res) => {
 
   if (!pin) return res.status(400).json({ error: 'PIN is required' });
 
-  const valid = bcrypt.compareSync(pin, client.portal_pin);
+  const valid = bcrypt.compareSync(String(pin), client.portal_pin);
   if (!valid) return res.status(401).json({ error: 'Invalid PIN' });
 
-  res.cookie(`portal_pin_${token}`, 'verified', {
+  res.cookie(pinCookieName(token), pinCookieValue(client), {
     httpOnly: true,
-    maxAge: 24 * 60 * 60 * 1000,
+    secure: process.env.NODE_ENV === 'production',
+    maxAge: PIN_SESSION_MS,
     sameSite: 'strict',
   });
 
