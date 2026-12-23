@@ -15,6 +15,7 @@ const CINEMATOGRAPHER_ALLOWED = new Set([
   'GET /api/auth/me',
   'POST /api/auth/logout',
   'GET /api/clients/marketing/scripts-library',
+  'GET /api/events', // eventStream.js sends them script_updated only
 ]);
 
 // api_readonly accounts (external agents) may only list clients and read one
