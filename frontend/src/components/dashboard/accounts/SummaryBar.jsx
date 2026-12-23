@@ -146,13 +146,18 @@ export default function SummaryBar({ summary: s, onOpenSetup, onOpenPeople, onCh
   return (
     <div style={{ marginBottom: '16px' }}>
       <div className="acc-tiles">
-        <Tile name={`Revenue, ${s.month.name}`} value={inr(s.month.revenue_paise)} sub={`${s.fy.label}: ${inr(s.fy.revenue_paise)} · before GST`} />
+        <Tile name={`Total revenue, ${s.fy.label}`} value={inr(s.fy.revenue_paise)} sub={`${s.month.name}: ${inr(s.month.revenue_paise)} · before GST`} />
+        <Tile name={`TDS to be received, ${s.fy.label}`} value={inr(s.tds.total_paise)}
+          sub={s.tds.expected_paise
+            ? `${inr(s.tds.confirmed_paise)} confirmed · ${inr(s.tds.expected_paise)} estimated on ${s.tds.expected_count} invoice${s.tds.expected_count === 1 ? '' : 's'}`
+            : s.tds.confirmed_paise ? 'Confirmed: deducted by clients' : 'No TDS recorded or expected'} />
         <Tile name={`Received, ${s.month.name}`} value={inr(s.month.received_paise)} sub={`${s.fy.label}: ${inr(s.fy.received_paise)}`} />
-        {profit && <Tile name={`Profit, ${s.month.name}`} value={inr(profit.month.profit_paise)} tone={profit.month.profit_paise < 0 ? 'red' : 'green'}
-          onClick={onOpenPeople}
-          sub={profit.month.people_paise
-            ? `After ${inr(profit.month.people_paise)} staff & freelancers · ${s.fy.label}: ${inr(profit.fy.profit_paise)}`
-            : `No staff or freelancer pay added yet · ${s.fy.label}: ${inr(profit.fy.profit_paise)}`} />}
+        {profit && (profit.month.people_paise
+          ? <Tile name={`Profit, ${s.month.name}`} value={inr(profit.month.profit_paise)} tone={profit.month.profit_paise < 0 ? 'red' : 'green'}
+            onClick={onOpenPeople}
+            sub={`After ${inr(profit.month.people_paise)} staff & freelancers · ${s.fy.label}: ${inr(profit.fy.profit_paise)}`} />
+          : <Tile name={`Profit, ${s.month.name}`} value="No costs added" onClick={onOpenPeople}
+            sub="Would only repeat revenue. Add staff & freelancer pay to see profit" />)}
         {late.count > 0 || late.filings > 0
           ? <Tile name="GST late" value={inr(late.paise)} tone="red" onClick={openGst}
             sub={[
@@ -170,7 +175,6 @@ export default function SummaryBar({ summary: s, onOpenSetup, onOpenPeople, onCh
           tone={people.overdue_paise > 0 ? 'red' : people.paise > 0 ? 'yellow' : null}
           sub={people.overdue_paise > 0 ? `${inr(people.overdue_paise)} late on ${people.overdue_count} payment${people.overdue_count === 1 ? '' : 's'}`
             : people.count ? `${people.count} to pay · next ${day(people.next_due_on)}` : 'Nothing to pay'} />}
-        <Tile name="TDS to claim" value={inr(s.tds_receivable_paise)} sub={`Deducted by clients, ${s.fy.label}`} />
       </div>
 
       <div style={{ ...card, marginTop: '10px', marginBottom: 0, padding: '10px 14px' }}>
