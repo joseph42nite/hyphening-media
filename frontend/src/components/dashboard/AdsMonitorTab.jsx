@@ -898,7 +898,7 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
           <p style={{ fontSize: '0.88rem', lineHeight: 1.6, color: 'var(--text-primary)', marginTop: 0 }}>
             {selectedClient?.name} has no Google Ads customer ID, so there is no account to sync.
             Once one is set, this button imports campaigns, spend, impressions, clicks and ad groups —
-            and repeats daily at 06:00.
+            each time you press it. With Ads set to Auto, it also runs daily.
           </p>
           <ol style={{ fontSize: '0.84rem', lineHeight: 1.7, color: 'rgba(223, 231, 224, 0.8)', paddingLeft: 18 }}>
             <li>Open <strong>Clients</strong> → {selectedClient?.name || 'the client'} → <strong>Edit</strong>.</li>
@@ -929,8 +929,8 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
       {showMetaHelp && (
         <Modal title="Connect Meta ads" onClose={() => setShowMetaHelp(false)}>
           <p style={{ fontSize: '0.88rem', lineHeight: 1.6, color: 'var(--text-primary)', marginTop: 0 }}>
-            Once connected, this imports {selectedClient?.name}'s Meta campaigns, spend and results, and
-            repeats daily at 06:00. It only reads; it can't change an ad.
+            Once connected, this imports {selectedClient?.name}'s Meta campaigns, spend and results,
+            only when you press Sync, unless Ads is set to Auto. It only reads; it can't change an ad.
           </p>
           <ul style={{ fontSize: '0.84rem', lineHeight: 1.7, color: 'rgba(223, 231, 224, 0.8)', paddingLeft: 18 }}>
             <li><strong>Meta token on the server:</strong> {metaAds?.tokenSet ? 'added' : 'missing. The steps are in docs/META_ADS_SETUP.md.'}</li>

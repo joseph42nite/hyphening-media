@@ -77,9 +77,10 @@ export function initScheduler() {
   // Three months back each time: platforms restate conversions for weeks, so a
   // sync that only fetched the current month would leave the restatements out.
   //
-  // Runs in manual mode too: it reads numbers and spends no tokens. Manual only
-  // holds back the agents, which do. Gating both left spend weeks out of date.
+  // Auto only, like everything else in the fleet: on Manual the Ads Monitor says
+  // "runs only when clicked", and that includes the numbers.
   cron.schedule('0 6 * * *', () => {
+    if (getMode('ads') !== 'auto') return;
     console.log('[SCHEDULER] Running daily Google and Meta ads sync...');
     syncAllClients({ monthsBack: 3 }).catch(err => console.error('[SCHEDULER] Ads sync failed:', err.message));
   });
