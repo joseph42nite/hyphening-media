@@ -906,7 +906,7 @@ export default function MarketingDataTab({
                     <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>Cost / Booking</div>
                     <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#2563eb', marginTop: '2px' }}>
                       {(() => {
-                        const spend = adCampaigns.reduce((acc, c) => acc + (c.total_ad_spend_inr || 0), 0);
+                        const spend = adCampaigns.filter(a => !a.is_ticket_campaign).reduce((acc, c) => acc + (c.total_ad_spend_inr || 0), 0);
                         const bookings = adLeadTotals.confirmed_bookings || 0;
                         return bookings > 0 && spend > 0 ? `₹${Math.round(spend / bookings).toLocaleString()}` : '-';
                       })()}
@@ -924,7 +924,7 @@ export default function MarketingDataTab({
                 <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>Avg Cost Per Lead (CPL)</div>
                 <div style={{ fontSize: '1.25rem', fontWeight: 800, marginTop: '2px' }}>
                   {(() => {
-                    const totalSpend = adCampaigns.reduce((acc, curr) => acc + (curr.total_ad_spend_inr || 0), 0);
+                    const totalSpend = adCampaigns.filter(a => !a.is_ticket_campaign).reduce((acc, curr) => acc + (curr.total_ad_spend_inr || 0), 0);
                     const totalLeads = adLeadTotals
                       ? adLeadTotals.total_leads
                       : adCampaigns.reduce((acc, curr) => acc + (curr.actual_leads || curr.leads || 0), 0);
@@ -936,7 +936,7 @@ export default function MarketingDataTab({
                 <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>Overall ROAS</div>
                 <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--accent)', marginTop: '2px' }}>
                   {(() => {
-                    const totalSpend = adCampaigns.reduce((acc, curr) => acc + (curr.total_ad_spend_inr || 0), 0);
+                    const totalSpend = adCampaigns.filter(a => !a.is_ticket_campaign).reduce((acc, curr) => acc + (curr.total_ad_spend_inr || 0), 0);
                     const totalRev = adCampaigns.reduce((acc, curr) => acc + (curr.revenue_generated || 0), 0);
                     return totalSpend > 0 ? `${(totalRev / totalSpend).toFixed(2)}x` : '-';
                   })()}

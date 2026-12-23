@@ -3,6 +3,7 @@
  * Content planning, tracking, review queue, and auto-computed metrics.
  */
 
+import { isSalesCampaign } from '../services/campaignNames.js';
 import { Router } from 'express';
 import db from '../../database.js';
 import { authenticate, authorize } from '../middleware/auth.js';
@@ -953,6 +954,7 @@ router.get('/:id/marketing/ads', authorize('admin', 'ops_social_media_manager', 
       });
       return {
         ...ad,
+        is_ticket_campaign: isSalesCampaign(ad.ad_campaign_name),
         ...withEfficiency({
           spend: ad.total_ad_spend_inr,
           bookings,

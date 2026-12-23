@@ -20,6 +20,9 @@ import {
   createRun, cancelRun, getActiveRunsForClient, listQueue,
 } from '../services/adsRuns.js';
 import { syncClient, syncAllClients } from '../services/adsSyncWorker.js';
+import { syncMetaClient } from '../services/metaAdsSync.js';
+import { metaConfigured } from '../services/metaAdsClient.js';
+import { unsortedFor } from '../services/campaignNames.js';
 import { getMode, setMode, MODES } from '../services/automationMode.js';
 
 // Each agent owns one score column; the rest read the fallback. Same shape as
@@ -184,7 +187,8 @@ router.get('/:id/ads/agents/status', (req, res) => {
     });
 
     const syncState = db.prepare(`
-      SELECT google_ads_customer_id, ads_last_synced_at, ads_last_sync_error
+      SELECT google_ads_customer_id, ads_last_synced_at, ads_last_sync_error,
+             meta_ads_account_id, meta_last_synced_at, meta_last_sync_error, ads_name_prefix
       FROM crm_clients WHERE id = ?
     `).get(clientId);
 
@@ -199,6 +203,17 @@ router.get('/:id/ads/agents/status', (req, res) => {
         lastSyncedAt: syncState?.ads_last_synced_at || null,
         lastError: syncState?.ads_last_sync_error || null,
       },
+      metaAds: {
+        configured: !!syncState?.meta_ads_account_id,
+        tokenSet: metaConfigured(),
+        accountId: syncState?.meta_ads_account_id || null,
+        lastSyncedAt: syncState?.meta_last_synced_at || null,
+        lastError: syncState?.meta_last_sync_error || null,
+      },
+      namePrefix: syncState?.ads_name_prefix || null,
+      // Per artist or gig, and what nobody claimed in a shared account.
+      byName: pack.sections.spend?.by_name || [],
+      unsortedCampaigns: ['admin', 'super_admin'].includes(req.user?.role) ? unsortedFor(syncState) : [],
       focusMonth: pack.focus_month,
       monthsAvailable: pack.sections.spend?.months_available || [],
       factsHash: pack.facts_hash,
@@ -456,7 +471,7 @@ router.patch('/:id/ads/recommendations/:recId', (req, res) => {
 /**
  * POST /api/clients/:id/ads/sync
  *
- * Pulls campaigns and ad groups from Google Ads into this database.
+ * Pulls campaigns from Google Ads, or from Meta with `platform: 'Meta'`.
  *
  * `?dryRun=true` performs every read and every decision and writes nothing,
  * returning the plan the real run would execute. Worth using on a client's
@@ -473,7 +488,8 @@ router.post('/:id/ads/sync', async (req, res) => {
     const dryRun = req.query.dryRun === 'true' || req.body?.dryRun === true;
     const monthsBack = Math.min(Math.max(Number(req.body?.monthsBack) || 3, 1), 24);
 
-    const result = await syncClient(Number(req.params.id), { dryRun, monthsBack, triggerSource: 'manual' });
+    const sync = req.body?.platform === 'Meta' ? syncMetaClient : syncClient;
+    const result = await sync(Number(req.params.id), { dryRun, monthsBack, triggerSource: 'manual' });
 
     if (!result.ok) {
       // 400 rather than 500: every failure here is a setup problem with a named
@@ -489,7 +505,7 @@ router.post('/:id/ads/sync', async (req, res) => {
         action: 'ads_sync',
         entityType: 'client',
         entityId: Number(req.params.id),
-        diff: { inserted: result.toInsert, updated: result.toUpdate, skipped: result.skippedManual, months: result.months },
+        diff: { platform: result.platform || 'Google', inserted: result.toInsert, updated: result.toUpdate, skipped: result.skippedManual, months: result.months },
       });
     }
 

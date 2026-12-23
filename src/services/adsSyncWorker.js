@@ -21,6 +21,8 @@ import {
 } from './googleAdsClient.js';
 import { getSessionMonths } from './ga4Client.js';
 import { computeAdMetrics } from './metrics.js';
+import { accountSharing, dropMovedRows, findUnsorted, nameBelongsTo, saveUnsorted } from './campaignNames.js';
+import { syncAllMetaClients } from './metaAdsSync.js';
 
 /** Months, newest first, as 'YYYY-MM'. */
 function recentMonths(count) {
@@ -48,7 +50,7 @@ function rangeFor(months) {
  */
 export async function syncClient(clientId, { dryRun = false, monthsBack = 3, triggerSource = 'manual' } = {}) {
   const client = db.prepare(`
-    SELECT id, name, google_ads_customer_id, google_ads_login_customer_id, ads_enabled, ga4_property_id
+    SELECT id, name, google_ads_customer_id, google_ads_login_customer_id, ads_enabled, ga4_property_id, ads_name_prefix
     FROM crm_clients WHERE id = ?
   `).get(clientId);
 
@@ -74,28 +76,11 @@ export async function syncClient(clientId, { dryRun = false, monthsBack = 3, tri
   // sync would have filed five dental campaigns and ₹143,000 under a
   // fertility clinic.
   //
-  // Compared on digits so 928-944-9109 and 9289449109 are recognised as the
-  // same account rather than slipping past as different strings.
-  const sameAccount = db.prepare(`
-    SELECT id, name FROM crm_clients
-    WHERE id != ?
-      AND REPLACE(REPLACE(COALESCE(google_ads_customer_id, ''), '-', ''), ' ', '') =
-          REPLACE(REPLACE(?, '-', ''), ' ', '')
-      AND TRIM(COALESCE(google_ads_customer_id, '')) != ''
-  `).all(clientId, client.google_ads_customer_id);
-
-  if (sameAccount.length) {
-    const others = sameAccount.map(c => c.name).join(', ');
-    return {
-      ok: false,
-      error: 'duplicate_customer_id',
-      message:
-        `Customer ID ${client.google_ads_customer_id} is also set on ${others}. ` +
-        'Two clients cannot share one Google Ads account without one of them receiving the ' +
-        "other's campaigns and spend. Correct the customer ID on whichever client is wrong " +
-        'before syncing.',
-      conflictsWith: sameAccount,
-    };
+  // Allowed only when every client on the account has its own campaign name
+  // prefix, which then decides whose each campaign is (campaignNames.js).
+  const sharing = accountSharing('Google', client.google_ads_customer_id, clientId);
+  if (sharing.conflict) {
+    return { ok: false, error: 'duplicate_customer_id', message: sharing.message, conflictsWith: sharing.conflict };
   }
 
   const months = recentMonths(monthsBack);
@@ -148,8 +133,13 @@ export async function syncClient(clientId, { dryRun = false, monthsBack = 3, tri
     const campaigns = await getCampaignMonths(customerId, { since, until, ...opts });
     const adGroups = await getAdGroupMonths(customerId, { since, until, ...opts });
 
-    const inScope = campaigns.filter(c => months.includes(c.month));
-    const groupsInScope = adGroups.filter(g => months.includes(g.month));
+    const seen = campaigns.filter(c => months.includes(c.month));
+    const inScope = seen.filter(c => nameBelongsTo(client.ads_name_prefix, c.name));
+    const notMine = seen.filter(c => !nameBelongsTo(client.ads_name_prefix, c.name));
+    const unsorted = findUnsorted(seen, sharing.clients);
+    // Everything below campaign level comes back for the whole account too.
+    const mineIds = client.ads_name_prefix ? new Set(inScope.map(c => c.campaignId)) : null;
+    const groupsInScope = adGroups.filter(g => months.includes(g.month) && (!mineIds || mineIds.has(g.campaignId)));
 
     const plan = { insert: [], update: [], skippedManual: [] };
 
@@ -180,6 +170,7 @@ export async function syncClient(clientId, { dryRun = false, monthsBack = 3, tri
       toUpdate: plan.update.length,
       skippedManual: plan.skippedManual.length,
       totalSpend: Math.round(inScope.reduce((n, c) => n + c.spend, 0)),
+      unsorted,
     };
 
     if (dryRun) {
@@ -188,6 +179,9 @@ export async function syncClient(clientId, { dryRun = false, monthsBack = 3, tri
     }
 
     const write = db.transaction(() => {
+      dropMovedRows(clientId, 'google_ads', months, notMine);
+      saveUnsorted('Google', customerId, unsorted);
+
       const insert = db.prepare(`
         INSERT INTO marketing_ad_campaigns (
           client_id, month, platform, ad_campaign_name, leads, total_ad_spend_inr,
@@ -261,7 +255,7 @@ export async function syncClient(clientId, { dryRun = false, monthsBack = 3, tri
 
     // After the spend rows exist, so the per-campaign columns have rows to land
     // on. Supplementary: a failure here is recorded, never fails the spend sync.
-    summary.evidence = await syncEvidence(client, { customerId, opts, months, since, until });
+    summary.evidence = await syncEvidence(client, { customerId, opts, months, since, until, mineIds });
 
     console.log(`[ADS SYNC] ${client.name}: ${plan.insert.length} inserted, ${plan.update.length} updated, ${plan.skippedManual.length} skipped (manual), ${groupsInScope.length} ad groups.${summary.evidence.errors.length ? ' Evidence errors: ' + summary.evidence.errors.join(' | ') : ''}`);
 
@@ -296,12 +290,13 @@ function sumBy(rows, keyOf, fields) {
  *
  * Returns row counts and any errors; never throws.
  */
-async function syncEvidence(client, { customerId, opts, months, since, until }) {
+async function syncEvidence(client, { customerId, opts, months, since, until, mineIds = null }) {
   const clientId = client.id;
   const errors = [];
   const counts = {};
   const monthsJson = JSON.stringify(months);
-  const inScope = (r) => months.includes(r.month);
+  const isMine = (r) => !mineIds || !r.campaignId || mineIds.has(r.campaignId);
+  const inScope = (r) => months.includes(r.month) && isMine(r);
 
   try {
     const [actions, conv, share, terms, keywords, negatives] = await Promise.all([
@@ -388,7 +383,7 @@ async function syncEvidence(client, { customerId, opts, months, since, until }) 
         INSERT OR IGNORE INTO ads_negative_keywords (client_id, level, external_campaign_id, text, match_type)
         VALUES (?, ?, ?, ?, ?)
       `);
-      for (const n of negatives) if (n.text && n.matchType) insNeg.run(clientId, n.level, n.campaignId, n.text, n.matchType);
+      for (const n of negatives) if (isMine(n) && n.text && n.matchType) insNeg.run(clientId, n.level, n.campaignId, n.text, n.matchType);
     })();
 
     Object.assign(counts, {
@@ -422,7 +417,7 @@ async function syncEvidence(client, { customerId, opts, months, since, until }) 
   return { counts, errors };
 }
 
-/** Every client with a customer ID. Used by the scheduled run. */
+/** Every client with an ad account, Google then Meta. Used by the daily run. */
 export async function syncAllClients({ monthsBack = 3 } = {}) {
   const clients = db.prepare(`
     SELECT id, name FROM crm_clients
@@ -438,6 +433,7 @@ export async function syncAllClients({ monthsBack = 3 } = {}) {
     results.push({ client: c.name, ...r });
     if (!r.ok) console.error(`[ADS SYNC] ${c.name} failed: ${r.message}`);
   }
+  results.push(...await syncAllMetaClients({ monthsBack }));
   console.log(`[ADS SYNC] Scheduled run: ${results.filter(r => r.ok).length}/${results.length} clients synced.`);
   return results;
 }
