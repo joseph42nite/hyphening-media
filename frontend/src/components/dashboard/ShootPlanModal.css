@@ -1,0 +1,27 @@
+/* Shoot plan pop-up (ShootPlanModal.jsx). Shares ReelLabModal.css's rl-* pieces. */
+.sp-bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.sp-bar strong { font-size: 1.05rem; }
+.sp-bar select { width: auto; max-width: 260px; padding: 6px 10px; margin-left: auto; }
+.sp-summary { margin: 0; font-size: 1rem; line-height: 1.55; max-width: 72ch; }
+.sp-tone { font-weight: 800; margin-bottom: 4px; }
+.sp-tone.good { color: var(--rl-good); }
+.sp-tone.bad { color: var(--rl-bad); }
+.sp-lesson { display: flex; flex-direction: column; gap: 2px; padding: 10px 0; }
+.sp-lesson + .sp-lesson { border-top: 1px solid var(--rl-line); }
+.sp-lesson p, .sp-cut p, .sp-idea p { margin: 4px 0 0; font-size: 0.9rem; line-height: 1.5; }
+.sp-cut { display: grid; grid-template-columns: 92px 1fr; gap: 12px; }
+.sp-date { font-weight: 700; font-size: 0.85rem; color: var(--rl-warn); }
+.sp-idea { font-size: 0.9rem; }
+.sp-idea.used { border-color: rgba(74, 222, 128, 0.4); }
+.sp-idea h3 { margin: 0; font-size: 1.02rem; }
+.sp-idea .sp-hook { font-size: 1rem; font-weight: 600; margin: 10px 0; overflow-wrap: anywhere; }
+.sp-idea .sp-hook span { font-weight: 400; white-space: nowrap; }
+.sp-idea b { display: inline-block; margin-top: 8px; }
+.sp-idea ul { margin: 4px 0 0; padding-left: 20px; line-height: 1.5; }
+.sp-idea footer { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+.sp-basis { margin-top: 6px; font-size: 0.82rem; }
+.sp-left { margin-top: 8px; }
+@media (max-width: 600px) {
+  .sp-cut { grid-template-columns: 1fr; gap: 4px; }
+  .sp-bar select { margin-left: 0; }
+}

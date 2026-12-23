@@ -54,7 +54,7 @@ const WORKERS = {
   // Plugin versions every sweep (the server says when a status report is due)
   // and the SEO/Ads Monitor's Update & test button.
   plugins: { cmd: 'node', args: ['scripts/plugin_update_worker.mjs', '--once'] },
-  // Reel Lab: the Script Tracker's "From viral reel" and "Improve hooks".
+  // The Script Tracker's "From viral reel", "Improve hooks" and "Shoot plan".
   ig: { cmd: 'node', args: ['scripts/ig_worker.mjs', '--once'] },
   // Client Brain and Outbound monitor cards (marketing-skills plugin).
   growth: { cmd: 'node', args: ['scripts/growth_worker.mjs', '--once'] },

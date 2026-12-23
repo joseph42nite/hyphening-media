@@ -10,6 +10,9 @@
  * for them. It never posts to Instagram; staff pick a hook in the Script
  * Tracker and that makes a Draft script.
  *
+ * It also writes the monthly shoot plans (claim_shoot_plans, "Shoot plan" in
+ * the Script Tracker): what worked, what to film, which cuts to fix.
+ *
  * Same pull model and HMAC channel as blog_worker.mjs. The Mac connector
  * starts it (`--once`) when someone clicks "From viral reel" or "Improve hooks".
  *
@@ -19,6 +22,7 @@
  *   IG_CLAUDE_BIN          Claude CLI binary                    (default 'claude')
  *   IG_MODEL               model that writes a new reel         (default claude-sonnet-5-5)
  *   IG_IMPROVE_MODEL       model for "Improve hooks"            (default claude-opus-5-5)
+ *   IG_PLAN_MODEL          model for the shoot plan             (default claude-opus-5-6)
  *   IG_PYTHON              Python 3 for the skills' tools       (default 'python3')
  *   IG_TIMEOUT_MINUTES     one run's Claude call                (default 12)
  *
@@ -32,6 +36,7 @@ import { fileURLToPath } from 'url';
 import { mkdtemp, rm, readFile, writeFile, mkdir, copyFile } from 'fs/promises';
 import { hook } from './lib/hook.mjs';
 import { run } from './lib/proc.mjs';
+import { buildPlanPrompt, parsePlan } from './lib/shootPlan.mjs';
 import { buildPrompt, filterHooks, parseDraft, dropExcluded, assembleResult, describeCleanup } from './lib/reelLab.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -46,6 +51,8 @@ const MODEL = process.env.IG_MODEL || 'claude-sonnet-5-5';
 // Improve hooks rewrites an existing script's opening, where the line itself is
 // the whole job, so it gets the strongest model.
 const IMPROVE_MODEL = process.env.IG_IMPROVE_MODEL || 'claude-opus-5-5';
+// Once a month per client, and it weighs a whole account: worth the strongest model.
+const PLAN_MODEL = process.env.IG_PLAN_MODEL || 'claude-opus-5-6';
 const modelFor = (job) => (job.mode === 'improve' ? IMPROVE_MODEL : MODEL);
 const PYTHON = process.env.IG_PYTHON || 'python3';
 const CLAUDE_TIMEOUT_MS = (Number(process.env.IG_TIMEOUT_MINUTES) || 12) * 60 * 1000;
@@ -169,6 +176,49 @@ async function runJob(job, healthcare) {
   }
 }
 
+async function runPlan(job, healthcare) {
+  const started = Date.now();
+  const say = async (line) => {
+    console.log(`[ig-worker] plan #${job.plan_id} ${line}`);
+    try { await hook('shoot_plan_log', { plan_id: job.plan_id, log: line }); } catch { /* a lost log line must not kill the run */ }
+  };
+  const fail = async (error) => {
+    await say(`Failed: ${error}`);
+    await hook('fail_shoot_plan', { plan_id: job.plan_id, error });
+  };
+  if (!job.client?.is_active) return fail('client is not active');
+
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'shoot-plan-'));
+  try {
+    await stageSkills(dir, job.compliance_profile, healthcare);
+    await say(`Reading ${job.facts.videos.length} posted and ${job.facts.upcoming.length} waiting videos for ${job.client.name} with ${PLAN_MODEL}${job.compliance_profile === 'healthcare' ? ' (healthcare rules)' : ''}.`);
+    const res = await run(CLAUDE_BIN, ['-p', '--output-format', 'text', '--model', PLAN_MODEL, '--allowedTools', ALLOWED_TOOLS],
+      { input: buildPlanPrompt(job, { healthcare }), timeoutMs: CLAUDE_TIMEOUT_MS, cwd: dir, killTree: true });
+    if (res.code !== 0) return fail(`claude exited ${res.code}: ${(res.err || res.out).trim().slice(-400)}`);
+    let raw;
+    try { raw = await readFile(path.join(dir, 'result.json'), 'utf8'); } catch {
+      return fail(`the run did not write result.json. Last output: ${res.out.trim().slice(-300)}`);
+    }
+    const { plan, error } = parsePlan(raw);
+    if (error) return fail(error);
+
+    await say(`${plan.ideas.length} ideas written. Scoring the hooks...`);
+    const scored = await py('ig-reel/hookscore.py', ['-'], `${plan.ideas.map((i) => i.hook).join('\n')}\n`);
+    const scores = Array.isArray(scored) ? scored : [scored];
+    if (scores.length === plan.ideas.length) plan.ideas.forEach((i, n) => { i.hook_score = scores[n].score; i.hook_verdict = scores[n].verdict; });
+
+    const sent = await hook('submit_shoot_plan', { plan_id: job.plan_id, model: PLAN_MODEL, result: plan });
+    if (sent.success === false) return fail(sent.summary || 'the Ops Center refused the result');
+    await say(`Done in ${Math.round((Date.now() - started) / 1000)} s. ${sent.summary || ''}`);
+  } catch (err) {
+    try { await fail(err.message.slice(0, 1000)); } catch (inner) {
+      console.error(`[ig-worker] plan #${job.plan_id} could not report its own failure: ${inner.message}`);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 async function main() {
   const healthcare = JSON.parse(await readFile(path.join(PLUGIN, 'healthcare.json'), 'utf8'));
   console.log(`[ig-worker] ${WORKER}, model ${MODEL}, improve ${IMPROVE_MODEL}`);
@@ -180,6 +230,19 @@ async function main() {
     for (const job of runs) {
       handled++;
       await runJob(job, healthcare);
+    }
+  }
+  // After the scripts someone is waiting on. An Ops Center that predates shoot plans refuses the event: nothing to do.
+  for (;;) {
+    let plans;
+    try { plans = (await hook('claim_shoot_plans', { worker_id: WORKER, limit: 1 }))?.data?.plans || []; } catch (err) {
+      console.error(`[ig-worker] Could not claim shoot plans: ${err.message}`);
+      break;
+    }
+    if (plans.length === 0) break;
+    for (const job of plans) {
+      handled++;
+      await runPlan(job, healthcare);
     }
   }
   console.log(`[ig-worker] Handled ${handled} run(s).`);

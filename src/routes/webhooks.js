@@ -38,6 +38,7 @@ import {
   nightSummaryText,
 } from '../services/seoNight.js';
 import { claimOutreachRuns, submitOutreachResults, failOutreachRun, outreachSummaryText, claimQuoteDrafts, submitQuoteDrafts } from '../services/outreach.js';
+import { claimShootPlans, submitShootPlan, failShootPlan, appendShootPlanLog } from '../services/shootPlan.js';
 import { claimReelLabRuns, submitReelLabResult, failReelLabRun, appendReelLabLog } from '../services/reelLab.js';
 import { claimPluginUpdates, reportPluginStatus, reportPluginReview, pluginUpdateLog, finishPluginUpdate, pluginSummaryLines } from '../services/plugins.js';
 import { claimGrowthRuns, growthRunLog, submitGrowthResult, failGrowthRun, outboundSummaryLines } from '../services/growth.js';
@@ -75,6 +76,7 @@ export const KNOWN_EVENTS = [
   'claim_quote_drafts', 'submit_quote_drafts',
   'claim_plugin_updates', 'report_plugin_status', 'report_plugin_review', 'plugin_update_log', 'finish_plugin_update',
   'claim_reel_lab_runs', 'submit_reel_lab_result', 'fail_reel_lab_run', 'reel_lab_log',
+  'claim_shoot_plans', 'submit_shoot_plan', 'fail_shoot_plan', 'shoot_plan_log',
   'claim_growth_runs', 'growth_run_log', 'submit_growth_result', 'fail_growth_run'
 ];
 
@@ -332,6 +334,13 @@ export function executeEvent(eventType, payload) {
       case 'submit_reel_lab_result': return submitReelLabResult(payload);
       case 'fail_reel_lab_run': return failReelLabRun(payload);
       case 'reel_lab_log': return appendReelLabLog(payload);
+      case 'claim_shoot_plans': {
+        const plans = claimShootPlans(payload?.worker_id || 'local', Math.min(parseInt(payload?.limit, 10) || 1, 3));
+        return { success: true, summary: `Claimed ${plans.length} shoot plan(s)`, data: { plans } };
+      }
+      case 'submit_shoot_plan': return submitShootPlan(payload);
+      case 'fail_shoot_plan': return failShootPlan(payload);
+      case 'shoot_plan_log': return appendShootPlanLog(payload);
       case 'claim_growth_runs': {
         const runs = claimGrowthRuns(payload?.worker, parseInt(payload?.limit, 10) || 3);
         return { success: true, summary: `Claimed ${runs.length} growth run(s)`, data: { runs } };

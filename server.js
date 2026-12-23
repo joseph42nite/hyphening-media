@@ -58,6 +58,7 @@ import pluginRoutes from './src/routes/plugins.js';
 import manualTaskRoutes from './src/routes/manualTasks.js';
 import outreachRoutes from './src/routes/outreach.js';
 import reelLabRoutes from './src/routes/reelLab.js';
+import shootPlanRoutes from './src/routes/shootPlans.js';
 import growthRoutes from './src/routes/growth.js';
 import outboundEventRoutes from './src/routes/outboundEvents.js';
 import macConnectorRoutes from './src/routes/macConnector.js';
@@ -372,6 +373,7 @@ app.use('/api/plugins', pluginRoutes);
 app.use('/api/manual-tasks', manualTaskRoutes);
 app.use('/api/outreach', outreachRoutes);
 app.use('/api/reel-lab', reelLabRoutes);
+app.use('/api/shoot-plans', shootPlanRoutes);
 app.use('/api/clients', growthRoutes);      // Client Brain, cold outbound, monitor cards
 app.use('/api/outbound', outboundEventRoutes); // sending and booking tools post events (x-outbound-key)
 app.use('/api/mac-connector', macConnectorRoutes); // the Mac's night job reports why the connector didn't start
