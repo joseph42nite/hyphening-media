@@ -14,6 +14,7 @@ import { GST_STATES, gstinState, todayIST, financialYear, addDays, applyBp } fro
 import { BILLABLE_CLIENT_SQL } from './billing.js';
 import { gstReturns } from './gst.js';
 import { peopleCost, peopleDue } from './payees.js';
+import { profitLoss } from './books.js';
 
 const ISSUED = "i.status NOT IN ('draft', 'void')";
 
@@ -134,17 +135,19 @@ export function summary(db, today = todayIST()) {
 
   const tdsAll = db.prepare("SELECT COALESCE(SUM(adjustment_paise), 0) AS paise FROM invoice_payments WHERE adjustment_kind = 'tds' AND paid_on >= ?").get(fy);
 
-  // Profit: revenue before GST less what staff and freelancers cost in the same months (paid or not).
+  // Profit, from the books: income less every cost recorded (people, and bank payments sorted as costs).
   const monthRevenue = invoiced(db, thisMonth, nextMonth(thisMonth)).revenue_paise;
   const fyRevenue = invoiced(db, fy, addDays(today, 1)).revenue_paise;
   const monthCost = peopleCost(db, thisMonth.slice(0, 7), thisMonth.slice(0, 7));
   const fyCost = peopleCost(db, fy.slice(0, 7), today.slice(0, 7));
+  const monthBooks = profitLoss(db, thisMonth, today, today);
+  const fyBooks = profitLoss(db, fy, today, today);
 
   return {
     today,
     profit: {
-      month: { revenue_paise: monthRevenue, people_paise: monthCost.paise, staff_paise: monthCost.staff_paise, freelancer_paise: monthCost.freelancer_paise, profit_paise: monthRevenue - monthCost.paise },
-      fy: { revenue_paise: fyRevenue, people_paise: fyCost.paise, profit_paise: fyRevenue - fyCost.paise },
+      month: { revenue_paise: monthRevenue, people_paise: monthCost.paise, staff_paise: monthCost.staff_paise, freelancer_paise: monthCost.freelancer_paise, costs_paise: monthBooks.costs_paise, profit_paise: monthBooks.profit.total_paise },
+      fy: { revenue_paise: fyRevenue, people_paise: fyCost.paise, costs_paise: fyBooks.costs_paise, profit_paise: fyBooks.profit.total_paise, unsorted_count: fyBooks.unsorted.count },
     },
     people_due: peopleDue(db, today),
     month: { from: thisMonth, name: monthName(thisMonth), ...invoiced(db, thisMonth, nextMonth(thisMonth)), ...received(db, thisMonth, nextMonth(thisMonth)) },
