@@ -499,6 +499,10 @@ if (IS_PROD || fs.existsSync(frontendPath)) {
   });
   app.get('/landing-pages/:slug', (req, res, next) => {
     if (!LANDING_SLUGS.includes(req.params.slug)) return next();
+    // Express also matches a trailing slash here; send it to the clean URL.
+    if (req.path.endsWith('/')) {
+      return res.redirect(301, `/landing-pages/${req.params.slug}${req.url.slice(req.path.length)}`);
+    }
     res.set('Cache-Control', 'no-cache').sendFile(path.join(frontendPath, 'landing-pages', `${req.params.slug}.html`));
   });
   app.use(express.static(frontendPath, {

@@ -308,7 +308,7 @@ const INDEX_META = {
   },
   '/capabilities': {
     title: 'Nine Pillars of Growth — Hyphening Media Capabilities',
-    description: 'Nine core disciplines engineered for full-spectrum execution, viral distribution, and real enterprise ROI — from cinema production to custom software.',
+    description: 'Nine services from one team in Bengaluru: content, video, social media, websites, apps, analytics, campaigns, branding and PR.',
   },
 };
 
