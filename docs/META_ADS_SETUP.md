@@ -1,6 +1,6 @@
 # Connecting Meta ads to the Ads Monitor
 
-The Ads Monitor reads campaign results from Meta every day at 06:00. It can only read. It can't create, edit or pause an ad.
+The Ads Monitor reads campaign results from Meta when you press **Sync Meta Ads**. With Ads set to **Auto** it also reads them daily at 06:00 UTC (11:30 India time). It can only read. It can't create, edit or pause an ad.
 
 ## 1. Create the token in Meta
 

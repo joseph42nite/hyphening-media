@@ -741,9 +741,9 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
                 border: '1px solid rgba(74, 222, 128, 0.22)',
                 fontSize: '0.76rem', color: 'rgba(223, 231, 224, 0.8)', lineHeight: 1.5,
               }}>
-                <strong style={{ color: '#4ade80' }}>Google and Meta ads import automatically.</strong>{' '}
-                Set the account ID and the Ads Monitor pulls campaigns, spend and results on its own —
-                daily, and on demand from the Sync buttons. It only reads; it never changes an ad.
+                <strong style={{ color: '#4ade80' }}>Google and Meta ads import from their accounts.</strong>{' '}
+                Set the account ID and the Ads Monitor pulls campaigns, spend and results when you
+                press Sync, or daily if Ads is set to Auto. It only reads; it never changes an ad.
                 <br />
                 <span style={{ color: 'var(--text-muted)' }}>
                   Rows entered by hand under Marketing Data → Ad Campaigns Performance are never
