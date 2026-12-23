@@ -10,7 +10,7 @@
  * (QRMP) filer's differ, and the screen says so.
  */
 
-import { GST_STATES, gstinState, todayIST, financialYear, addDays } from './util.js';
+import { GST_STATES, gstinState, todayIST, financialYear, addDays, applyBp } from './util.js';
 import { BILLABLE_CLIENT_SQL } from './billing.js';
 import { gstReturns } from './gst.js';
 import { peopleCost, peopleDue } from './payees.js';
@@ -51,6 +51,32 @@ function received(db, from, to) {
       COALESCE(SUM(CASE WHEN adjustment_kind = 'tds' THEN adjustment_paise ELSE 0 END), 0) AS tds_paise
     FROM invoice_payments WHERE paid_on >= ? AND paid_on < ?
   `).get(from, to);
+}
+
+/**
+ * TDS clients keep back from what they pay us, on invoices dated from..to (to
+ * not included). Confirmed: closed as TDS when a payment was matched or
+ * settled. Expected: not confirmed yet, worked out from the TDS % on the
+ * invoice. An imported invoice carries no TDS %, so its client's usual % is
+ * used. An invoice the bank shows as paid with no TDS expects none.
+ */
+export function tdsToReceive(db, from, to) {
+  const rows = db.prepare(`
+    SELECT i.subtotal_paise, i.tds_paise, i.source, i.status, b.tds_bp AS client_tds_bp,
+      (SELECT COALESCE(SUM(p.adjustment_paise), 0) FROM invoice_payments p WHERE p.invoice_id = i.id AND p.adjustment_kind = 'tds') AS confirmed_paise,
+      EXISTS (SELECT 1 FROM invoice_payments p WHERE p.invoice_id = i.id AND p.bank_line_id IS NOT NULL) AS in_bank
+    FROM invoices i LEFT JOIN client_billing b ON b.client_id = i.client_id
+    WHERE ${ISSUED} AND i.issued_on >= ? AND i.issued_on < ?
+  `).all(from, to);
+  const out = { confirmed_paise: 0, expected_paise: 0, expected_count: 0 };
+  for (const r of rows) {
+    if (r.confirmed_paise > 0) { out.confirmed_paise += r.confirmed_paise; continue; }
+    if (r.status === 'paid' && r.in_bank) continue;
+    const expected = r.tds_paise || (r.source && r.client_tds_bp ? applyBp(r.subtotal_paise, r.client_tds_bp) : 0);
+    if (expected > 0) { out.expected_paise += expected; out.expected_count += 1; }
+  }
+  out.total_paise = out.confirmed_paise + out.expected_paise;
+  return out;
 }
 
 const monthName = (date) => new Date(`${date}T00:00:00Z`).toLocaleString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -126,6 +152,7 @@ export function summary(db, today = todayIST()) {
     outstanding: open,
     drafts,
     tds_receivable_paise: tdsAll.paise,
+    tds: tdsToReceive(db, fy, addDays(today, 1)),
     returns,
     // From the filing set in Setup: the returns around now, with filed state. Empty until it is set.
     gst: gstReturns(db, settings, { today, window: 'panel' }),
