@@ -34,12 +34,13 @@ export default function SortPanel({ showToast, onChanged }) {
   const [edits, setEdits] = useState({});
   const [filter, setFilter] = useState('');
   const [shown, setShown] = useState(PAGE);
+  const [older, setOlder] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    try { setData({ view, ...await api(`/books/lines?view=${view}`) }); }
+    try { setData({ view, ...await api(`/books/lines?view=${view}${older ? '&older=1' : ''}`) }); }
     catch (e) { showToast?.(e.message, 'error'); }
-  }, [view, showToast]);
+  }, [view, older, showToast]);
   useEffect(() => { setFilter(''); setShown(PAGE); setEdits({}); load(); }, [load]);
 
   const ready = data?.view === view;
@@ -97,6 +98,12 @@ export default function SortPanel({ showToast, onChanged }) {
           : view === 'in' ? 'Client payments for an invoice here belong in Money in, where you match them. Sort only the rest: refunds, partner money, and clients billed outside this portal.'
             : 'What you have confirmed. Undo puts a payment back in the list.'}
       </p>
+      {view !== 'sorted' && counts.older > 0 && (
+        <label style={{ ...muted, display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '12px', cursor: 'pointer' }}>
+          <input type="checkbox" checked={older} onChange={e => setOlder(e.target.checked)} />
+          Show payments from before the books start on {day(data.books_start_on)} ({counts.older}). They only matter for that year’s profit and loss.
+        </label>
+      )}
       {ready && groups.length > 1 && (
         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '12px' }}>
           <button style={chip(!filter)} onClick={() => { setFilter(''); setShown(PAGE); }}>All · {lines.length}</button>

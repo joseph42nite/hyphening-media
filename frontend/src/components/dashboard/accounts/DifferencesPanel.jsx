@@ -95,7 +95,7 @@ export default function DifferencesPanel({ showToast }) {
           </div>
         );
       })}
-      <p style={muted}>Paid short means an invoice that is still part paid after money we matched. Short payments closed as TDS, bank charges or discount count as settled and don't appear here.</p>
+      <p style={muted}>Paid short means an invoice that is still part paid after money we matched. Short payments closed as TDS, bank charges or discount count as settled and don't appear here. Payments from before your books start (Opening balances) are left out too.</p>
     </div>
   );
 }

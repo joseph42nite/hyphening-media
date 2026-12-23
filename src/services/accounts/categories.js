@@ -8,7 +8,7 @@
  * file, or a word in the bank's note.
  */
 
-import { AccountsError, applyBp, percentToBp, bpToPercent } from './util.js';
+import { AccountsError, applyBp, percentToBp, bpToPercent, booksStart } from './util.js';
 
 // [key, name, account it posts to, group on the screen, 'in' | 'out' | null (both)]
 const ROWS = [
@@ -113,8 +113,8 @@ export function suggester(db) {
   };
 }
 
-/** Bank lines to sort (not matched, no category) or sorted ones, newest first. */
-export function listLines(db, { view = 'out', from = null, to = null } = {}) {
+/** Bank lines to sort (not matched, no category) or sorted ones, newest first. From the day the books start, unless `older` or `from` asks for more. */
+export function listLines(db, { view = 'out', from = null, to = null, older = false } = {}) {
   const where = {
     out: "l.direction = 'debit' AND l.category IS NULL",
     in: "l.direction = 'credit' AND l.status <> 'matched' AND l.category IS NULL",
@@ -123,6 +123,7 @@ export function listLines(db, { view = 'out', from = null, to = null } = {}) {
   if (!where) throw new AccountsError('Unknown list.');
   const args = [];
   let range = '';
+  if (!from && !older && view !== 'sorted') from = booksStart(db);
   if (from) { range += ' AND l.value_date >= ?'; args.push(from); }
   if (to) { range += ' AND l.value_date <= ?'; args.push(to); }
   const suggest = suggester(db);
@@ -137,12 +138,14 @@ export function listLines(db, { view = 'out', from = null, to = null } = {}) {
   }));
 }
 
-/** How many lines wait in each list. */
+/** How many lines wait in each list; `older`: those from before the books start, which are not waiting. */
 export function countLines(db) {
+  const start = booksStart(db);
   return db.prepare(`SELECT
-    COALESCE(SUM(direction = 'debit' AND category IS NULL), 0) AS "out",
-    COALESCE(SUM(direction = 'credit' AND status <> 'matched' AND category IS NULL), 0) AS "in",
-    COALESCE(SUM(category IS NOT NULL AND status <> 'matched'), 0) AS sorted FROM bank_lines`).get();
+    COALESCE(SUM(direction = 'debit' AND category IS NULL AND value_date >= @start), 0) AS "out",
+    COALESCE(SUM(direction = 'credit' AND status <> 'matched' AND category IS NULL AND value_date >= @start), 0) AS "in",
+    COALESCE(SUM(status <> 'matched' AND category IS NULL AND value_date < @start), 0) AS older,
+    COALESCE(SUM(category IS NOT NULL AND status <> 'matched'), 0) AS sorted FROM bank_lines`).get({ start });
 }
 
 /**

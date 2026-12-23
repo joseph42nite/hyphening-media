@@ -13,7 +13,7 @@
  * before depreciation: the CA adds both. INR only.
  */
 
-import { AccountsError, toPaise, todayIST, parseIsoDate, addDays, addMonthsNoOverflow, financialYear, formatDate, money } from './util.js';
+import { AccountsError, toPaise, todayIST, parseIsoDate, addDays, addMonthsNoOverflow, financialYear, formatDate, money, booksStart } from './util.js';
 import { CATEGORY, CATEGORIES } from './categories.js';
 import { statementsDue } from './statementsDue.js';
 import { gstReturns } from './gst.js';
@@ -185,8 +185,6 @@ function statementGaps(db, from, to, today = todayIST()) {
 }
 
 // ---------------------------------------------------------------- opening balances
-
-const booksStart = (db) => db.prepare('SELECT books_start_on FROM billing_settings WHERE id = 1').get()?.books_start_on || '2026-04-01';
 
 /** What the opening form asks for: what we had (own) and what we owed (owe) the day before the books start. */
 function openingFields(db) {

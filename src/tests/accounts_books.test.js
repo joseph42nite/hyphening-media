@@ -170,6 +170,19 @@ describe('sorting payments', () => {
     expect(sorting.countLines(db)).toMatchObject({ out: 1, sorted: 0 });
   });
 
+  it('a payment from before the books start waits in no list, but is kept', () => {
+    line('credit', '2026-03-31', 115988, 'NFT/OLD CLIENT');
+    line('debit', '2026-03-31', 500);
+    line('credit', '2026-04-01', 100, 'NFT/NEW CLIENT');
+    expect(recon.differences(db).map(d => d.value_date)).toEqual(['2026-04-01']);
+    expect(sorting.countLines(db)).toEqual({ out: 0, in: 1, older: 2, sorted: 0 });
+    expect(sorting.listLines(db, { view: 'out' })).toEqual([]);
+    expect(sorting.listLines(db, { view: 'out', older: true })).toHaveLength(1);
+    // Starting the books a year earlier brings them back.
+    books.saveOpenings(db, { books_start_on: '2025-04-01' }, { today: TODAY });
+    expect(recon.differences(db)).toHaveLength(2);
+  });
+
   it('a sorted credit leaves the matching list, and a matched one cannot be sorted', () => {
     const refund = line('credit', '2026-05-02', 277.98, 'NFT/SWIGGY');
     sort(refund, 'food');

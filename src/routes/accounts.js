@@ -47,7 +47,7 @@
  *   PUT  /api/accounts/people-payments/:id        change one not yet paid
  *   POST /api/accounts/people-payments/:id/delete | /mark-paid { paid_on, note? } | /mark-unpaid
  *
- *   GET  /api/accounts/books/lines?view=out|in|sorted&from=&to=   bank lines to sort, each with a suggestion
+ *   GET  /api/accounts/books/lines?view=out|in|sorted&from=&to=&older=1   bank lines to sort, each with a suggestion (older: before the books start too)
  *   POST /api/accounts/books/lines/sort           { items: [{ id, category, gst_percent?, tds_percent?, note? }] }   all or none (and /lines/:id/unsort)
  *   GET  /api/accounts/books/openings             PUT { books_start_on?, amounts: { account: '861.85' } }
  *   GET  /api/accounts/books/balance-sheet?date=  what we own, owe and the partners' share, with what is missing
@@ -69,7 +69,7 @@ import { signedPdfPath, LINK_DAYS } from '../services/accounts/links.js';
 import { importStatement } from '../services/accounts/statements.js';
 import { markEmptyMonths, unmarkEmptyMonths } from '../services/accounts/statementsDue.js';
 import * as recon from '../services/accounts/reconcile.js';
-import { AccountsError, money, formatDate, parseIsoDate } from '../services/accounts/util.js';
+import { AccountsError, money, formatDate, parseIsoDate, booksStart } from '../services/accounts/util.js';
 import { summary } from '../services/accounts/summary.js';
 import * as gst from '../services/accounts/gst.js';
 import { encrypt, decrypt } from '../services/encryption.js';
@@ -437,7 +437,8 @@ const dateParam = (v) => {
 };
 
 router.get('/books/lines', handle((req) => ({
-  lines: sorting.listLines(db, { view: req.query.view || 'out', from: dateParam(req.query.from), to: dateParam(req.query.to) }),
+  lines: sorting.listLines(db, { view: req.query.view || 'out', from: dateParam(req.query.from), to: dateParam(req.query.to), older: req.query.older === '1' }),
+  books_start_on: booksStart(db),
   counts: sorting.countLines(db),
   categories: sorting.CATEGORIES,
 })));
