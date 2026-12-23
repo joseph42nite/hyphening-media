@@ -55,7 +55,7 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
   const [clientFormData, setClientFormData] = useState({
     name: '', contact_person: '', contact_email: '', contact_phone: '',
     parent_id: '', website_url: '', is_ecommerce: false, client_group: '', instagram_url: '', youtube_url: '', gsc_property: '', ga4_property_id: '',
-    google_ads_customer_id: '', google_ads_login_customer_id: '', meta_ads_account_id: ''
+    google_ads_customer_id: '', google_ads_login_customer_id: '', meta_ads_account_id: '', ads_name_prefix: ''
   });
 
   // Parents start closed; opening one is an explicit click, tracked here.
@@ -114,14 +114,15 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
         ga4_property_id: client.ga4_property_id || '',
         google_ads_customer_id: client.google_ads_customer_id || '',
         google_ads_login_customer_id: client.google_ads_login_customer_id || '',
-        meta_ads_account_id: client.meta_ads_account_id || ''
+        meta_ads_account_id: client.meta_ads_account_id || '',
+        ads_name_prefix: client.ads_name_prefix || ''
       });
     } else {
       setEditingClient(null);
       setClientFormData({
         name: '', contact_person: '', contact_email: '', contact_phone: '',
         parent_id: '', website_url: '', is_ecommerce: false, client_group: '', instagram_url: '', youtube_url: '', gsc_property: '', ga4_property_id: '',
-        google_ads_customer_id: '', google_ads_login_customer_id: '', meta_ads_account_id: ''
+        google_ads_customer_id: '', google_ads_login_customer_id: '', meta_ads_account_id: '', ads_name_prefix: ''
       });
     }
     setShowClientModal(true);
@@ -740,13 +741,12 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
                 border: '1px solid rgba(74, 222, 128, 0.22)',
                 fontSize: '0.76rem', color: 'rgba(223, 231, 224, 0.8)', lineHeight: 1.5,
               }}>
-                <strong style={{ color: '#4ade80' }}>Google Ads imports automatically.</strong>{' '}
-                Set the customer ID and the Ads Monitor pulls campaigns, spend, impressions, clicks
-                and ad groups on its own — daily, and on demand from the Sync button.
+                <strong style={{ color: '#4ade80' }}>Google and Meta ads import automatically.</strong>{' '}
+                Set the account ID and the Ads Monitor pulls campaigns, spend and results on its own —
+                daily, and on demand from the Sync buttons. It only reads; it never changes an ad.
                 <br />
                 <span style={{ color: 'var(--text-muted)' }}>
-                  Meta has no connection yet, so its numbers are still entered by hand under
-                  Marketing Data → Ad Campaigns Performance. Rows entered by hand are never
+                  Rows entered by hand under Marketing Data → Ad Campaigns Performance are never
                   overwritten by a sync.
                 </span>
               </div>
@@ -791,8 +791,23 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
                     onChange={e => setClientFormData({...clientFormData, meta_ads_account_id: e.target.value})}
                   />
                   <small style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                    From Meta Ads Manager. Reference only: entering it connects nothing and
-                    fetches nothing.
+                    From Meta Ads Manager. Clients can share one account when each has its own
+                    campaign name prefix.
+                  </small>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Campaign name prefix</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    placeholder="e.g. Muse-ing"
+                    value={clientFormData.ads_name_prefix}
+                    onChange={e => setClientFormData({...clientFormData, ads_name_prefix: e.target.value})}
+                  />
+                  <small style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                    Only campaigns starting with this are imported for this client, such as
+                    “Muse-ing | Anish Ahuja | Booking | Jan 2027”. Leave blank when the client has an
+                    ad account of its own.
                   </small>
                 </div>
               </div>

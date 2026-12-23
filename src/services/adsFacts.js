@@ -27,6 +27,7 @@
 
 import crypto from 'crypto';
 import db from '../../database.js';
+import { isSalesCampaign, parseCampaignName } from './campaignNames.js';
 import { countableLeadSql } from './leadFilters.js';
 import { ONBOARDING_FIELDS, ONBOARDING_JSON_FIELDS } from './onboardingFields.js';
 
@@ -91,7 +92,8 @@ function deriveCampaign(row) {
   const derived = {
     ctr_pct: pct(row.clicks, row.impressions),
     cpc_inr: ratio(spend, row.clicks),
-    cpl_inr: ratio(spend, leads),
+    // A ticket campaign wasn't bought to get enquiries, so it has no cost per lead.
+    cpl_inr: row.is_sales ? null : ratio(spend, leads),
     cpm_inr: ratio(spend * 1000, row.impressions),
     lead_rate_pct: pct(leads, row.clicks),
   };
@@ -131,6 +133,12 @@ function deriveCampaign(row) {
       search_lost_to_budget_pct: row.search_lost_to_budget_pct,
       search_lost_to_rank_pct: row.search_lost_to_rank_pct,
     } : {}),
+    ...(row.is_sales || row.platform_purchases ? {
+      sells_tickets: !!row.is_sales,
+      purchases: row.platform_purchases || 0,
+      purchase_value_inr: round(row.platform_purchase_value_inr || 0),
+      cost_per_purchase_inr: ratio(spend, row.platform_purchases),
+    } : {}),
     ...(row.bidding_strategy ? { bidding_strategy: row.bidding_strategy } : {}),
     ...(row.daily_budget != null ? { daily_budget_inr: round(row.daily_budget) } : {}),
     // Present only when the stored and recomputed values genuinely disagree,
@@ -143,6 +151,9 @@ function deriveCampaign(row) {
  *  derivations — totals of ratios are not ratios of totals, and a weighted CTR
  *  computed by averaging per-campaign CTRs is simply wrong. */
 function totalise(rows) {
+  const sales = rows.filter(r => r.is_sales);
+  const salesSpend = sales.reduce((n, r) => n + (r.total_ad_spend_inr || 0), 0);
+  const purchases = sales.reduce((n, r) => n + (r.platform_purchases || 0), 0);
   const t = rows.reduce((acc, r) => ({
     spend_inr: acc.spend_inr + (r.total_ad_spend_inr || 0),
     impressions: acc.impressions + (r.impressions || 0),
@@ -158,10 +169,21 @@ function totalise(rows) {
     lead_capture_pct: t.leads_reported > 0 ? pct(t.leads_captured, t.leads_reported) : null,
     ctr_pct: pct(t.clicks, t.impressions),
     cpc_inr: ratio(t.spend_inr, t.clicks),
-    cpl_inr: ratio(t.spend_inr, t.leads),
+    cpl_inr: ratio(t.spend_inr - salesSpend, t.leads),
     cpm_inr: ratio(t.spend_inr * 1000, t.impressions),
+    // Only where ticket campaigns ran. Their spend is inside spend_inr but left
+    // out of every cost per lead, qualified lead and booking.
+    ...(sales.length ? {
+      ticket_spend_inr: round(salesSpend),
+      ticket_purchases: purchases,
+      ticket_purchase_value_inr: round(sales.reduce((n, r) => n + (r.platform_purchase_value_inr || 0), 0)),
+      cost_per_ticket_purchase_inr: ratio(salesSpend, purchases),
+    } : {}),
   };
 }
+
+/** What was spent to get enquiries: the total less ticket campaigns. */
+const enquirySpend = (t) => t.spend_inr - (t.ticket_spend_inr || 0);
 
 /**
  * Rolls every lead of the month into an account or platform total.
@@ -197,8 +219,8 @@ function withOrphans(totals, orphanLeads, walkInLeads = 0) {
     walk_in_leads: walkInLeads,
     // Ad-driven only, for an agent that wants to separate the two. The headline
     // `cpl_inr` above deliberately does not use it.
-    cpl_excluding_walk_ins_inr: ratio(totals.spend_inr, ads),
-    cpl_inr: ratio(totals.spend_inr, leads),
+    cpl_excluding_walk_ins_inr: ratio(enquirySpend(totals), ads),
+    cpl_inr: ratio(enquirySpend(totals), leads),
   };
 }
 
@@ -223,8 +245,31 @@ function adLeads(totals, orphanLeads) {
 // Null is what puts the section in `gaps` and blocks the agents that need it.
 // ---------------------------------------------------------------------------
 
+/** One line per artist or gig and goal, for clients whose campaigns follow the agreed name. */
+function bySubject(rows) {
+  const groups = new Map();
+  for (const r of rows) {
+    const { subject, goal } = parseCampaignName(r.ad_campaign_name);
+    const k = `${(subject || '').toLowerCase()}|${(goal || '').toLowerCase()}`;
+    if (!groups.has(k)) groups.set(k, { subject, goal, rows: [] });
+    groups.get(k).rows.push(r);
+  }
+  return [...groups.values()].map(({ subject, goal, rows: rs }) => {
+    const t = totalise(rs);
+    const sells = rs.every(r => r.is_sales);
+    return {
+      subject, goal, campaigns: rs.length, sells_tickets: sells,
+      spend_inr: t.spend_inr, clicks: t.clicks,
+      ...(sells
+        ? { purchases: t.ticket_purchases, purchase_value_inr: t.ticket_purchase_value_inr, cost_per_purchase_inr: t.cost_per_ticket_purchase_inr }
+        : { leads: t.leads, cpl_inr: t.cpl_inr }),
+    };
+  }).sort((a, b) => b.spend_inr - a.spend_inr);
+}
+
 /** Spend, reach and cost per lead: per campaign, per platform, per month. */
 function spendSection(clientId, month) {
+  const prefix = db.prepare('SELECT ads_name_prefix AS p FROM crm_clients WHERE id = ?').get(clientId)?.p;
   // actual_leads is counted from campaign_leads by the SAME rule the marketing
   // routes and the client portal use, because all three are expected to agree.
   //
@@ -237,6 +282,7 @@ function spendSection(clientId, month) {
            a.impressions, a.clicks, a.ctr_pct, a.cpc_inr, a.cpl_inr,
            a.revenue_generated, a.roas, ${CAMPAIGN_MONTH.replace(/\b(month|created_at)\b/g, 'a.$1')} AS month,
            a.source, a.platform_conversions, a.platform_lead_conversions,
+           a.platform_purchases, a.platform_purchase_value_inr,
            a.search_impression_share_pct, a.search_lost_to_budget_pct, a.search_lost_to_rank_pct,
            a.bidding_strategy, a.daily_budget,
            (
@@ -322,6 +368,7 @@ function spendSection(clientId, month) {
   const walkInFor = countOf('walk_in');
 
   for (const row of rows) {
+    row.is_sales = isSalesCampaign(row.ad_campaign_name);
     // What the platform reported. For a synced Google row that is Google's own
     // count of lead conversions (src/services/adsSyncWorker.js); `leads` stays
     // 0 on those rows by design, and reading it said "Google reports 0 leads"
@@ -409,8 +456,8 @@ function spendSection(clientId, month) {
           adLeads(priorTotals, unattributedFor(prior)) + walkInFor(prior),
         ),
         cpl_pct: delta(
-          ratio(focusTotals.spend_inr, adLeads(focusTotals, unattributedFor(focus)) + walkInFor(focus)),
-          ratio(priorTotals.spend_inr, adLeads(priorTotals, unattributedFor(prior)) + walkInFor(prior)),
+          ratio(enquirySpend(focusTotals), adLeads(focusTotals, unattributedFor(focus)) + walkInFor(focus)),
+          ratio(enquirySpend(priorTotals), adLeads(priorTotals, unattributedFor(prior)) + walkInFor(prior)),
         ),
         ctr_pct: delta(focusTotals.ctr_pct, priorTotals.ctr_pct),
         cpc_pct: delta(focusTotals.cpc_inr, priorTotals.cpc_inr),
@@ -418,6 +465,7 @@ function spendSection(clientId, month) {
     },
     platforms,
     campaigns: inFocus.map(deriveCampaign),
+    ...(prefix ? { by_name: bySubject(inFocus) } : {}),
     monthly_series: series,
   };
 }
@@ -843,17 +891,17 @@ export function buildFactPack(clientId, { month = null } = {}) {
     sections.cost_per_outcome = {
       basis_month: sections.spend.focus_month,
       account: {
-        cost_per_qualified_lead_inr: ratio(sections.spend.account.spend_inr, sections.leads.account.qualified),
-        cost_per_booked_appointment_inr: ratio(sections.spend.account.spend_inr, sections.leads.account.booked),
+        cost_per_qualified_lead_inr: ratio(enquirySpend(sections.spend.account), sections.leads.account.qualified),
+        cost_per_booked_appointment_inr: ratio(enquirySpend(sections.spend.account), sections.leads.account.booked),
         // The client's agreed targets, where set, and how far off them the
         // month is. Positive = over target (worse).
         ...(client.target_cost_per_qualified_lead_inr != null ? {
           target_cost_per_qualified_lead_inr: round(client.target_cost_per_qualified_lead_inr),
-          vs_target_qualified_pct: delta(ratio(sections.spend.account.spend_inr, sections.leads.account.qualified), client.target_cost_per_qualified_lead_inr),
+          vs_target_qualified_pct: delta(ratio(enquirySpend(sections.spend.account), sections.leads.account.qualified), client.target_cost_per_qualified_lead_inr),
         } : {}),
         ...(client.target_cost_per_booking_inr != null ? {
           target_cost_per_booking_inr: round(client.target_cost_per_booking_inr),
-          vs_target_booking_pct: delta(ratio(sections.spend.account.spend_inr, sections.leads.account.booked), client.target_cost_per_booking_inr),
+          vs_target_booking_pct: delta(ratio(enquirySpend(sections.spend.account), sections.leads.account.booked), client.target_cost_per_booking_inr),
         } : {}),
       },
       by_campaign: sections.leads.by_campaign.map(lc => {

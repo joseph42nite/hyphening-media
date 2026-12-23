@@ -150,6 +150,9 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
   // about them changes until somebody decides to run a new platform.
   const [showNotConnected, setShowNotConnected] = useState(false);
   const [googleAds, setGoogleAds] = useState(null);
+  const [metaAds, setMetaAds] = useState(null);
+  const [naming, setNaming] = useState({ prefix: null, byName: [], unsorted: [] });
+  const [showMetaHelp, setShowMetaHelp] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncPlan, setSyncPlan] = useState(null);
   const [showSyncHelp, setShowSyncHelp] = useState(false);
@@ -195,6 +198,8 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
         setDataGaps(data.dataGaps || []);
         setMonthsAvailable(data.monthsAvailable || []);
         setGoogleAds(data.googleAds || null);
+        setMetaAds(data.metaAds || null);
+        setNaming({ prefix: data.namePrefix || null, byName: data.byName || [], unsorted: data.unsortedCampaigns || [] });
         setFocusMonth(data.focusMonth || null);
         // Hydrated from the database, not from this component's memory, so a
         // refresh mid-run shows "Running" rather than offering a second,
@@ -360,14 +365,14 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
    * is a second, deliberate click. A sync that wrote on the first press would
    * be the one time nobody looked.
    */
-  const runSync = async (dryRun = true) => {
+  const runSync = async (dryRun = true, platform = 'Google') => {
     setSyncing(true);
     try {
       const res = await fetch(`${API_BASE}/api/clients/${selectedClientId}/ads/sync?dryRun=${dryRun}`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ monthsBack: 3 }),
+        body: JSON.stringify({ monthsBack: 3, platform }),
       });
       const data = await res.json();
 
@@ -430,6 +435,7 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
   }
 
   const selectedClient = clients.find(c => String(c.id) === String(selectedClientId));
+  const metaReady = !!(metaAds?.configured && metaAds?.tokenSet);
 
   return (
     <div>
@@ -552,7 +558,7 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
                   A disabled control that says what it wants is discoverable; an
                   absent one is not. */}
               <button
-                onClick={() => (googleAds?.configured ? runSync(true) : setShowSyncHelp(true))}
+                onClick={() => (googleAds?.configured ? runSync(true, 'Google') : setShowSyncHelp(true))}
                 disabled={syncing || !isAdmin}
                 className="btn btn-secondary"
                 style={{
@@ -577,6 +583,29 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
                 {!googleAds?.configured && (
                   <span style={{ marginLeft: 6, fontSize: '0.7rem', opacity: 0.7 }}>— not linked</span>
                 )}
+              </button>
+              <button
+                onClick={() => (metaReady ? runSync(true, 'Meta') : setShowMetaHelp(true))}
+                disabled={syncing || !isAdmin}
+                className="btn btn-secondary"
+                style={{
+                  padding: '9px 16px', borderRadius: 8, fontWeight: 600,
+                  background: metaReady ? 'rgba(96, 165, 250, 0.12)' : 'rgba(255,255,255,0.04)',
+                  color: metaReady ? '#93c5fd' : 'rgba(223, 231, 224, 0.45)',
+                  border: `1px solid ${metaReady ? 'rgba(96, 165, 250, 0.35)' : 'rgba(223,231,224,0.12)'}`,
+                  cursor: syncing || !isAdmin ? 'not-allowed' : 'pointer',
+                }}
+                title={!isAdmin
+                  ? 'Syncing ad data is limited to admins'
+                  : !metaReady
+                    ? 'Meta is not connected for this client yet — click to see what is missing'
+                    : metaAds.lastSyncedAt
+                      ? `Last synced ${new Date(`${metaAds.lastSyncedAt.replace(' ', 'T')}Z`).toLocaleString()}`
+                      : 'Never synced — click to preview what would be imported'}
+              >
+                <RefreshCw size={15} style={{ verticalAlign: -2, marginRight: 6 }} />
+                Sync Meta Ads
+                {!metaReady && <span style={{ marginLeft: 6, fontSize: '0.7rem', opacity: 0.7 }}>— not linked</span>}
               </button>
               <button onClick={() => (facts ? setFacts(null) : loadFacts())} className="btn btn-secondary"
                 style={{ padding: '9px 16px', borderRadius: 8, fontWeight: 600, background: 'rgba(255, 255, 255, 0.05)', color: 'var(--text-primary)', border: '1px solid rgba(223, 231, 224, 0.15)' }}
@@ -626,6 +655,16 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
             </div>
           )}
 
+          {metaAds?.lastError && (
+            <div style={{ ...panel, padding: '10px 14px', marginBottom: 14, borderLeft: '3px solid #f87171', fontSize: '0.8rem', color: '#fca5a5', lineHeight: 1.5 }}>
+              <AlertTriangle size={13} style={{ verticalAlign: -2, marginRight: 6 }} />
+              Last Meta Ads sync failed: {metaAds.lastError}
+            </div>
+          )}
+
+          <NamedResults rows={naming.byName} month={focusMonth} />
+          <UnsortedCampaigns rows={naming.unsorted} />
+
           {/* ---------------- Data gaps ----------------
 
                Phrased as a setup checklist rather than a warning. The content
@@ -651,12 +690,12 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
                   <strong style={{ color: '#93c5fd' }}>No campaign rows yet.</strong>{' '}
                   {googleAds?.configured ? (
                     <>Press <strong>Sync Google Ads</strong> above — it imports this account's campaigns,
-                    spend and ad groups. Meta is still entered by hand under{' '}
-                    <strong>Marketing Data → Ad Campaigns Performance</strong>.</>
+                    spend and ad groups.</>
+                  ) : metaReady ? (
+                    <>Press <strong>Sync Meta Ads</strong> above to import campaigns, spend and results.</>
                   ) : (
-                    <>Add the <strong>Google Ads Customer ID</strong> on the client record and the Sync
-                    button appears — it imports everything automatically. Failing that, enter rows by
-                    hand under <strong>Marketing Data → Ad Campaigns Performance</strong>.</>
+                    <>Add the <strong>Google Ads Customer ID</strong> or <strong>Meta Ads Account ID</strong> on
+                    the client record, then use the Sync buttons above. Failing that, enter rows by hand under <strong>Marketing Data → Ad Campaigns Performance</strong>.</>
                   )}
                   {' '}Most of the fleet unblocks on the first campaign.
                 </div>
@@ -879,11 +918,27 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
               import before writing anything.</li>
           </ol>
           <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: 1.55 }}>
-            Meta has no connection yet — those rows are still entered by hand under Marketing Data.
             Anything entered by hand is never overwritten by a sync.
           </p>
           <div style={{ marginTop: 14 }}>
             <MiniButton muted onClick={() => setShowSyncHelp(false)}>Close</MiniButton>
+          </div>
+        </Modal>
+      )}
+
+      {showMetaHelp && (
+        <Modal title="Connect Meta ads" onClose={() => setShowMetaHelp(false)}>
+          <p style={{ fontSize: '0.88rem', lineHeight: 1.6, color: 'var(--text-primary)', marginTop: 0 }}>
+            Once connected, this imports {selectedClient?.name}'s Meta campaigns, spend and results, and
+            repeats daily at 06:00. It only reads; it can't change an ad.
+          </p>
+          <ul style={{ fontSize: '0.84rem', lineHeight: 1.7, color: 'rgba(223, 231, 224, 0.8)', paddingLeft: 18 }}>
+            <li><strong>Meta token on the server:</strong> {metaAds?.tokenSet ? 'added' : 'missing. The steps are in docs/META_ADS_SETUP.md.'}</li>
+            <li><strong>Meta Ads Account ID:</strong> {metaAds?.configured ? metaAds.accountId : <>missing. Add it in <strong>Clients</strong> → {selectedClient?.name} → <strong>Edit</strong> → <strong>Ad accounts</strong>.</>}</li>
+            <li><strong>Campaign name prefix:</strong> {naming.prefix ? `“${naming.prefix} | …”` : 'none, so every campaign in the account is imported'}</li>
+          </ul>
+          <div style={{ marginTop: 14 }}>
+            <MiniButton muted onClick={() => setShowMetaHelp(false)}>Close</MiniButton>
           </div>
         </Modal>
       )}
@@ -903,8 +958,10 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
             {syncPlan.skippedManual > 0 && (
               <> · <strong style={{ color: '#fbbf24' }}>{syncPlan.skippedManual}</strong> left alone</>
             )}
-            {' · '}{syncPlan.adGroupsSeen} ad groups
+            {syncPlan.platform !== 'Meta' && <>{' · '}{syncPlan.adGroupsSeen} ad groups</>}
           </div>
+
+          <UnsortedCampaigns rows={(syncPlan.unsorted || []).map(u => ({ ...u, platform: syncPlan.platform || 'Google' }))} />
 
           {syncPlan.skippedManual > 0 && (
             <div style={{ fontSize: '0.78rem', color: '#fbbf24', marginBottom: 12, lineHeight: 1.5 }}>
@@ -930,7 +987,7 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
           </div>
 
           <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
-            <MiniButton onClick={() => runSync(false)}>
+            <MiniButton onClick={() => runSync(false, syncPlan.platform || 'Google')}>
               {syncing ? 'Writing…' : 'Write these rows'}
             </MiniButton>
             <MiniButton muted onClick={() => setSyncPlan(null)}>Cancel</MiniButton>
@@ -1011,6 +1068,73 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
 }
 
 // ---------------------------------------------------------------------------
+
+const cell = { padding: '7px 10px 7px 0', textAlign: 'right', whiteSpace: 'nowrap' };
+
+/** Results per artist or gig, read from the campaign names. */
+function NamedResults({ rows, month }) {
+  if (!rows.length) return null;
+  return (
+    <div style={{ ...panel, padding: '14px 16px', marginBottom: 18 }}>
+      <div style={{ fontWeight: 700, fontSize: '0.88rem', marginBottom: 8, color: 'var(--text-primary)' }}>
+        Results by artist and gig · {month}
+      </div>
+      <div style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', color: 'rgba(223, 231, 224, 0.85)' }}>
+          <thead>
+            <tr style={{ color: 'rgba(223, 231, 224, 0.5)', fontSize: '0.72rem' }}>
+              <th style={{ ...cell, textAlign: 'left' }}>Name</th>
+              <th style={{ ...cell, textAlign: 'left' }}>Goal</th>
+              <th style={cell}>Spend</th><th style={cell}>Link clicks</th><th style={cell}>Result</th><th style={cell}>Cost each</th><th style={cell}>Sales value</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(r => (
+              <tr key={`${r.subject}|${r.goal}`} style={{ borderTop: '1px solid rgba(223, 231, 224, 0.08)' }}>
+                <td style={{ ...cell, textAlign: 'left', whiteSpace: 'normal', fontWeight: 600 }}>{r.subject || 'No name given'}</td>
+                <td style={{ ...cell, textAlign: 'left' }}>{r.goal || '—'}</td>
+                <td style={cell}>{inr(r.spend_inr)}</td>
+                <td style={cell}>{num(r.clicks)}</td>
+                <td style={cell}>{r.sells_tickets ? `${num(r.purchases)} ticket orders` : `${num(r.leads)} enquiries`}</td>
+                <td style={cell}>{inr(r.sells_tickets ? r.cost_per_purchase_inr : r.cpl_inr)}</td>
+                <td style={cell}>{r.sells_tickets ? inr(r.purchase_value_inr) : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div style={{ marginTop: 8, fontSize: '0.73rem', color: 'rgba(223, 231, 224, 0.5)' }}>
+        Ticket orders are the platform's own count. One order can hold several tickets.
+      </div>
+    </div>
+  );
+}
+
+/** Campaigns in a shared ad account that no client received. */
+function UnsortedCampaigns({ rows }) {
+  if (!rows.length) return null;
+  const why = (r) => r.reason === 'client_off' ? `Ads are switched off for ${r.ownerName || 'that client'}`
+    : r.reason === 'not_linked' ? `This account isn't set on ${r.ownerName || 'that client'}`
+    : "Doesn't start with a client's name";
+  return (
+    <div style={{ ...panel, padding: '14px 16px', marginBottom: 18, borderLeft: '3px solid #fbbf24' }}>
+      <div style={{ fontWeight: 700, fontSize: '0.88rem', marginBottom: 6, color: 'var(--text-primary)' }}>
+        Unsorted campaigns ({rows.length})
+      </div>
+      <p style={{ margin: '0 0 8px', fontSize: '0.78rem', color: 'rgba(223, 231, 224, 0.65)', lineHeight: 1.5 }}>
+        These are in the shared ad account but not counted for anyone. Fix the reason shown, then sync
+        again. Campaign names should look like “Muse-ing | Anish Ahuja | Booking | Jan 2027”.
+      </p>
+      {rows.map(r => (
+        <div key={`${r.platform}${r.campaignId}`} style={{ display: 'flex', gap: 12, flexWrap: 'wrap', padding: '5px 0', borderTop: '1px solid rgba(223, 231, 224, 0.08)', fontSize: '0.8rem', color: 'rgba(223, 231, 224, 0.85)' }}>
+          <span style={{ flex: '1 1 220px', minWidth: 0, overflowWrap: 'anywhere' }}>{r.name}</span>
+          <span>{r.platform} · {inr(Math.round(r.spend))}</span>
+          <span style={{ color: '#fbbf24' }}>{why(r)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 /** Grid wrapper, so all three groups lay out identically. */
 function FleetGroup({ children }) {

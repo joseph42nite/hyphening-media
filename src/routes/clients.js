@@ -132,7 +132,7 @@ router.post('/', authorize('admin'), (req, res) => {
       name, client_type, contact_person, contact_email, contact_phone,
       parent_id, website_url, instagram_url, youtube_url,
       gsc_property, ga4_property_id,
-      google_ads_customer_id, google_ads_login_customer_id, meta_ads_account_id, is_ecommerce
+      google_ads_customer_id, google_ads_login_customer_id, meta_ads_account_id, ads_name_prefix, is_ecommerce
     } = req.body;
 
     if (!name) {
@@ -147,8 +147,8 @@ router.post('/', authorize('admin'), (req, res) => {
         name, client_type, contact_person, contact_email, contact_phone,
         parent_id, website_url, instagram_url, youtube_url,
         gsc_property, ga4_property_id,
-        google_ads_customer_id, google_ads_login_customer_id, meta_ads_account_id, is_ecommerce
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        google_ads_customer_id, google_ads_login_customer_id, meta_ads_account_id, ads_name_prefix, is_ecommerce
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       name,
       'marketing',
@@ -164,6 +164,7 @@ router.post('/', authorize('admin'), (req, res) => {
       google_ads_customer_id || null,
       google_ads_login_customer_id || null,
       meta_ads_account_id || null,
+      String(ads_name_prefix || '').trim() || null,
       is_ecommerce ? 1 : 0
     );
 
@@ -209,7 +210,7 @@ router.patch('/:id', authorize('admin'), (req, res) => {
       // would return one client's search data during another client's audit,
       // attributed to the wrong client with nothing in the report to show it.
       'gsc_property', 'ga4_property_id',
-      'google_ads_customer_id', 'google_ads_login_customer_id', 'meta_ads_account_id',
+      'google_ads_customer_id', 'google_ads_login_customer_id', 'meta_ads_account_id', 'ads_name_prefix',
       // Sells online: unlocks the SEO Monitor's e-commerce skill (seo.js unavailableReason).
       'is_ecommerce',
       // Which marketing cards fit (src/services/growth.js): healthcare never gets cold outbound.
