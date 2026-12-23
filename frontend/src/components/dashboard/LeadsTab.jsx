@@ -888,6 +888,14 @@ export default function LeadsTab({
                     {/* Client Name (+ website form badge) */}
                     <td style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
                       {lead.client_name}
+                      {lead.source === 'outbound' && (
+                        <div style={{ marginTop: '4px' }}>
+                          <span title="Found by Outbound, which is also emailing them. Mark it Lost or Converted to stop those emails."
+                            style={{ fontSize: '0.68rem', fontWeight: 700, padding: '2px 6px', borderRadius: '4px', background: 'rgba(165, 180, 252, 0.14)', color: '#a5b4fc', border: '1px solid rgba(165, 180, 252, 0.35)' }}>
+                            Outbound
+                          </span>
+                        </div>
+                      )}
                       {lead.source?.startsWith('website:') && (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '4px' }}>
                           <span

@@ -36,6 +36,7 @@ const COLUMNS = {
   city: ['city', 'location', 'town'],
   country: ['country'],
   linkedin: ['linkedin', 'linkedin url', 'linkedin profile', 'linkedin link'],
+  email_status: ['email status', 'apollo status', 'email verification', 'email verification status'],
   website: ['website', 'domain', 'web', 'url', 'company website'],
 };
 
@@ -67,6 +68,7 @@ export function parseLeadSheet(text) {
       country: get(r, 'country'),
       linkedin: get(r, 'linkedin'),
       website: get(r, 'website'),
+      email_status: get(r, 'email_status'),
     };
   });
   return { contacts };
@@ -170,6 +172,8 @@ export async function importLeads(clientId, { csv, sequence, preview = false } =
     const email = normEmail(c.email);
     if (!c.company) { skipped.push({ lead: label, reason: 'no company' }); continue; }
     if (!email) { skipped.push({ lead: label, reason: c.email ? `not an email address (${c.email})` : 'no email' }); continue; }
+    // Only when the sheet has the column: Apollo marks guessed and unavailable addresses there.
+    if (c.email_status && !/^(verified|valid)$/i.test(c.email_status)) { skipped.push({ lead: label, reason: `email not verified (${c.email_status.slice(0, 40)})` }); continue; }
     if (seenEmails.has(email)) { skipped.push({ lead: label, reason: 'same email twice in the sheet' }); continue; }
     seenEmails.add(email);
     const filled = fillTemplate(template, c);
@@ -190,7 +194,7 @@ export async function importLeads(clientId, { csv, sequence, preview = false } =
       contact_email: r.email,
       contact_name: r.c.name,
       contact_title: r.c.title,
-      email_status: server === 'unknown' ? 'risky' : 'unverified',
+      email_status: server === 'unknown' ? 'risky' : r.c.email_status ? 'valid' : 'unverified',
       linkedin_url: r.c.linkedin,
       country: r.c.country,
       city: r.c.city,

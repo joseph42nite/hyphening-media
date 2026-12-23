@@ -83,6 +83,12 @@ export const normDomain = (d) => {
 };
 const hostOf = (url) => normDomain(url);
 
+/** info@, sales@ and the like: an inbox nobody in particular reads. */
+const GENERIC = /^(info|sales|contact|contactus|hello|hi|admin|office|support|help|care|enquir(y|ies)|inquir(y|ies)|mail|email|marketing|accounts?|billing|finance|hr|jobs|careers|team|reception|frontdesk|appointments?|bookings?|reservations?|consultations?|clinic|customercare|customerservice|service|services|operations|ops|general|connect|business|export|exports|import|imports|noreply|no-reply)([._-]?\d+)?@/i;
+export const isGenericEmail = (e) => GENERIC.test(String(e ?? '').trim());
+/** Find prospects goes through Apollo for this client (Outbound setup). */
+export const usesApollo = (settings) => settings.data_sources.includes('apollo');
+
 // ------------------------------------------------------------ settings
 
 // The events key is stored only as a hash; it is shown once, by rotateEventsKey.
@@ -109,6 +115,12 @@ function serializeSettings(row) {
     data_sources: parse(s.data_sources, []),
     lead_source_notes: s.lead_source_notes || '',
     weekly_new_prospects: s.weekly_new_prospects ?? 30,
+    // Find prospects through Apollo (outboundApollo.js).
+    apollo_titles: parse(s.apollo_titles, []),
+    apollo_keywords: parse(s.apollo_keywords, []),
+    apollo_locations: parse(s.apollo_locations, []),
+    apollo_credit_limit: s.apollo_credit_limit ?? 20,
+    named_only: !!s.named_only,
     has_events_key: !!s.events_key,
     // Titan sending switches (outboundTitan.js); changed only by an admin, never by this save.
     dry_run: row ? s.dry_run !== 0 : true,
@@ -151,6 +163,12 @@ export function saveOutboundSettings(clientId, input = {}, by = 'staff') {
   set('data_sources', (x) => listOf(x, 10).filter((d) => DATA_SOURCES.includes(d)));
   set('lead_source_notes', (x) => str(x, 2000) || '');
   set('weekly_new_prospects', (x) => Math.max(1, Math.min(MAX_PROSPECTS_PER_RUN, parseInt(x, 10) || 30)));
+  set('apollo_titles', (x) => listOf(x, 20, 80));
+  set('apollo_keywords', (x) => listOf(x, 8, 60));
+  // Split on lines or semicolons: a place can have a comma in it ("Bengaluru, India").
+  set('apollo_locations', (x) => listOf(Array.isArray(x) ? x : String(x ?? '').split(/[\n;]/), 20, 80));
+  set('apollo_credit_limit', (x) => Math.max(1, Math.min(MAX_PROSPECTS_PER_RUN, parseInt(x, 10) || 20)));
+  set('named_only', (x) => !!x);
 
   if (v.reply_owner_email === '__invalid__') return { status: 400, error: 'The reply owner email is not a valid address' };
   if (v.booking_method === 'booking_link' && v.booking_url && !/^https?:\/\//.test(v.booking_url)) {
@@ -165,11 +183,11 @@ export function saveOutboundSettings(clientId, input = {}, by = 'staff') {
     INSERT INTO outbound_settings (client_id, sender_name, sender_title, sending_domains, mailbox_provider, mailboxes_count,
       daily_cap_per_mailbox, sending_tool, target_countries, excluded_countries, offer, booking_method, booking_url,
       reply_owner_name, reply_owner_email, postal_address, opt_out_text, data_sources, lead_source_notes,
-      weekly_new_prospects, updated_by, updated_at)
+      weekly_new_prospects, apollo_titles, apollo_keywords, apollo_locations, apollo_credit_limit, named_only, updated_by, updated_at)
     VALUES (@client_id, @sender_name, @sender_title, @sending_domains, @mailbox_provider, @mailboxes_count,
       @daily_cap_per_mailbox, @sending_tool, @target_countries, @excluded_countries, @offer, @booking_method, @booking_url,
       @reply_owner_name, @reply_owner_email, @postal_address, @opt_out_text, @data_sources, @lead_source_notes,
-      @weekly_new_prospects, @updated_by, datetime('now'))
+      @weekly_new_prospects, @apollo_titles, @apollo_keywords, @apollo_locations, @apollo_credit_limit, @named_only, @updated_by, datetime('now'))
     ON CONFLICT(client_id) DO UPDATE SET sender_name = excluded.sender_name, sender_title = excluded.sender_title,
       sending_domains = excluded.sending_domains, mailbox_provider = excluded.mailbox_provider,
       mailboxes_count = excluded.mailboxes_count, daily_cap_per_mailbox = excluded.daily_cap_per_mailbox,
@@ -179,6 +197,8 @@ export function saveOutboundSettings(clientId, input = {}, by = 'staff') {
       reply_owner_email = excluded.reply_owner_email, postal_address = excluded.postal_address,
       opt_out_text = excluded.opt_out_text, data_sources = excluded.data_sources,
       lead_source_notes = excluded.lead_source_notes, weekly_new_prospects = excluded.weekly_new_prospects,
+      apollo_titles = excluded.apollo_titles, apollo_keywords = excluded.apollo_keywords, apollo_locations = excluded.apollo_locations,
+      apollo_credit_limit = excluded.apollo_credit_limit, named_only = excluded.named_only,
       updated_by = excluded.updated_by, updated_at = excluded.updated_at
   `).run({
     client_id: clientId,
@@ -191,7 +211,9 @@ export function saveOutboundSettings(clientId, input = {}, by = 'staff') {
     reply_owner_name: v.reply_owner_name || null, reply_owner_email: v.reply_owner_email || null,
     postal_address: v.postal_address || null, opt_out_text: v.opt_out_text || null,
     data_sources: JSON.stringify(v.data_sources), lead_source_notes: v.lead_source_notes || null,
-    weekly_new_prospects: v.weekly_new_prospects, updated_by: String(by || 'staff').slice(0, 80),
+    weekly_new_prospects: v.weekly_new_prospects,
+    apollo_titles: JSON.stringify(v.apollo_titles), apollo_keywords: JSON.stringify(v.apollo_keywords), apollo_locations: JSON.stringify(v.apollo_locations),
+    apollo_credit_limit: v.apollo_credit_limit, named_only: v.named_only ? 1 : 0, updated_by: String(by || 'staff').slice(0, 80),
   });
   return { status: 200, settings: getOutboundSettings(clientId) };
 }
@@ -371,9 +393,9 @@ export function insertLeads(clientId, leads = [], { runId = null, max = MAX_PROS
   const knownDomains = new Set(db.prepare('SELECT domain FROM outbound_leads WHERE client_id = ? AND domain IS NOT NULL').all(clientId).map((r) => r.domain));
   const insert = db.prepare(`
     INSERT OR IGNORE INTO outbound_leads (client_id, company, domain, country, industry, size_band, contact_name, contact_title,
-      contact_email, email_status, linkedin_url, signal, why_prospect, source_urls, score, tier, confidence, sequence, run_id, city, phone)
+      contact_email, email_status, linkedin_url, signal, why_prospect, source_urls, score, tier, confidence, sequence, run_id, city, phone, apollo_id)
     VALUES (@client_id, @company, @domain, @country, @industry, @size_band, @contact_name, @contact_title,
-      @contact_email, @email_status, @linkedin_url, @signal, @why_prospect, @source_urls, @score, @tier, @confidence, @sequence, @run_id, @city, @phone)
+      @contact_email, @email_status, @linkedin_url, @signal, @why_prospect, @source_urls, @score, @tier, @confidence, @sequence, @run_id, @city, @phone, @apollo_id)
   `);
   const skipped = [];
   let added = 0;
@@ -384,6 +406,8 @@ export function insertLeads(clientId, leads = [], { runId = null, max = MAX_PROS
       const domain = normDomain(l?.domain) || normDomain(email);
       const label = company || email || '(no company)';
       if (!company || !email) { skipped.push({ lead: label, reason: 'no company or no valid email' }); continue; }
+      if (settings.named_only && isGenericEmail(email)) { skipped.push({ lead: label, reason: `shared inbox (${email})` }); continue; }
+      if (settings.named_only && !str(l?.contact_name, 120)) { skipped.push({ lead: label, reason: 'no person\'s name' }); continue; }
       if (l?.country && excluded.has(String(l.country).trim().toLowerCase())) { skipped.push({ lead: label, reason: `excluded country (${l.country})` }); continue; }
       const block = contactBlock(clientId, email, domain);
       if (block) { skipped.push({ lead: label, reason: block }); continue; }
@@ -401,7 +425,7 @@ export function insertLeads(clientId, leads = [], { runId = null, max = MAX_PROS
         tier: [1, 2, 3].includes(Number(l?.tier)) ? Number(l.tier) : null,
         confidence: ['high', 'medium', 'low'].includes(l?.confidence) ? l.confidence : null,
         sequence: JSON.stringify(sequence), run_id: runId,
-        city: str(l?.city, 80), phone: str(l?.phone, 40),
+        city: str(l?.city, 80), phone: str(l?.phone, 40), apollo_id: str(l?.apollo_id, 60),
       });
       if (r.changes) { added++; if (domain) knownDomains.add(domain); } else skipped.push({ lead: label, reason: 'email already a lead' });
     }
@@ -432,6 +456,7 @@ export function updateLead(clientId, id, input = {}) {
   if (input.contact_email !== undefined) {
     const e = normEmail(input.contact_email);
     if (!e) return { status: 400, error: 'Not a valid email' };
+    if (isGenericEmail(e) && getOutboundSettings(clientId).named_only) return { status: 400, error: 'This client emails named contacts only, not shared inboxes' };
     fields.contact_email = e;
   }
   if (!Object.keys(fields).length) return { status: 400, error: 'Nothing to update' };

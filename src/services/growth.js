@@ -18,7 +18,9 @@
 
 import db from '../../database.js';
 import { getBrain, saveBrain, renderBrainMarkdown, missingSections, partlyUnknown, onlyUnknown, BRAIN_SECTIONS } from './clientBrain.js';
-import { getOutboundSettings, listSuppression, addLeadsFromRun, leadStats, serializeLead, MAX_PROSPECTS_PER_RUN } from './coldOutbound.js';
+import { getOutboundSettings, listSuppression, addLeadsFromRun, leadStats, serializeLead, usesApollo, MAX_PROSPECTS_PER_RUN } from './coldOutbound.js';
+import { apolloJob, leadsFromApollo } from './outboundApollo.js';
+import { phoneJob, releasePhones } from './outboundFollowUps.js';
 import { addRecommendations, listRecommendations } from './growthTasks.js';
 import { agencyContacts, contextFor, competitorDomains, linkOutreachDomains, suggestCompetitors } from './marketingContext.js';
 
@@ -49,8 +51,13 @@ export const CARDS = [
     key: 'outbound_prospects', monitor: 'outbound', label: 'Find prospects and draft emails', skills: ['prospecting', 'cold-email'],
     stale_after_days: 7, groups: OUTBOUND_GROUPS,
     needs: ['flag:outbound', 'plugin', 'website', 'brain:product_overview', 'brain:target_audience', 'brain:pains', 'brain:proof_points',
-      'claims', 'ob:sender_name', 'ob:sending_domains', 'ob:offer', 'ob:booking', 'ob:reply_owner_email', 'ob:postal_address', 'ob:target_countries'],
+      'claims', 'ob:sender_name', 'ob:sending_domains', 'ob:offer', 'ob:booking', 'ob:reply_owner_email', 'ob:postal_address', 'ob:target_countries', 'apollo'],
     about: 'Finds companies that fit the ideal customer, with a source for each, and drafts a short sequence for one person at each. Every lead waits for approval.',
+  },
+  {
+    // Queued by following a lead up (outboundFollowUps.js), never from a Run button.
+    key: 'outbound_phones', monitor: 'outbound', label: 'Look up phone numbers', skills: [], hidden: true,
+    stale_after_days: 9999, groups: OUTBOUND_GROUPS, needs: [], about: 'Looks up the phone numbers of leads someone chose to follow up.',
   },
   {
     key: 'outbound_replies', monitor: 'outbound', label: 'Suggest replies', skills: ['cold-email'],
@@ -103,6 +110,11 @@ function requirement(key, ctx) {
   if (key === 'plugin') return pluginInstalled() ? null : { key, label: 'The marketing-skills plugin is not installed on the Mac yet', where: 'SEO Monitor → plugins (after Q\'s review)' };
   if (key === 'website') return client.website_url ? null : { key, label: 'Website URL', where: 'Clients → Edit' };
   if (key === 'flag:outbound') return client.outbound_enabled ? null : { key, label: 'Outbound is switched off for this client', where: 'Clients → Outbound switch' };
+  if (key === 'apollo') {
+    if (!usesApollo(ob)) return null;
+    const gaps = [!ob.apollo_titles.length && 'job titles', !ob.apollo_keywords.length && 'keywords'].filter(Boolean);
+    return gaps.length ? { key, label: `Apollo search: ${gaps.join(' and ')}`, where: obWhere } : null;
+  }
   if (key === 'claims') return brain.claims.length ? null : { key, label: 'At least one approved claim, with its source', where: brainWhere };
   if (key.startsWith('brain:')) {
     const k = key.slice(6);
@@ -170,7 +182,7 @@ function shapeRun(r) {
 export function cardsFor(clientId, monitor) {
   const ctx = context(clientId);
   if (!ctx) return null;
-  return CARDS.filter((c) => !monitor || c.monitor === monitor).map((c) => {
+  return CARDS.filter((c) => !c.hidden && (!monitor || c.monitor === monitor)).map((c) => {
     const cfg = cardConfig(c.key);
     const reason = !cfg.enabled ? 'Switched off' : unavailable(c, ctx.client);
     const missing = reason ? [] : c.needs.map((k) => requirement(k, ctx)).filter(Boolean);
@@ -192,7 +204,7 @@ export function cardsFor(clientId, monitor) {
 
 export function queueGrowthRun(clientId, cardKey, by = 'admin') {
   const card = CARD[cardKey];
-  if (!card) return { status: 404, error: 'Unknown card' };
+  if (!card || card.hidden) return { status: 404, error: 'Unknown card' };
   const status = cardsFor(clientId, card.monitor)?.find((c) => c.key === cardKey);
   if (!status) return { status: 404, error: 'Client not found' };
   if (status.unavailable) return { status: 409, error: status.unavailable };
@@ -215,6 +227,8 @@ export function getGrowthRun(clientId, runId) {
 // ------------------------------------------------------------ worker
 
 function failStaleRuns() {
+  const stale = db.prepare("SELECT client_id FROM growth_runs WHERE card_key = 'outbound_phones' AND status = 'running' AND started_at < datetime('now', ?)").all(`-${STALE_RUN_MINUTES} minutes`);
+  for (const r of stale) releasePhones(r.client_id, 'The lookup stopped before finishing. Try again.');
   db.prepare(`
     UPDATE growth_runs SET status = 'failed', error = 'The worker stopped before finishing (timed out). Run it again.', finished_at = datetime('now')
     WHERE status = 'running' AND started_at < datetime('now', ?)
@@ -244,6 +258,8 @@ function jobFor(run) {
     job.known_domains = db.prepare('SELECT DISTINCT domain FROM outbound_leads WHERE client_id = ? AND domain IS NOT NULL ORDER BY id DESC LIMIT 3000').all(run.client_id).map((r) => r.domain);
     job.rejected_examples = db.prepare("SELECT company, why_prospect FROM outbound_leads WHERE client_id = ? AND status = 'rejected' ORDER BY id DESC LIMIT 15").all(run.client_id);
   }
+  if (run.card_key === 'outbound_prospects') job.apollo = apolloJob(run.client_id, job.wanted);
+  if (run.card_key === 'outbound_phones') job.phones = phoneJob(run.client_id);
   if (run.card_key === 'outbound_replies') {
     job.replies = db.prepare("SELECT * FROM outbound_leads WHERE client_id = ? AND status IN ('replied', 'positive') ORDER BY last_event_at DESC LIMIT 25").all(run.client_id)
       .map(serializeLead).map((l) => ({ lead_id: l.id, company: l.company, contact_name: l.contact_name, contact_title: l.contact_title, status: l.status, reply: l.reply_note, sequence: l.sequence }));
@@ -284,12 +300,17 @@ export function submitGrowthResult(payload = {}) {
   let note = '';
   db.transaction(() => {
     if (run.card_key === 'outbound_prospects') {
-      const r = addLeadsFromRun(run.client_id, run.id, result.leads);
+      // A run that says how it used Apollo is held to the people Apollo returned.
+      const apollo = result.apollo || usesApollo(getOutboundSettings(run.client_id));
+      const r = apollo ? leadsFromApollo(run.client_id, run.id, result.leads, result.turned_down) : addLeadsFromRun(run.client_id, run.id, result.leads);
+      if (result.apollo) r.skipped = [...(Array.isArray(result.apollo.skipped) ? result.apollo.skipped : []), ...r.skipped];
+      if (apollo) result.kept = r.kept;
       result.added = r.added;
       result.skipped = r.skipped;
       delete result.leads; // stored as leads; the run keeps the counts
       note = ` · ${r.added} lead(s) to approve, ${r.skipped.length} skipped`;
     }
+    if (run.card_key === 'outbound_phones') releasePhones(run.client_id, 'The lookup finished without an answer. Try again.');
     if (run.card_key === 'outbound_replies') {
       const drafts = (Array.isArray(result.drafts) ? result.drafts : []).slice(0, 25);
       addRecommendations(run, drafts.map((d) => ({
@@ -315,6 +336,7 @@ export function failGrowthRun({ run_id, error } = {}) {
   if (!run) return { success: false, summary: `Growth run #${run_id} not found` };
   if (!['queued', 'running'].includes(run.status)) return { success: false, summary: `Growth run #${run.id} is already ${run.status}` };
   db.prepare("UPDATE growth_runs SET status = 'failed', error = ?, finished_at = datetime('now') WHERE id = ?").run(String(error || 'unknown error').slice(0, 1000), run.id);
+  if (run.card_key === 'outbound_phones') releasePhones(run.client_id, String(error || 'unknown error'));
   return { success: true, summary: `${run.card_key} #${run.id} failed` };
 }
 

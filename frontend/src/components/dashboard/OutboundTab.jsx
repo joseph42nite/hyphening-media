@@ -74,7 +74,7 @@ export default function OutboundTab({ auth, clients = [], showToast }) {
   useEffect(() => { load(); }, [load]);
 
   const { cards, stats, sending } = data;
-  const live = cards.some(c => c.live_run);
+  const live = cards.some(c => c.live_run) || data.leads.some(l => ['queued', 'looking'].includes(l.phone_status));
   useEffect(() => {
     if (!live) return undefined;
     const t = setInterval(load, 15000);
@@ -164,7 +164,7 @@ export default function OutboundTab({ auth, clients = [], showToast }) {
       {!blocked && (
         <>
           <div hidden={shownTab !== 'leads'}>
-            <OutboundLeads key={clientId} base={base} leads={data.leads} cards={cards} view={view} setView={setView} ownTool={sending?.sending_tool === 'titan'}
+            <OutboundLeads key={clientId} base={base} apollo={!!data.settings?.data_sources?.includes('apollo')} leads={data.leads} cards={cards} view={view} setView={setView} ownTool={sending?.sending_tool === 'titan'}
               alerts={sending?.reply_alerts}
               hideFind={step?.action?.type === 'run' && !cards.find(c => c.key === 'outbound_prospects')?.last_run}
               isAdmin={isAdmin} act={act} post={post} showToast={showToast} reload={load} runProps={runProps} />
