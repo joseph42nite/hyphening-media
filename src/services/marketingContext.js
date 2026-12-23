@@ -186,7 +186,8 @@ export function agencyContacts(clientId) {
   return {
     client: group(db.prepare('SELECT contact_email AS email, website_url AS site, blog_site_url AS site2 FROM crm_clients WHERE id != ?').all(clientId)),
     lead: group([
-      ...db.prepare('SELECT email, website AS site FROM leads WHERE spam_reason IS NULL').all(),
+      // A row Outbound itself added (outboundFollowUps.js) doesn't stop its own emails, until it is won or lost there.
+      ...db.prepare("SELECT email, website AS site FROM leads WHERE spam_reason IS NULL AND (outbound_lead_id IS NULL OR status IN ('Converted', 'Lost'))").all(),
       ...db.prepare('SELECT email FROM campaign_leads WHERE client_id = ? AND email IS NOT NULL').all(clientId),
     ]),
     contacted: group(db.prepare("SELECT contact_email AS email, domain AS site FROM outbound_leads WHERE client_id != ? AND status NOT IN ('to_approve', 'rejected')").all(clientId)),

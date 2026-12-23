@@ -57,6 +57,8 @@ import {
   handleClaimSeoRuns,
 } from '../webhooks/agentPipelines.js';
 import { handleCreateBlogPost, handleUpdateBlogPost } from '../webhooks/records.js';
+import { saveApolloPeople } from '../services/outboundApollo.js';
+import { saveOutboundPhone } from '../services/outboundFollowUps.js';
 import { handleCreateSeoAudit } from '../webhooks/seoAudits.js';
 import { handleClaimAdsRuns, handleAdsRunLog, handleCreateAdsAudit } from '../webhooks/adsAudits.js';
 
@@ -75,7 +77,8 @@ export const KNOWN_EVENTS = [
   'claim_quote_drafts', 'submit_quote_drafts',
   'claim_plugin_updates', 'report_plugin_status', 'report_plugin_review', 'plugin_update_log', 'finish_plugin_update',
   'claim_reel_lab_runs', 'submit_reel_lab_result', 'fail_reel_lab_run', 'reel_lab_log',
-  'claim_growth_runs', 'growth_run_log', 'submit_growth_result', 'fail_growth_run'
+  'claim_growth_runs', 'growth_run_log', 'submit_growth_result', 'fail_growth_run',
+  'save_apollo_people', 'save_outbound_phone'
 ];
 
 const router = Router();
@@ -339,6 +342,8 @@ export function executeEvent(eventType, payload) {
       case 'growth_run_log': return growthRunLog(payload);
       case 'submit_growth_result': return submitGrowthResult(payload);
       case 'fail_growth_run': return failGrowthRun(payload);
+      case 'save_apollo_people': return saveApolloPeople(payload);
+      case 'save_outbound_phone': return saveOutboundPhone(payload);
       default:
         return { success: false, summary: `Unknown event type: ${eventType}` };
     }

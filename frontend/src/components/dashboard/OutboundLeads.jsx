@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { CheckCircle, XCircle, Download, Upload } from 'lucide-react';
+import { CheckCircle, XCircle, Download, Upload, Phone } from 'lucide-react';
 import { API_BASE } from '../../api.js';
 import { api, card, muted } from './blogMonitorShared.js';
 import OutboundImportCard from './OutboundImportCard.jsx';
@@ -8,12 +8,14 @@ import OutboundRunRow from './OutboundRunRow.jsx';
 import { TONE, btn, row, line, pill, when } from './outboundUi.jsx';
 
 /** The leads, one status at a time: read the drafts, approve or reject, and record what happened. */
+const CLOSED = ['won', 'lost', 'bounced', 'unsubscribed', 'rejected'];
 export const VIEWS = [
   { id: 'to_approve', label: 'To approve', statuses: ['to_approve'], empty: 'New leads wait here for you to approve or reject.' },
   { id: 'approved', label: 'Ready to send', statuses: ['approved'], empty: 'Leads you approve show here until their first email goes.' },
   { id: 'in_sequence', label: 'In sequence', statuses: ['in_sequence'], empty: 'Companies being emailed show here.' },
   { id: 'replied', label: 'Replied', statuses: ['replied', 'positive'], empty: 'Replies show here.' },
   { id: 'meetings', label: 'Meetings', statuses: ['meeting_booked', 'meeting_held', 'opportunity'], empty: 'Booked meetings show here.' },
+  { id: 'to_call', label: 'To call', test: l => l.follow_up_status === 'open' && !CLOSED.includes(l.status), empty: 'Leads you choose to follow up by phone show here.' },
   { id: 'closed', label: 'Closed', statuses: ['won', 'lost', 'bounced', 'unsubscribed', 'rejected'], empty: 'Finished and rejected leads show here.' },
 ];
 const SCORE = { hot: TONE.bad, warm: TONE.warn, cold: '#60a5fa' };
@@ -22,15 +24,22 @@ const EVENT_LABEL = {
   opportunity: 'Opportunity', won: 'Won', lost: 'Lost', bounce: 'Bounced', unsubscribe: 'Unsubscribed', note: 'Note',
 };
 const EMAIL_CHECK = { valid: 'checked', risky: 'risky', invalid: 'does not work', unverified: 'not checked' };
+// The UAE limits cold calls, so those leads are never ticked for a call by default.
+const CALL_CHECK = /^(uae|u\.a\.e\.?|united arab emirates)$/i;
+const LOOKING = ['queued', 'looking'];
+const day = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const HOW = { phone: 'phone call', video: 'video call', visit: 'visit' };
 const meetingTime = (at) => `${new Date(at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} IST`;
 const text = { margin: '0 0 8px', fontSize: '0.85rem', overflowWrap: 'anywhere' };
 
-function LeadRow({ lead, open, onToggle, onDecide, onSave, onEvent, meetingPeople, isAdmin }) {
+function LeadRow({ lead, open, apollo, onToggle, onDecide, onFollowUp, onSave, onEvent, meetingPeople, isAdmin }) {
   const [seq, setSeq] = useState(lead.sequence);
   const [eventType, setEventType] = useState('reply');
   const [detail, setDetail] = useState('');
   useEffect(() => { setSeq(lead.sequence); }, [lead]);
+  const buys = !lead.phone && apollo; // following up would look a number up
+  const callCheck = CALL_CHECK.test((lead.country || '').trim());
+  const [followUp, setFollowUp] = useState(lead.score === 'hot' && !callCheck && (buys || !!lead.phone));
   const editable = lead.status === 'to_approve' && isAdmin;
   const edited = JSON.stringify(seq) !== JSON.stringify(lead.sequence);
   const banned = lead.phrase_hits || [];
@@ -52,12 +61,17 @@ function LeadRow({ lead, open, onToggle, onDecide, onSave, onEvent, meetingPeopl
       {open && (
         <div style={{ marginTop: '14px' }}>
           <p style={text}><strong>Email:</strong> {lead.contact_email} <span style={muted}>({EMAIL_CHECK[lead.email_status] || lead.email_status})</span></p>
+          {(lead.phone || lead.phone_status) && (
+            <p style={text}><strong>Phone:</strong> {lead.phone ? <a href={`tel:${lead.phone.replace(/[^\d+]/g, '')}`}>{lead.phone}</a> : LOOKING.includes(lead.phone_status) ? 'being looked up on the Mac' : lead.phone_status === 'none' ? 'Apollo has none' : 'lookup failed'}
+              {lead.phone_note && <span style={{ ...muted, color: lead.phone ? TONE.warn : muted.color }}> {lead.phone_note}</span>}</p>
+          )}
+          {lead.follow_up_status && <p style={text}><strong>Follow-up:</strong> {lead.follow_up_status === 'in_leads' ? 'in the Leads section' : lead.follow_up_status === 'done' ? 'called' : `call on ${day(lead.follow_up_date)}`}</p>}
           {lead.meeting && <p style={text}><strong>Meeting:</strong> {[meetingTime(lead.meeting.at), HOW[lead.meeting.how], lead.meeting.place, lead.meeting.phone].filter(Boolean).join(' · ')}</p>}
           {lead.why_prospect && <p style={text}><strong>Why them:</strong> {lead.why_prospect}</p>}
           {lead.signal && <p style={text}><strong>Why now:</strong> {lead.signal}</p>}
           {lead.reply_note && <p style={{ ...text, whiteSpace: 'pre-line' }}><strong>Their reply:</strong> {lead.reply_note}</p>}
           <p style={{ ...text, ...muted }}>
-            {[lead.status.replace(/_/g, ' '), lead.tier && `tier ${lead.tier}`, lead.city, lead.country, lead.phone, lead.last_event_at && `last activity ${when(lead.last_event_at)}`].filter(Boolean).join(' · ')}
+            {[lead.status.replace(/_/g, ' '), lead.tier && `tier ${lead.tier}`, lead.city, lead.country, lead.last_event_at && `last activity ${when(lead.last_event_at)}`].filter(Boolean).join(' · ')}
             {lead.source_urls.map((u, i) => <React.Fragment key={u}> · <a href={u} target="_blank" rel="noreferrer noopener">source {i + 1}</a></React.Fragment>)}
           </p>
           {banned.length > 0 && <p style={{ ...text, color: TONE.bad }}>This client never says {banned.map(b => `"${b}"`).join(', ')}. Reword it, then approve.</p>}
@@ -75,10 +89,25 @@ function LeadRow({ lead, open, onToggle, onDecide, onSave, onEvent, meetingPeopl
             </div>
           ))}
           {editable && (
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', fontSize: '0.85rem', margin: '4px 0 12px' }}>
+              <input type="checkbox" checked={followUp} onChange={e => setFollowUp(e.target.checked)} />
+              <span>{buys ? 'Get phone and follow up' : 'Follow up by phone'}{buys && <span style={muted}> · up to 9 Apollo credits</span>}
+                {callCheck && <span style={{ display: 'block', fontSize: '0.8rem', color: TONE.warn }}>The UAE restricts cold calls. Check that this client may call there first.</span>}</span>
+            </label>
+          )}
+          {editable && (
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              <button className="btn btn-primary" style={btn} disabled={banned.length > 0 && !edited} onClick={() => onDecide(lead, 'approve', edited ? seq : null)}><CheckCircle size={14} /> {edited ? 'Save and approve' : 'Approve'}</button>
+              <button className="btn btn-primary" style={btn} disabled={banned.length > 0 && !edited} onClick={() => onDecide(lead, 'approve', edited ? seq : null, followUp)}><CheckCircle size={14} /> {edited ? 'Save and approve' : 'Approve'}</button>
               <button className="btn btn-secondary" style={btn} onClick={() => onDecide(lead, 'reject')}><XCircle size={14} /> Reject</button>
               {edited && <button className="btn btn-secondary" style={btn} onClick={() => onSave(lead, seq)}>Save edits</button>}
+            </div>
+          )}
+          {isAdmin && lead.status !== 'to_approve' && !CLOSED.includes(lead.status) && (
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '10px' }}>
+              {(!lead.follow_up_status || (buys && !LOOKING.includes(lead.phone_status))) && (
+                <button className="btn btn-secondary" style={btn} onClick={() => onFollowUp(lead, buys)}><Phone size={14} /> {buys ? `Get phone${lead.follow_up_status ? '' : ' and follow up'} (up to 9 credits)` : 'Follow up by phone'}</button>
+              )}
+              {lead.follow_up_status === 'open' && <button className="btn btn-secondary" style={btn} onClick={() => onFollowUp(lead, false, true)}><CheckCircle size={14} /> Mark called</button>}
             </div>
           )}
           {isAdmin && !['to_approve', 'rejected'].includes(lead.status) && (
@@ -99,20 +128,24 @@ function LeadRow({ lead, open, onToggle, onDecide, onSave, onEvent, meetingPeopl
   );
 }
 
-export default function OutboundLeads({ base, leads, cards, view, setView, ownTool, alerts, hideFind, isAdmin, act, post, showToast, reload, runProps }) {
+export default function OutboundLeads({ base, apollo, leads, cards, view, setView, ownTool, alerts, hideFind, isAdmin, act, post, showToast, reload, runProps }) {
   const [openLead, setOpenLead] = useState(null);
   const [importing, setImporting] = useState(false);
   const current = VIEWS.find(v => v.id === view);
-  const inView = (v) => leads.filter(l => v.statuses.includes(l.status));
+  const inView = (v) => leads.filter(l => (v.test ? v.test(l) : v.statuses.includes(l.status)));
   const rows = inView(current);
   const find = cards.find(c => c.key === 'outbound_prospects');
   const replies = cards.find(c => c.key === 'outbound_replies');
 
   const patch = (lead, sequence) => api(`${base}/outbound/leads/${lead.id}`, { method: 'PATCH', body: JSON.stringify({ sequence }) });
-  const decide = (lead, decision, sequence) => act(`lead${lead.id}`, async () => {
+  const decide = (lead, decision, sequence, follow_up = false) => act(`lead${lead.id}`, async () => {
     if (sequence) await patch(lead, sequence);
-    return post(`/outbound/leads/${lead.id}/decide`, { decision });
-  }, decision === 'approve' ? `${lead.company} approved` : `${lead.company} rejected`);
+    return post(`/outbound/leads/${lead.id}/decide`, { decision, follow_up });
+  }, (d) => (decision !== 'approve' ? `${lead.company} rejected` : d.warning ? `${lead.company} approved. ${d.warning}` : d.phone_queued ? `${lead.company} approved. The phone number is being looked up` : `${lead.company} approved`));
+  const followUp = (lead, buys, done = false) => {
+    if (buys && !window.confirm(`Look up a phone number for ${lead.contact_name || lead.company}? This uses up to 9 Apollo credits.`)) return;
+    act(`lead${lead.id}`, () => post(`/outbound/leads/${lead.id}/follow-up`, { done }), (d) => (done ? 'Marked as called' : d.phone_queued ? 'Follow-up added. The phone number is being looked up' : 'Follow-up added'));
+  };
   const save = (lead, sequence) => act(`lead${lead.id}`, () => patch(lead, sequence), 'Saved');
   const meetingPeople = alerts?.meeting_emails?.length ? alerts.meeting_emails : alerts?.emails || [];
   const record = (lead, type, detail, extra = {}) => act(`lead${lead.id}`, () => post(`/outbound/leads/${lead.id}/event`, { type, detail, ...extra }),
@@ -145,7 +178,7 @@ export default function OutboundLeads({ base, leads, cards, view, setView, ownTo
         {view === 'replied' && replies && <OutboundRunRow c={replies} title="Draft answers to the replies" {...runProps} />}
         {rows.length === 0 && <p style={{ ...muted, textAlign: 'center', padding: '28px 0', margin: 0 }}>{current.empty}</p>}
         {rows.map(l => (
-          <LeadRow key={l.id} lead={l} open={openLead === l.id} onToggle={() => setOpenLead(openLead === l.id ? null : l.id)}
+          <LeadRow key={l.id} lead={l} apollo={apollo} onFollowUp={followUp} open={openLead === l.id} onToggle={() => setOpenLead(openLead === l.id ? null : l.id)}
             onDecide={decide} onSave={save} onEvent={record} meetingPeople={meetingPeople} isAdmin={isAdmin} />
         ))}
       </div>
