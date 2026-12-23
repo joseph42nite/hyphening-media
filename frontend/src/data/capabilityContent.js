@@ -5,7 +5,7 @@
 // both read the same words. Only add claims or numbers we can back up.
 
 // Bump when the copy on the capability pages changes.
-export const CAPABILITIES_UPDATED = '2026-12-21';
+export const CAPABILITIES_UPDATED = '2026-12-23';
 
 const DENTALCHEMY = '/case-studies/how-we-competed-with-large-corporate-chains-on-google-ads-the-dentalchemy-case-study';
 const DR_DIVYA = '/case-studies/how-dr-divya-sharma-became-chatgpts-top-answer-for-best-dermatologist-in-whitefield';
@@ -124,7 +124,8 @@ export const CAPABILITY_CONTENT = {
     who: 'It suits brands that spend on ads but don\'t trust their numbers, and teams that wait for a monthly PDF to find out what happened. We can work on tracking alone, without running your campaigns.',
     faqs: [
       ['What do your reports show?', 'Click-through rate, conversions, organic reach and cost per acquisition, measured against enquiries and bookings. We leave out numbers that only look good.'],
-      ['Can I see results without waiting for a report?', 'Yes. Clients get a secure portal showing platform-level performance in near real time, so a campaign can be changed while it is still running.'],
+      ['Can I see results without waiting for a report?', 'Yes. Clients get a private portal with results by platform, updated daily, so a campaign can be changed while it is still running.'],
+      ['What is included in the client portal?', 'Clients get a private online portal, with an optional PIN. In it you can review and approve scripts or send them back with comments, see the upcoming posting calendar, and check Instagram and YouTube results for each post. You can also track leads, bookings and the campaign they came from, read monthly SEO reports, reply to Instagram and YouTube comments, update your brand and voice details, and download invoices. What you see depends on the services you take and the accounts you connect. Custom BI dashboards are a separate service.'],
       ['Why do Meta, Google and my store show different sales numbers?', 'Each platform counts a sale by its own rules, and more than one can claim the same order. We compare them against your actual orders or bookings and agree on one figure to steer by.'],
       [COST.q, COST.a('how many platforms and tools need connecting, and the state of your current tracking')],
     ],
