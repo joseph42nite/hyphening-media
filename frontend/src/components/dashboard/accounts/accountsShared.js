@@ -26,7 +26,7 @@ export function amount(paise) {
   const grouped = rupees.length > 3 ? `${rupees.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',')},${rupees.slice(-3)}` : rupees;
   return `${neg ? '-' : ''}${grouped}.${p}`;
 }
-export const inr = (paise, currency = 'INR') => `${currency === 'INR' ? '₹' : `${currency} `}${amount(paise)}`;
+export const inr = (paise, currency = 'INR') => `${paise < 0 ? '-' : ''}${currency === 'INR' ? '₹' : `${currency} `}${amount(paise < 0 ? -paise : paise)}`;
 /** Paise as the text an amount box starts with: 5000000 → "50000.00". */
 export const paiseToInput = (paise) => (paise === null || paise === undefined ? '' : `${Math.trunc(paise / 100)}.${String(Math.abs(paise) % 100).padStart(2, '0')}`);
 

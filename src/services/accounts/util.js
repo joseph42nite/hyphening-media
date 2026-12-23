@@ -212,6 +212,9 @@ export function qtyToX100(value) {
 /** 150 → "1.5" */
 export const x100ToQty = (n) => bpToPercent(n);
 
+/** The day the books start. Bank payments before it belong to a closed year: kept, but not waiting for anybody. */
+export const booksStart = (db) => db.prepare('SELECT books_start_on FROM billing_settings WHERE id = 1').get()?.books_start_on || '2026-04-01';
+
 export class AccountsError extends Error {
   constructor(message, status = 422) {
     super(message);
