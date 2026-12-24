@@ -54,12 +54,13 @@ function ScoreRing({ score, verdict }) {
   );
 }
 
-export default function ReelLabModal({ client, month, script = null, onClose, onSaved, showToast }) {
+// `initial` { topic, notes, onStarted }: a shoot plan idea to write, which fills the form in.
+export default function ReelLabModal({ client, month, script = null, initial = null, onClose, onSaved, showToast }) {
   const mode = script ? 'improve' : 'new';
   const [view, setView] = useState('loading'); // loading | form | run
   const [refs, setRefs] = useState([{ ...EMPTY_REF }]);
-  const [topic, setTopic] = useState('');
-  const [notes, setNotes] = useState('');
+  const [topic, setTopic] = useState(initial?.topic || '');
+  const [notes, setNotes] = useState(initial?.notes || '');
   const [submitting, setSubmitting] = useState(false);
   const [run, setRun] = useState(null);
   const [connector, setConnector] = useState(null);
@@ -113,7 +114,8 @@ export default function ReelLabModal({ client, month, script = null, onClose, on
         setConnector(data.connector);
         const mine = (data.runs || []).filter((r) => (mode === 'improve' ? r.script_id === script.id : r.mode === 'new'));
         setEarlier(mine);
-        const open = mine.find((r) => ['queued', 'running', 'ready'].includes(r.status));
+        // With an idea to write, an old unsaved result waits under "Earlier runs" instead of taking over.
+        const open = mine.find((r) => (initial ? ['queued', 'running'] : ['queued', 'running', 'ready']).includes(r.status));
         if (open) {
           showRun(open);
           if (['queued', 'running'].includes(open.status)) poll(open.id);
@@ -141,6 +143,7 @@ export default function ReelLabModal({ client, month, script = null, onClose, on
       if (!res.ok) throw new Error(data.error || 'Could not start Reel Lab');
       if (!data.connector_online) showToast?.('The Mac is offline. The run will start when it reconnects.', 'info');
       setConnector((c) => ({ ...(c || {}), online: !!data.connector_online }));
+      initial?.onStarted?.();
       showRun(data.run);
       poll(data.run.id);
     } catch (err) {
