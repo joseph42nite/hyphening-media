@@ -152,7 +152,7 @@ export default function OutboundSetupForm({ settingsPath, customersPath, variant
 
       <div style={grid}>
         <div><label style={label}>Postal address for the footer</label><textarea className={ui.input} rows="2" style={{ width: '100%' }} {...f('postal_address')} /><span style={hint}>Required in commercial email in many countries.</span></div>
-        <div><label style={label}>Opt-out line (optional)</label><textarea className={ui.input} rows="2" style={{ width: '100%' }} placeholder={'Not relevant? Reply "no" and I won\'t email again.'} {...f('opt_out_text')} /></div>
+        <div><label style={label}>Opt-out line (optional)</label><textarea className={ui.input} rows="2" style={{ width: '100%' }} placeholder={'Not relevant? Reply "unsubscribe" and I won\'t email again.'} {...f('opt_out_text')} /></div>
       </div>
 
       <div>

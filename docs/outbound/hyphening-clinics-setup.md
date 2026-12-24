@@ -14,7 +14,7 @@ Everything about our work comes from pages live on hypheningmedia.com on that da
 | Countries to target | India |
 | How prospects book | They reply, we arrange it |
 | Postal address | Hyphening Marketing LLP, Nikoo, Bharatiya City, Bengaluru 560064 (confirm) |
-| Opt-out line | Not relevant? Reply "no" and I won't email again. |
+| Opt-out line | Not relevant? Reply "unsubscribe" and I won't email again. |
 | New prospects a week | 10 for the first run, then 25 |
 
 **The offer in the first email**
