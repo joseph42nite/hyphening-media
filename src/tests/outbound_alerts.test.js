@@ -243,8 +243,8 @@ describe('while paused', () => {
 
 describe('reading a reply', () => {
   it('spots a meeting request but not a refusal', () => {
-    for (const t of ['Can we meet on Friday?', 'Pls call me', 'Tuesday at 1 works', 'Tomorrow is fine', 'When are you free? We are free after 4', 'Send a Google Meet']) expect(al.wantsMeeting(t), t).toBe(true);
-    for (const t of ['Not interested, please don’t call me', 'No thanks, no meeting needed', 'What does it cost?', 'Yes, send the check']) expect(al.wantsMeeting(t), t).toBe(false);
+    for (const t of ['Can we meet on Friday?', 'Pls call me', 'Tuesday at 1 works', 'Tomorrow is fine', 'When are you free? We are free after 4', 'Send a Google Meet', 'Can we do a demo Tuesday 3 pm?', 'Yes, a demo works for us']) expect(al.wantsMeeting(t), t).toBe(true);
+    for (const t of ['Not interested, please don’t call me', 'No thanks, no meeting needed', 'What does it cost?', 'Yes, send the check', 'We don’t need a demo', 'No demo please']) expect(al.wantsMeeting(t), t).toBe(false);
   });
   it('finds phone numbers, not dates or pin codes', () => {
     expect(al.phonesIn('Dr Rao +91 98450-12345, desk 080 2677 0119')).toEqual(['+91 98450-12345', '080 2677 0119']);

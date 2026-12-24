@@ -71,8 +71,8 @@ export function ownWords(text) {
   return s.slice(0, at.length ? Math.min(...at) : undefined).split('\n').filter(l => !/^\s*>/.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-const NO_RE = /\b(not interested|no,? thank(s| you)|(don'?t|do not|please stop|stop) (call|contact|email|messag)\w*|no need)\b/i;
-const MEET_RE = /\b(meet(ing)?|call (me|us|back)|(a|quick|phone|video) call|give (me|us) a (call|ring)|(let'?s|can we|could we|happy to) (talk|speak|discuss|chat|connect)|schedule|appointment|calendar|zoom|google meet|book (a|the|it)|(come|drop|stop) (by|over)|visit (us|the clinic|our)|(what|which) time|(i'?m|we'?re|am|are) (free|available)|(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)\b[^.\n]{0,30}\b(works?|suits?|fine|ok(ay)?|at \d))/i;
+const NO_RE = /\b(not interested|no,? thank(s| you)|(don'?t|do not|please stop|stop) (call|contact|email|messag)\w*|no need|(no|(don'?t|do not) (need|want)) (a |any |the )?demo)\b/i;
+const MEET_RE = /\b(meet(ing)?|demo(s|nstration)?|call (me|us|back)|(a|quick|phone|video) call|give (me|us) a (call|ring)|(let'?s|can we|could we|happy to) (talk|speak|discuss|chat|connect)|schedule|appointment|calendar|zoom|google meet|book (a|the|it)|(come|drop|stop) (by|over)|visit (us|the clinic|our)|(what|which) time|(i'?m|we'?re|am|are) (free|available)|(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)\b[^.\n]{0,30}\b(works?|suits?|fine|ok(ay)?|at \d))/i;
 
 /** A hint for the subject line only: every real reply is forwarded either way. */
 export const wantsMeeting = (text) => {
