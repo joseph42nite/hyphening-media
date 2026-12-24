@@ -38,6 +38,7 @@ import { appendNightReport } from './lib/nightReport.mjs';
 import { hook } from './lib/hook.mjs';
 import { run, git, sh, tail, healthCheck } from './lib/proc.mjs';
 import { loadManifest, siteFiles, fixMayTouch, NIGHT_DEPLOY_TYPES, DEPLOYED_COMMIT_FILE } from './lib/deployManifest.mjs';
+import { withRepoLock } from './lib/repoLock.mjs';
 import { prepareWorktree } from './lib/worktree.mjs';
 
 const WORKER = os.hostname();
@@ -250,6 +251,16 @@ export async function deployBatch(job, { hookFn = hook, health = healthCheck, ne
   if (!NIGHT_DEPLOY_TYPES.includes(manifest.deploy.type)) return finish('deploy_failed', { error: `deploy type ${manifest.deploy.type} can't be deployed by the button` });
   if (!job.commits.length) return finish('deploy_failed', { error: 'no fixes to deploy' });
 
+  try {
+    return await withRepoLock(repo, () => deployLocked(job, { repo, manifest, health, net, log, finish, markPushed: () => { pushed = true; } }), { log });
+  } catch (err) {
+    if (/another deploy of this site/.test(err.message)) return finish('deploy_failed', { error: err.message });
+    throw err;
+  }
+}
+
+/** The deploy itself, from reading what is live to the health check, while no other worker deploys this repo. */
+async function deployLocked(job, { repo, manifest, health, net, log, finish, markPushed }) {
   const target = manifest.branch;
   await git(repo, ['fetch', '--quiet', 'origin', target]);
   const remoteHead = await git(repo, ['rev-parse', `origin/${target}`]);
@@ -305,7 +316,7 @@ export async function deployBatch(job, { hookFn = hook, health = healthCheck, ne
 
     const push = await git(wt, ['push', '--quiet', 'origin', `HEAD:${target}`], { allowFail: true });
     if (push.code !== 0) return finish('deploy_failed', { error: `push refused: ${tail(push.err, 300)}` });
-    pushed = true;
+    markPushed();
     const live = await git(wt, ['rev-parse', 'HEAD']);
     log(`pushed ${live.slice(0, 8)}`);
 
