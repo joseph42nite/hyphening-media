@@ -24,6 +24,9 @@ const EVENT_LABEL = {
   opportunity: 'Opportunity', won: 'Won', lost: 'Lost', bounce: 'Bounced', unsubscribe: 'Unsubscribed', note: 'Note',
 };
 const EMAIL_CHECK = { valid: 'checked', risky: 'risky', invalid: 'does not work', unverified: 'not checked' };
+// A web lead's email was published on one of its source pages. A sheet's has none, so it stays "not checked".
+const onTheirSite = (l) => (l.source_urls || []).some((u) => { try { const h = new URL(u).hostname.replace(/^www\./, ''); return h === l.domain || h.endsWith(`.${l.domain}`); } catch { return false; } });
+const emailCheck = (l) => (l.email_status === 'unverified' && onTheirSite(l) ? 'from their website' : EMAIL_CHECK[l.email_status] || l.email_status);
 // The UAE limits cold calls, so those leads are never ticked for a call by default.
 const CALL_CHECK = /^(uae|u\.a\.e\.?|united arab emirates)$/i;
 const LOOKING = ['queued', 'looking'];
@@ -60,7 +63,7 @@ function LeadRow({ lead, open, apollo, onToggle, onDecide, onFollowUp, onSave, o
       </button>
       {open && (
         <div style={{ marginTop: '14px' }}>
-          <p style={text}><strong>Email:</strong> {lead.contact_email} <span style={muted}>({EMAIL_CHECK[lead.email_status] || lead.email_status})</span></p>
+          <p style={text}><strong>Email:</strong> {lead.contact_email} <span style={muted}>({emailCheck(lead)})</span></p>
           {(lead.phone || lead.phone_status) && (
             <p style={text}><strong>Phone:</strong> {lead.phone ? <a href={`tel:${lead.phone.replace(/[^\d+]/g, '')}`}>{lead.phone}</a> : LOOKING.includes(lead.phone_status) ? 'being looked up on the Mac' : lead.phone_status === 'none' ? 'Apollo has none' : 'lookup failed'}
               {lead.phone_note && <span style={{ ...muted, color: lead.phone ? TONE.warn : muted.color }}> {lead.phone_note}</span>}</p>

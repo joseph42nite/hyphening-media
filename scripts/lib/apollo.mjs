@@ -15,6 +15,7 @@ import './hook.mjs'; // loads the repo .env
 const BASE = 'https://api.apollo.io/api/v1';
 const PAGE = 100;
 const MAX_PAGES = 3;
+const DOMAINS_PER_SEARCH = 50;
 const PHONE_WAIT_MS = 4 * 60 * 1000;
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
@@ -51,17 +52,32 @@ export function apolloClient({ key = KEY, fetchFn = fetch, wait = sleep } = {}) 
 
   /**
    * People with a verified email, best match first, one per company, leaving
-   * out `seen_ids` and `known_companies`. Each keyword is searched on its own
+   * out `seen_ids`, `known_companies` and whoever works at `known_domains`
+   * (Apollo often has another name for a company). Each keyword is searched on its own
    * and the results are taken in turn, so one broad word doesn't crowd out the rest.
    */
-  async function search({ titles, keywords, locations, seen_ids = [], known_companies = [] }, limit) {
+  async function search({ titles, keywords, locations, seen_ids = [], known_companies = [], known_domains = [] }, limit) {
     const seen = new Set(seen_ids);
     const companies = new Set(known_companies.map((c) => String(c).trim().toLowerCase()));
+    const find = (keyword, page, more = {}) => call('POST', '/mixed_people/api_search', { query: { person_titles: titles, organization_locations: locations, q_keywords: keyword, contact_email_status: ['verified'], per_page: PAGE, page, ...more } });
+    // Results carry no website, so the same search is first asked for the known websites only; whoever it finds is left out below.
+    for (const keyword of known_domains.length ? keywords : []) {
+      for (let i = 0; i < known_domains.length; i += DOMAINS_PER_SEARCH) {
+        for (let page = 1; page <= MAX_PAGES; page++) {
+          const people = (await find(keyword, page, { q_organization_domains_list: known_domains.slice(i, i + DOMAINS_PER_SEARCH) }))?.people || [];
+          for (const p of people) {
+            seen.add(p.id);
+            if (p.organization?.name) companies.add(p.organization.name.trim().toLowerCase());
+          }
+          if (people.length < PAGE) break;
+        }
+      }
+    }
     const lists = [];
     for (const keyword of keywords) {
       const list = [];
       for (let page = 1; page <= MAX_PAGES; page++) {
-        const r = await call('POST', '/mixed_people/api_search', { query: { person_titles: titles, organization_locations: locations, q_keywords: keyword, contact_email_status: ['verified'], per_page: PAGE, page } });
+        const r = await find(keyword, page);
         const people = r?.people || [];
         list.push(...people.filter((p) => p?.id && !seen.has(p.id) && !companies.has(String(p.organization?.name || '').trim().toLowerCase())));
         if (people.length < PAGE || list.length >= limit * 2) break;
