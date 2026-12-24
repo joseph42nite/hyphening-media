@@ -20,7 +20,7 @@ import db from '../../database.js';
 import { getBrain, saveBrain, renderBrainMarkdown, missingSections, partlyUnknown, onlyUnknown, BRAIN_SECTIONS } from './clientBrain.js';
 import { getOutboundSettings, listSuppression, addLeadsFromRun, leadStats, serializeLead, usesApollo, MAX_PROSPECTS_PER_RUN } from './coldOutbound.js';
 import { apolloJob, leadsFromApollo } from './outboundApollo.js';
-import { phoneJob, releasePhones } from './outboundFollowUps.js';
+import { phoneJob, queueWaitingPhones, releasePhones } from './outboundFollowUps.js';
 import { addRecommendations, listRecommendations } from './growthTasks.js';
 import { agencyContacts, contextFor, competitorDomains, linkOutreachDomains, suggestCompetitors } from './marketingContext.js';
 
@@ -233,6 +233,7 @@ function failStaleRuns() {
     UPDATE growth_runs SET status = 'failed', error = 'The worker stopped before finishing (timed out). Run it again.', finished_at = datetime('now')
     WHERE status = 'running' AND started_at < datetime('now', ?)
   `).run(`-${STALE_RUN_MINUTES} minutes`);
+  for (const r of stale) queueWaitingPhones(r.client_id);
 }
 
 /** What one run's worker needs: the card, the Brain as markdown, and the card's facts. */
@@ -327,6 +328,7 @@ export function submitGrowthResult(payload = {}) {
     db.prepare(`UPDATE growth_runs SET status = 'done', summary = ?, result = ?, cost_usd = ?, model = coalesce(?, model), finished_at = datetime('now') WHERE id = ?`)
       .run(String(payload.summary || '').slice(0, 2000) || null, JSON.stringify(result).slice(0, 400000),
         Number.isFinite(Number(payload.cost_usd)) ? Number(payload.cost_usd) : null, payload.model ? String(payload.model).slice(0, 80) : null, run.id);
+    if (run.card_key === 'outbound_phones') queueWaitingPhones(run.client_id);
   })();
   return { success: true, summary: `${run.card_key} #${run.id} done${note}` };
 }
@@ -336,7 +338,10 @@ export function failGrowthRun({ run_id, error } = {}) {
   if (!run) return { success: false, summary: `Growth run #${run_id} not found` };
   if (!['queued', 'running'].includes(run.status)) return { success: false, summary: `Growth run #${run.id} is already ${run.status}` };
   db.prepare("UPDATE growth_runs SET status = 'failed', error = ?, finished_at = datetime('now') WHERE id = ?").run(String(error || 'unknown error').slice(0, 1000), run.id);
-  if (run.card_key === 'outbound_phones') releasePhones(run.client_id, String(error || 'unknown error'));
+  if (run.card_key === 'outbound_phones') {
+    releasePhones(run.client_id, String(error || 'unknown error'));
+    queueWaitingPhones(run.client_id);
+  }
   return { success: true, summary: `${run.card_key} #${run.id} failed` };
 }
 

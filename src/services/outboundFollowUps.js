@@ -32,9 +32,18 @@ function lookupsUsed(clientId, runId) {
 
 function queuePhone(clientId, leadId, by) {
   db.prepare("UPDATE outbound_leads SET phone_status = 'queued', phone_note = NULL, phone_requested_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(leadId);
-  // One queued run takes every waiting lead, so several approvals make one run.
-  const queued = db.prepare("SELECT 1 FROM growth_runs WHERE client_id = ? AND card_key = 'outbound_phones' AND status = 'queued'").get(clientId);
-  if (!queued) db.prepare("INSERT INTO growth_runs (client_id, card_key, monitor, requested_by) VALUES (?, 'outbound_phones', 'outbound', ?)").run(clientId, String(by).slice(0, 80));
+  queueWaitingPhones(clientId, by);
+}
+
+/**
+ * Make a run for the leads waiting for a number. A queued run takes them all, so
+ * several approvals make one run. A client has one live run at a time and a running
+ * one has already taken its leads, so growth.js calls this again when a run ends.
+ */
+export function queueWaitingPhones(clientId, by = 'follow-up') {
+  const waiting = db.prepare("SELECT 1 FROM outbound_leads WHERE client_id = ? AND phone_status = 'queued'").get(clientId);
+  const live = db.prepare("SELECT 1 FROM growth_runs WHERE client_id = ? AND card_key = 'outbound_phones' AND status IN ('queued', 'running')").get(clientId);
+  if (waiting && !live) db.prepare("INSERT INTO growth_runs (client_id, card_key, monitor, requested_by) VALUES (?, 'outbound_phones', 'outbound', ?)").run(clientId, String(by).slice(0, 80));
 }
 
 function addToLeads(lead, date) {
