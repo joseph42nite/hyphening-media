@@ -1,3 +1,4 @@
+import { fixPrompt } from '../../scripts/seo_fix_worker.mjs';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import db from '../../database.js';
 import * as night from '../services/seoNight.js';
@@ -313,6 +314,56 @@ describe('retry after a deploy that failed before pushing', () => {
     night.finishSeoDeploy({ batch_id: b, status: 'deploy_failed', pushed: true, error: 'ROLLBACK PUSH FAILED' });
     expect(db.prepare('SELECT status FROM seo_recommendations WHERE id = ?').get(r1).status).toBe('fix_failed');
     expect(night.nightReport().clients.find(c => c.client_id === id).retryable).toBe(false);
+  });
+});
+
+describe('a fix newer code clashed with', () => {
+  it('is written again first that night and waits for Deploy, while the rest go live', () => {
+    setMode('seo', 'auto');
+    const id = makeClient();
+    const a = audit(id, 'technical', 1);
+    const [fits, clash] = [rec(id, a, { metric: 'Fits' }), rec(id, a, { metric: 'Clash' })];
+    const deployed = (fixes) => {
+      const b = night.queueSeoFixes({ clientId: id }).queued[0].batch_id;
+      night.claimSeoFixBatches('test');
+      night.submitSeoFixBatch({ batch_id: b, status: 'ready', branch: 'seo/c', base_commit: 'a', fixes: fixes.map((r) => ({ rec_id: r, ok: true, commit: `c${r}`, summary: 'the approved title', diff: '+x' })) });
+      night.requestDeploy(b, {});
+      expect(night.claimSeoDeploys('test', { now: NIGHT }).find((x) => x.batch_id === b).can_redo).toBe(true);
+      return b;
+    };
+    const row = (r) => db.prepare('SELECT status, fix_approved, fix_batch_id, fix_commit FROM seo_recommendations WHERE id = ?').get(r);
+    const b1 = deployed([fits, clash]);
+    night.finishSeoDeploy({ batch_id: b1, status: 'live', live_commit: 'l', skipped: [{ rec_id: clash }] });
+    expect(row(fits).status).toBe('completed');
+    expect(row(clash)).toEqual({ status: 'open', fix_approved: 2, fix_batch_id: null, fix_commit: null });
+    expect(db.prepare('SELECT summary FROM seo_fix_batches WHERE id = ?').get(b1).summary).toMatch(/1 clashed with newer code/);
+
+    // Ahead of a more urgent finding 007 approved the ordinary way.
+    const urgent = rec(id, a, { metric: 'Urgent' });
+    db.prepare("UPDATE seo_recommendations SET priority = 'Critical', fix_approved = 1 WHERE id = ?").run(urgent);
+    const b2 = night.queueSeoFixes({ clientId: id }).queued[0].batch_id;
+    const job = night.claimSeoFixBatches('test').find((x) => x.batch_id === b2);
+    expect(job.candidates.map((c) => c.id)).toEqual([clash, urgent]);
+    // The worker is told to repeat the approved change, not given "Fix tonight"'s wider scope.
+    const manifest = { seo_fixes: { paths: ['index.html'] } };
+    const [redo, ordinary] = job.candidates.map((c) => fixPrompt(job, manifest, c));
+    expect(redo).toMatch(/Make that same change again/);
+    expect(redo).toContain('the approved title');
+    expect(redo).not.toMatch(/beyond the usual safe list/);
+    expect(ordinary).toMatch(/beyond the usual safe list/);
+    night.submitSeoTriage({ batch_id: b2, results: [{ id: clash, triage: 'code', reason: 'x' }] });
+    night.submitSeoFixBatch({ batch_id: b2, status: 'ready', branch: 'seo/d', base_commit: 'b', fixes: [{ rec_id: clash, ok: true, commit: 'new', summary: 's' }] });
+    expect(row(clash)).toMatchObject({ status: 'ready_to_deploy', fix_approved: 0, fix_commit: 'new' });
+    expect(db.prepare('SELECT status FROM seo_fix_batches WHERE id = ?').get(b2).status).toBe('ready');
+    expect(night.claimSeoDeploys('test', { now: NIGHT }).map((x) => x.batch_id)).not.toContain(b2);
+
+    // Everything clashed: the batch is closed and the next run is not held back.
+    night.requestDeploy(b2, {});
+    night.claimSeoDeploys('test', { now: NIGHT });
+    night.finishSeoDeploy({ batch_id: b2, status: 'deploy_failed', pushed: false, error: 'newer code', skipped: [{ rec_id: clash }] });
+    expect(db.prepare('SELECT status FROM seo_fix_batches WHERE id = ?').get(b2).status).toBe('discarded');
+    expect(row(clash).status).toBe('open');
+    expect(night.queueSeoFixes({ clientId: id }).queued).toHaveLength(1);
   });
 });
 
