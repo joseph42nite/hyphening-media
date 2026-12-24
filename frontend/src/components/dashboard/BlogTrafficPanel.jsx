@@ -1,0 +1,98 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { RefreshCw, CheckCircle, RotateCcw } from 'lucide-react';
+import { api, card, muted, label } from './blogMonitorShared.js';
+
+const SEVERITY = {
+  critical: { text: 'Big drop', color: '#f87171' },
+  high: { text: 'Falling', color: '#fb923c' },
+  warning: { text: 'Slipping', color: '#facc15' },
+};
+const num = (n) => Number(n || 0).toLocaleString('en-IN');
+const when = (ts) => new Date(`${ts.replace(' ', 'T')}Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+// A page address can hold a broken escape, which decodeURI refuses.
+const readable = (path) => { try { return decodeURI(path); } catch { return path; } };
+const pair = (n) => `${num(n[0])} → ${num(n[1])}`;
+
+function Page({ page, busy, onHandled }) {
+  const sev = SEVERITY[page.severity];
+  const done = page.status === 'handled';
+  return (
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap', padding: '10px 0', borderTop: '1px solid var(--border-color)', opacity: done ? 0.6 : 1 }}>
+      <div style={{ minWidth: 0, flex: '1 1 320px' }}>
+        <span style={{ ...label, color: sev.color }}>{sev.text} {page.drop_pct}%</span>
+        <div style={{ margin: '2px 0' }}>
+          <a href={page.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--text-primary)', overflowWrap: 'anywhere' }}>{readable(page.path)}</a>
+        </div>
+        {Object.entries(page.numbers).map(([days, n]) => (
+          <div key={days} style={muted}>{days} days: clicks {pair(n.clicks)} · views {pair(n.views)}</div>
+        ))}
+        <div style={{ fontSize: '0.85rem', marginTop: '4px' }}>{page.suggestion}</div>
+      </div>
+      <button className="btn btn-secondary" disabled={busy} onClick={() => onHandled(page, !done)}>
+        {done ? <><RotateCcw size={14} /> Put back</> : <><CheckCircle size={14} /> Handled</>}
+      </button>
+    </div>
+  );
+}
+
+/** Blog pages whose Google Search numbers fell. Checked on the 5th of each month, or with Check now. */
+export default function BlogTrafficPanel({ clientId, showToast }) {
+  const [clients, setClients] = useState(null);
+  const [busy, setBusy] = useState(null);
+
+  const load = useCallback(() => (
+    api('/api/blog-runs/decay').then(d => setClients(d.clients || [])).catch(err => { setClients([]); showToast(err.message, 'error'); })
+  ), [showToast]);
+  useEffect(() => { load(); }, [load]);
+
+  const act = async (key, fn) => {
+    setBusy(key);
+    try { showToast(await fn(), 'success'); } catch (err) { showToast(err.message, 'error'); } finally { await load(); setBusy(null); }
+  };
+  const check = () => act('check', async () => {
+    const { results } = await api('/api/blog-runs/decay/check', { method: 'POST', body: JSON.stringify(clientId == null ? {} : { client_id: clientId }) });
+    const failed = results.filter(r => r.error);
+    if (failed.length) throw new Error(`${failed[0].client_name}: ${failed[0].error}`);
+    const flagged = results.reduce((t, r) => t + r.flagged, 0);
+    return flagged ? `Checked: ${flagged} losing traffic` : 'Checked: nothing is losing traffic';
+  });
+  const handled = (page, value) => act(page.id, async () => {
+    await api(`/api/blog-runs/decay/${page.id}`, { method: 'PATCH', body: JSON.stringify({ handled: value }) });
+    return value ? 'Marked handled' : 'Back on the list';
+  });
+
+  const shown = (clients || []).filter(c => clientId == null || c.client_id === clientId);
+  return (
+    <>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '12px' }}>
+        <span style={{ ...muted, flex: '1 1 300px' }}>Blog posts found less in Google than the 28 or 90 days before. Checked on the 5th of each month. "Views" is how often Google showed the post. Nothing here changes a post.</span>
+        <button className="btn btn-primary" disabled={busy !== null || !shown.length} onClick={check}><RefreshCw size={14} /> {busy === 'check' ? 'Checking…' : 'Check now'}</button>
+      </div>
+      {clients === null && <p style={muted}>Loading…</p>}
+      {clients !== null && !shown.length && <div style={card}><p style={{ ...muted, margin: 0 }}>{clientId == null ? 'No client has Blog on.' : 'Blog is off for this client.'}</p></div>}
+      {shown.map(c => {
+        const open = c.pages.filter(p => p.status === 'open');
+        const done = c.pages.filter(p => p.status === 'handled');
+        const t = c.totals?.['28'];
+        return (
+          <div key={c.client_id} style={card}>
+            <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800 }}>{c.client_name}{open.length > 0 && ` (${open.length})`}</h3>
+            <div style={muted}>
+              {c.checked_at ? `Checked ${when(c.checked_at)}` : 'Not checked yet'}
+              {t && ` · all posts, 28 days: clicks ${pair(t.clicks)} · views ${pair(t.views)}`}
+            </div>
+            {c.error && <p style={{ color: '#f87171', fontSize: '0.85rem', margin: '8px 0 0' }}>The last check failed: {c.error}</p>}
+            {c.checked_at && !c.error && !open.length && <p style={{ margin: '10px 0 0', fontSize: '0.9rem' }}>Nothing is losing traffic.</p>}
+            <div style={{ marginTop: open.length ? '10px' : 0 }}>{open.map(p => <Page key={p.id} page={p} busy={busy !== null} onHandled={handled} />)}</div>
+            {done.length > 0 && (
+              <details style={{ marginTop: '10px' }}>
+                <summary style={muted}>Handled ({done.length})</summary>
+                {done.map(p => <Page key={p.id} page={p} busy={busy !== null} onHandled={handled} />)}
+              </details>
+            )}
+          </div>
+        );
+      })}
+    </>
+  );
+}

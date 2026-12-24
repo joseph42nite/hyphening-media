@@ -6,6 +6,7 @@ import BlogRunDrawer from './BlogRunDrawer.jsx';
 import BlogComingUp from './BlogComingUp.jsx';
 import BlogTopicsPanel from './BlogTopicsPanel.jsx';
 import KeywordsPanel from './KeywordsPanel.jsx';
+import BlogTrafficPanel from './BlogTrafficPanel.jsx';
 import { api, card, muted, rejectNoteOf } from './blogMonitorShared.js';
 
 /**
@@ -22,6 +23,7 @@ const VIEWS = [
   { id: 'approve', label: 'To approve' },
   { id: 'coming', label: 'Coming up' },
   { id: 'topics', label: 'Keywords & topics' },
+  { id: 'traffic', label: 'Losing traffic' },
   { id: 'history', label: 'History' },
 ];
 const RECENT_FAIL_HOURS = 72;
@@ -220,6 +222,8 @@ export default function BlogMonitorTab({ showToast }) {
             <BlogTopicsPanel key={`${clientFilter}-${topicsVersion}`} clientId={clientFilter} clientName={clients.find(c => c.id === clientFilter)?.name} showToast={showToast} onChanged={loadOutlook} />
           </>
         ))}
+
+      {view === 'traffic' && <BlogTrafficPanel clientId={clientFilter} showToast={showToast} />}
 
       {view === 'history' && (
         <div style={card}>

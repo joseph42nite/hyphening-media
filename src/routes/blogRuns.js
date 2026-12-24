@@ -16,6 +16,7 @@ import {
   rejectBlogRun, addBlogTopics, blogRunSummary, sendBlogRunToClient, blogOutlook,
 } from '../services/blogRuns.js';
 import { refreshKeywords, approveKeyword, rejectKeyword, nicheKeywords } from '../services/keywordPlan.js';
+import { blogDecayList, checkBlogDecay, runBlogDecay, setDecayHandled } from '../services/blogDecay.js';
 
 const router = Router();
 router.use(authenticate);
@@ -195,6 +196,43 @@ router.post('/keywords/:id/reject', authorize('admin'), (req, res) => {
     res.json({ ok: true });
   } catch (err) {
     res.status(400).json({ error: err.message });
+  }
+});
+
+// ---------------------------------------------------------- losing traffic
+// Blog pages that fell in Google Search: src/services/blogDecay.js.
+
+/** GET /api/blog-runs/decay — every Blog-on client's last check and flagged pages. */
+router.get('/decay', authorize('admin'), (req, res) => {
+  try {
+    res.json({ clients: blogDecayList() });
+  } catch (err) {
+    console.error('[BLOG RUNS] Traffic list error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+/** POST /api/blog-runs/decay/check — { client_id? } "Check now", for one client or all of them. */
+router.post('/decay/check', authorize('admin'), async (req, res) => {
+  try {
+    const clientId = parseInt(req.body?.client_id, 10);
+    const results = clientId ? [await checkBlogDecay(clientId)] : await runBlogDecay();
+    logAction({ actorId: req.user.id, actorEmail: req.user.email, action: 'refresh', entityType: 'blog_decay', diff: { results }, ip: req.ip });
+    res.json({ results });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+/** PATCH /api/blog-runs/decay/:id — { handled: true | false } */
+router.patch('/decay/:id', authorize('admin'), (req, res) => {
+  try {
+    const handled = req.body?.handled === true;
+    setDecayHandled(parseInt(req.params.id, 10), handled, req.user.email);
+    logAction({ actorId: req.user.id, actorEmail: req.user.email, action: 'update', entityType: 'blog_decay', entityId: req.params.id, diff: { handled }, ip: req.ip });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(404).json({ error: err.message });
   }
 });
 

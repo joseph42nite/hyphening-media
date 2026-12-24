@@ -30,6 +30,7 @@ export default function BlogRunDrawer({ run, position, total, busy, onClose, onP
 
   const problems = problemsOf(run);
   const notes = run.evidence?.worker_notes || [];
+  const asked = run.evidence?.audience_questions || [];
 
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 1000, display: 'flex', justifyContent: 'flex-end' }}>
@@ -95,6 +96,21 @@ export default function BlogRunDrawer({ run, position, total, busy, onClose, onP
               <summary style={muted}>Worker notes ({notes.length})</summary>
               <ul style={{ margin: '4px 0 0', paddingLeft: '18px', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                 {notes.map((b, i) => <li key={i}>{b}</li>)}
+              </ul>
+            </details>
+          )}
+          {asked.length > 0 && (
+            <details style={{ marginBottom: '12px' }}>
+              <summary style={muted}>What people ask ({asked.length})</summary>
+              <ul style={{ margin: '4px 0 0', paddingLeft: '18px', fontSize: '0.8rem' }}>
+                {asked.map((q, i) => (
+                  <li key={i}>
+                    {q.question}{' '}
+                    {(q.urls || []).filter(u => /^https?:\/\//.test(u)).map(u => (
+                      <a key={u} href={u} target="_blank" rel="noopener noreferrer" style={{ ...muted, marginRight: '8px' }}>{new URL(u).hostname.replace(/^www\./, '')}</a>
+                    ))}
+                  </li>
+                ))}
               </ul>
             </details>
           )}

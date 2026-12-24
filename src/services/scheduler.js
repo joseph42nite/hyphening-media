@@ -10,6 +10,7 @@ import { syncAllClients } from './adsSyncWorker.js';
 import { getMode } from './automationMode.js';
 import { runMonthEnd } from './seoMonthly.js';
 import { runMonthlyKeywords } from './keywordPlan.js';
+import { runBlogDecay } from './blogDecay.js';
 import { pushRunSignal } from './macConnector.js';
 import { checkHandoffPublished } from './blogRuns.js';
 import { handleQueueBlogRuns, handleQueueSeoNight, handleQueueSeoFixes } from '../webhooks/agentPipelines.js';
@@ -128,6 +129,16 @@ export function initScheduler() {
     if (process.env.NODE_APP_INSTANCE && process.env.NODE_APP_INSTANCE !== '0') return;
     console.log('[SCHEDULER] Running monthly keyword check...');
     runMonthlyKeywords().catch(err => console.error('[SCHEDULER] Keyword check failed:', err.message));
+  }, { timezone: 'Asia/Kolkata' });
+
+  // Blog pages losing Google traffic: 07:00 IST on the 5th, after the report
+  // and the keyword check. Fills the Blog Monitor's "Losing traffic" list.
+  cron.schedule('0 7 5 * *', () => {
+    if (process.env.NODE_APP_INSTANCE && process.env.NODE_APP_INSTANCE !== '0') return;
+    console.log('[SCHEDULER] Running monthly blog traffic check...');
+    runBlogDecay().then((results) => {
+      for (const r of results) console.log(`[SCHEDULER] Blog traffic, ${r.client_name}: ${r.error || `${r.checked} pages, ${r.flagged} losing traffic`}`);
+    }).catch(err => console.error('[SCHEDULER] Blog traffic check failed:', err.message));
   }, { timezone: 'Asia/Kolkata' });
 
   // Night deploys — 00:30 IST. Deploy in the SEO Monitor only queues a batch;
