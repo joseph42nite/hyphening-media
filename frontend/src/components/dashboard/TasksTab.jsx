@@ -4,6 +4,7 @@ import { API_BASE } from '../../api.js';
 
 export default function TasksTab({
   auth,
+  focus,
   activeTab,
   clients,
   staffUsers,
@@ -20,10 +21,11 @@ export default function TasksTab({
   const isAdmin = ['admin', 'super_admin'].includes(auth?.role);
   const isSMM = auth?.role === 'ops_social_media_manager';
 
-  // Calendar states
-  const [currentMonth, setCurrentMonth] = useState(new Date().getMonth());
-  const [currentYear, setCurrentYear] = useState(new Date().getFullYear());
-  const [selectedDateStr, setSelectedDateStr] = useState(new Date().toLocaleDateString('en-CA'));
+  // Calendar states. Today opens it on the day of the post or task it lists.
+  const [startDate] = useState(() => (focus?.date ? new Date(`${focus.date}T00:00:00`) : new Date()));
+  const [currentMonth, setCurrentMonth] = useState(startDate.getMonth());
+  const [currentYear, setCurrentYear] = useState(startDate.getFullYear());
+  const [selectedDateStr, setSelectedDateStr] = useState(startDate.toLocaleDateString('en-CA'));
 
   // Task modal states
   const [showTaskModal, setShowTaskModal] = useState(false);
@@ -367,6 +369,7 @@ export default function TasksTab({
                   getSelectedDateEvents().map((ev, eIdx) => (
                     <div
                       key={eIdx}
+                      data-focus={`${ev.type}-${ev.originalItem?.id}`}
                       style={{
                         padding: '12px',
                         border: '1px solid var(--border-color)',

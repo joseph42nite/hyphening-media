@@ -275,6 +275,9 @@
   box-shadow: var(--shadow-sm);
 }
 
+.today-card { cursor: pointer; }
+.today-card:hover { border-color: color-mix(in srgb, var(--tone) 55%, transparent); }
+
 .today-card[data-tone='danger'] { --tone: var(--danger); }
 .today-card[data-tone='warning'] { --tone: var(--warning); }
 .today-card[data-tone='info'] { --tone: var(--info); }
@@ -326,8 +329,31 @@
   min-width: 0;
 }
 
+.today-row-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.today-row-open:hover .today-row-label {
+  text-decoration: underline;
+}
+
+/* The item Today opened, marked for a moment so the eye finds it. */
+.today-focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
 .today-row-label,
 .today-row-detail {
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

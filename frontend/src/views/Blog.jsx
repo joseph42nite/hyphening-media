@@ -11,6 +11,7 @@ import { articleSchema, authorByline, wasUpdated } from '../data/blogAuthors';
 import { formatDate } from '../formatDate.js';
 import { replaceTables } from '../lib/markdownTable.js';
 import { articleBody } from '../lib/articleBody.js';
+import { siteTitle } from '../lib/siteTitle.js';
 
 const API_BASE = import.meta.env.VITE_API_URL || '';
 
@@ -161,7 +162,7 @@ function BlogListing() {
   return (
     <div className="landing-root blog-root">
       <SEOHead 
-        title="Journal & Insights — Hyphening Media | Marketing & Creative Operations"
+        title="Journal & Insights | Hyphening Media"
         description="Expert insights on social media marketing, content strategy, video production, and high-performance brand growth from Hyphening Media."
         canonicalUrl="https://hypheningmedia.com/blog"
       />
@@ -525,7 +526,7 @@ function BlogArticle() {
     <div className="landing-root blog-root blog-article-root">
       {/* SEO Meta */}
       <SEOHead 
-        title={`${post.meta_title || post.title} — Hyphening Media`}
+        title={siteTitle(post.meta_title || post.title)}
         description={post.meta_description || post.excerpt || ''}
         keywords={post.meta_keywords}
         canonicalUrl={`https://hypheningmedia.com/blog/${post.slug}`}

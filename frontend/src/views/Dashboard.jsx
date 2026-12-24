@@ -4,7 +4,7 @@ import { API_BASE, authFetch } from '../api.js';
 import {
   Folder, Calendar, Shield, FileSpreadsheet,
   MessageSquare, FileText, Bell, BellOff, Cpu, Megaphone, UserPlus, Award, ClipboardCheck,
-  ClipboardList, Send, Landmark, Sun, PenLine } from 'lucide-react';
+  ClipboardList, Send, Landmark, Sun, PenLine, Wrench, Lightbulb } from 'lucide-react';
 import OpsShell, { roleLabelOf } from '../components/ops/OpsShell.jsx';
 import TodayPage, { useToday } from '../components/ops/TodayPage.jsx';
 
@@ -22,6 +22,8 @@ import ClientsTab from '../components/dashboard/ClientsTab.jsx';
 import SeoMonitorTab from '../components/dashboard/SeoMonitorTab.jsx';
 import AdsMonitorTab from '../components/dashboard/AdsMonitorTab.jsx';
 import OutboundTab from '../components/dashboard/OutboundTab.jsx';
+import SiteChangesTab from '../components/dashboard/SiteChangesTab.jsx';
+import GapsTab from '../components/dashboard/GapsTab.jsx';
 import ManualTasksTab from '../components/dashboard/ManualTasksTab.jsx';
 import AccountsTab from '../components/dashboard/accounts/AccountsTab.jsx';
 import { CONTENT_FORM_DEFAULTS, buildContentPayload, buildContentFormState } from '../components/dashboard/contentFormHelper.js';
@@ -189,7 +191,12 @@ export default function Dashboard({ auth, setAuth, showToast }) {
     }
   };
 
+  // Where Today sent us: { client_id, item, ... } from src/services/today.js. Any
+  // other way of opening a page clears it.
+  const [focus, setFocus] = useState(null);
+
   const handleTabClick = (tabName) => {
+    setFocus(null);
     setActiveTab(tabName);
     if (tabName === 'leads') {
       setLeadRemindersDismissed(true);
@@ -202,6 +209,42 @@ export default function Dashboard({ auth, setAuth, showToast }) {
       }
     }
   };
+
+  /** Open a page on the client and item a Today card or row points at. */
+  const openFromToday = (pageId, go) => {
+    const id = go?.client_id;
+    handleTabClick(pageId);
+    // These pages read their client from storage when they open. Site changes,
+    // Leads, Accounts and Blog Monitor get it through `focus`.
+    const stored = { seo: 'seo_monitor_selected_client_id', manual: 'seo_monitor_selected_client_id', ads: 'ads_monitor_selected_client_id', outbound: 'outbound_client' }[pageId];
+    if (id && stored) { try { localStorage.setItem(stored, String(id)); } catch { /* storage off */ } }
+    if (pageId === 'accounts' && go?.section) sessionStorage.setItem('accounts_section', go.section);
+    if (pageId === 'calendar') setCalendarClientFilter(id ? String(id) : '');
+    if (pageId === 'scripts' && id) {
+      const client = clients.find(c => c.id === id);
+      if (client) { setSelectedScriptClient(client); fetchMarketingData(id); }
+      if (go.month) setScriptMonth(go.month);
+    }
+    setFocus(go || null);
+  };
+
+  // Scroll to the item Today pointed at and outline it for a moment. The page
+  // loads its own rows, so keep looking for a few seconds.
+  useEffect(() => {
+    if (!focus?.item) return undefined;
+    const started = Date.now();
+    let off;
+    const t = setInterval(() => {
+      const el = document.querySelector(`[data-focus="${CSS.escape(focus.item)}"]`);
+      if (!el && Date.now() - started < 8000) return;
+      clearInterval(t);
+      if (!el) return;
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      el.classList.add('today-focus');
+      off = setTimeout(() => el.classList.remove('today-focus'), 4000);
+    }, 200);
+    return () => { clearInterval(t); clearTimeout(off); };
+  }, [focus]);
 
   // Nothing to badge on the tab you are already looking at.
   const getTabBadgeCount = (tabName, count) => (activeTab === tabName ? 0 : count || 0);
@@ -817,10 +860,14 @@ export default function Dashboard({ auth, setAuth, showToast }) {
       page(isAdmin || isSMM, 'seo', 'SEO Monitor', Cpu, getTabBadgeCount('seo', tabCounts.seo), tabCounts.seo ? `${tabCounts.seo} audit(s) due` : undefined),
       page(isAdmin || isSMM, 'ads', 'Ads Monitor', Megaphone, getTabBadgeCount('ads', tabCounts.ads), tabCounts.ads ? `${tabCounts.ads} ads action(s) waiting` : undefined),
       page(isAdmin || isSMM, 'outbound', 'Outbound', Send),
+    ] },
+    { group: 'Do by hand', items: [
+      page(isAdmin, 'sitechanges', 'Site changes', Wrench, getTabBadgeCount('sitechanges', tabCounts.sitechanges), tabCounts.sitechanges ? `${tabCounts.sitechanges} site change(s) to do by hand` : undefined),
       page(canManual, 'manual', 'Manual tasks', ClipboardList, getTabBadgeCount('manual', tabCounts.manual), tabCounts.manual ? `${tabCounts.manual} manual task(s) open` : undefined),
     ] },
     { group: 'Content', items: [
       page(isAdmin, 'blogmonitor', 'Blog Monitor', ClipboardCheck, getTabBadgeCount('blogmonitor', tabCounts.blogmonitor), tabCounts.blogmonitor ? `${tabCounts.blogmonitor} post(s) waiting for you` : undefined),
+      page(isAdmin, 'gaps', 'Gaps', Lightbulb),
       page(isAdmin, 'blog', 'Blogs', PenLine, getTabBadgeCount('blog', tabCounts.blog), tabCounts.blog ? `${tabCounts.blog} draft post(s)` : undefined),
       page(isAdmin, 'casestudies', 'Case Studies', Award),
     ] },
@@ -877,7 +924,7 @@ export default function Dashboard({ auth, setAuth, showToast }) {
     >
       {/* TODAY */}
       {activeTab === 'today' && (
-        <TodayPage auth={auth} today={today} onOpen={handleTabClick} pageName={pageName} />
+        <TodayPage auth={auth} today={today} onOpen={openFromToday} pageName={pageName} />
       )}
 
         {/* CLIENT WORKSPACES TAB */}
@@ -902,6 +949,7 @@ export default function Dashboard({ auth, setAuth, showToast }) {
         {activeTab === 'leads' && (isAdmin || isSMM) && (
           <LeadsTab
             auth={auth}
+            focus={focus}
             showToast={showToast}
             onRemindersCountChange={setLeadRemindersCount}
             remindersDismissed={leadRemindersDismissed}
@@ -912,6 +960,7 @@ export default function Dashboard({ auth, setAuth, showToast }) {
         {activeTab === 'calendar' && (
           <TasksTab
             auth={auth}
+            focus={focus}
             activeTab={activeTab}
             clients={clients}
             staffUsers={staffUsers}
@@ -929,7 +978,7 @@ export default function Dashboard({ auth, setAuth, showToast }) {
 
         {/* CLIENTS TAB (Admin Only) */}
         {activeTab === 'accounts' && isAdmin && (
-          <AccountsTab showToast={showToast} />
+          <AccountsTab showToast={showToast} focus={focus} />
         )}
 
         {activeTab === 'clients' && isAdmin && (
@@ -1001,7 +1050,7 @@ export default function Dashboard({ auth, setAuth, showToast }) {
 
         {/* BLOG MONITOR TAB */}
         {activeTab === 'blogmonitor' && isAdmin && (
-          <BlogMonitorTab showToast={showToast} />
+          <BlogMonitorTab showToast={showToast} focus={focus} />
         )}
 
         {/* CASE STUDIES TAB */}
@@ -1012,13 +1061,24 @@ export default function Dashboard({ auth, setAuth, showToast }) {
         {/* SEO MONITOR TAB */}
         {activeTab === 'seo' && (isAdmin || isSMM) && (
           <SeoMonitorTab
+            onOpenSiteChanges={isAdmin ? (id) => openFromToday('sitechanges', { client_id: Number(id) || undefined, bucket: 'needs_ok' }) : null}
             auth={auth}
             clients={activeClients}
             showToast={showToast}
           />
         )}
 
-        {/* MANUAL TASKS TAB */}
+        {/* GAPS: WHAT PEOPLE ASK THAT WE SOLVE, OR COULD */}
+        {activeTab === 'gaps' && isAdmin && (
+          <GapsTab clients={activeClients} showToast={showToast} />
+        )}
+
+        {/* DO BY HAND: SITE CHANGES */}
+        {activeTab === 'sitechanges' && isAdmin && (
+          <SiteChangesTab showToast={showToast} focus={focus} />
+        )}
+
+        {/* DO BY HAND: MANUAL TASKS */}
         {activeTab === 'manual' && canManual && (
           <ManualTasksTab clients={activeClients} showToast={showToast} isAdmin={isAdmin} />
         )}

@@ -19,6 +19,7 @@ import db from '../../database.js';
 import { PILLARS_LIST, PILLARS_BY_SLUG } from '../../frontend/src/data/pillarsData.js';
 import { tableHtml } from '../../frontend/src/lib/markdownTable.js';
 import { articleBody } from '../../frontend/src/lib/articleBody.js';
+import { siteTitle } from '../../frontend/src/lib/siteTitle.js';
 import { CAPABILITIES_UPDATED } from '../../frontend/src/data/capabilityContent.js';
 import { articleSchema, authorByline, caseStudyByline, caseStudySchema, wasUpdated } from '../../frontend/src/data/blogAuthors.js';
 
@@ -300,23 +301,23 @@ const absoluteUrl = (url) => {
 // Listing pages: the same title/description the React views pass to SEOHead.
 const INDEX_META = {
   '/blog': {
-    title: 'Journal & Insights — Hyphening Media | Marketing & Creative Operations',
+    title: 'Journal & Insights | Hyphening Media',
     description: 'Expert insights on social media marketing, content strategy, video production, and high-performance brand growth from Hyphening Media.',
   },
   '/case-studies': {
-    title: 'Case Studies — Hyphening Media | Client Results',
-    description: 'Real client results from Hyphening Media — brand growth, content engines, and measurable performance gains.',
+    title: 'Case Studies and Client Results | Hyphening Media',
+    description: 'Real client results from Hyphening Media: brand growth, content engines, and measurable performance gains.',
   },
   '/privacy-policy': {
-    title: 'Privacy Policy — Hyphening Media',
+    title: 'Privacy Policy | Hyphening Media',
     description: 'How Hyphening Media (Hyphening Marketing LLP) collects, uses and protects personal data on hypheningmedia.com.',
   },
   '/terms': {
-    title: 'Terms and Conditions — Hyphening Media',
+    title: 'Terms and Conditions | Hyphening Media',
     description: 'The terms for using hypheningmedia.com, the website of Hyphening Media (Hyphening Marketing LLP).',
   },
   '/capabilities': {
-    title: 'Nine Pillars of Growth — Hyphening Media Capabilities',
+    title: 'Nine Pillars of Growth | Hyphening Media Capabilities',
     description: 'Nine services for D2C, B2B, F&B and healthcare brands: content, video, social media, web, apps, analytics, campaigns, branding and PR, from one Bengaluru team.',
   },
 };
@@ -334,14 +335,14 @@ function pageMeta(pathname) {
   // Same title/description/image the React views pass to SEOHead.
   if (m[1] === 'capabilities') {
     const p = PILLARS_BY_SLUG[slug];
-    return p && { title: p.seo?.title || `${p.title} — Hyphening Media Capabilities`, description: p.seo?.description || p.summary, image: p.image, type: 'article' };
+    return p && { title: p.seo?.title || siteTitle(p.title, ' Capabilities'), description: p.seo?.description || p.summary, image: p.image, type: 'article' };
   }
   if (m[1] === 'blog') {
     const p = safeQuery(() => db.prepare(
       `SELECT title, excerpt, meta_title, meta_description, cover_image_url FROM blog_posts WHERE slug = ? AND status = 'published'`
     ).get(slug), 'blog post meta');
     return p && {
-      title: `${p.meta_title || p.title} — Hyphening Media`,
+      title: siteTitle(p.meta_title || p.title),
       description: p.meta_description || p.excerpt,
       image: p.cover_image_url,
       type: 'article',
@@ -350,7 +351,7 @@ function pageMeta(pathname) {
   const c = safeQuery(() => db.prepare(
     `SELECT title, summary, cover_image_url FROM case_studies WHERE slug = ? AND status = 'published'`
   ).get(slug), 'case study meta');
-  return c && { title: `${c.title} — Hyphening Media Case Study`, description: c.summary, image: c.cover_image_url, type: 'article' };
+  return c && { title: siteTitle(c.title, ' Case Study'), description: c.summary, image: c.cover_image_url, type: 'article' };
 }
 
 /**

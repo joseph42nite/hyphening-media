@@ -161,7 +161,10 @@ export async function liveMatchesBase(repo, d, files, base, net) {
 /** rsync arguments for uploading the listed files (relative to wt) into <alias>:<dir>. */
 export function uploadArgs(d, wt, listFile) {
   // --inplace keeps each live file's owner and group (www-data); no --delete, ever.
-  return ['-rt', '--checksum', '--inplace', '--itemize-changes', `--files-from=${listFile}`,
+  // No -t: setting a date needs to own the folder, and F16s's resources/ is
+  // root's, so every upload there ended in exit 23 and a rollback. --checksum
+  // decides what to send, so dates aren't needed.
+  return ['-r', '--checksum', '--inplace', '--itemize-changes', `--files-from=${listFile}`,
     '-e', `ssh ${SSH_OPTS.join(' ')}`, `${wt}/`, `${d.host_alias}:${d.dir}/`];
 }
 

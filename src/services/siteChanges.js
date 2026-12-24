@@ -1,6 +1,6 @@
 /**
- * Site changes waiting on a person, per client, in three buckets for the SEO
- * Monitor (SEO and ads findings together, since both change the same site):
+ * Site changes waiting on a person, per client, in three buckets for the Site
+ * changes page (SEO and ads findings together, since both change the same site):
  *
  *   needs_ok   the night worker won't make it without your OK (needs_007).
  *   retry      a night fix failed in a way the bot can get past: the site's
@@ -22,6 +22,7 @@
 
 import db from '../../database.js';
 import { recKey, parseRecKey, approveFixTonight } from './seoNight.js';
+import { blogDecayList } from './blogDecay.js';
 import { openGrowthTasks, parseGrowthKey, closeGrowthTask } from './growthTasks.js';
 
 export const BUCKETS = [
@@ -118,6 +119,39 @@ export function countSiteChanges(clientId) {
   for (const r of rows(clientId)) n[bucketOf(r)]++;
   return n;
 }
+
+const siteClients = () => db.prepare(`
+  SELECT id, name FROM crm_clients
+  WHERE is_active = 1 AND (seo_enabled = 1 OR ads_enabled = 1 OR outbound_enabled = 1 OR blog_enabled = 1) ORDER BY id
+`).all();
+
+/**
+ * The Do by hand → Site changes page: per client, all three buckets plus the
+ * Blog Monitor's own hand work (posts losing traffic, approved posts someone
+ * sends to the client). `total` counts the hand work only, which is the menu
+ * badge; `waiting` adds what needs an OK or a retry.
+ */
+export function listByHand() {
+  const losing = new Map(blogDecayList().map((c) => [c.client_id, c.pages.filter((p) => p.status === 'open')]));
+  const toSend = db.prepare(`
+    SELECT r.id, r.title, r.refresh_url FROM blog_agent_runs r JOIN crm_clients c ON c.id = r.client_id
+    WHERE r.client_id = ? AND r.status = 'approved'
+      AND (json_extract(r.refresh_json, '$.by_hand') = 1 OR (c.blog_publish_target = 'handoff' AND r.refresh_url IS NULL)) ORDER BY r.id
+  `);
+  return siteClients().map((c) => {
+    const { buckets } = listSiteChanges(c.id);
+    const items = Object.fromEntries(buckets.map((b) => [b.key, b.items]));
+    const out = { buckets, posts_losing_traffic: losing.get(c.id) || [], posts_to_send: toSend.all(c.id) };
+    return {
+      client_id: c.id, client_name: c.name, ...out,
+      total: items.by_hand.length + out.posts_losing_traffic.length + out.posts_to_send.length,
+      waiting: items.needs_ok.length + items.retry.length,
+    };
+  });
+}
+
+/** Everything on that page, for the menu badge. */
+export const countByHand = () => listByHand().reduce((n, c) => n + c.total, 0);
 
 function load(key) {
   const k = parseRecKey(key);

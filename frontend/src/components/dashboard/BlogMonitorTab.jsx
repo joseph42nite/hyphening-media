@@ -6,6 +6,7 @@ import BlogRunDrawer from './BlogRunDrawer.jsx';
 import BlogComingUp from './BlogComingUp.jsx';
 import BlogTopicsPanel from './BlogTopicsPanel.jsx';
 import KeywordsPanel from './KeywordsPanel.jsx';
+import BlogTrafficPanel from './BlogTrafficPanel.jsx';
 import { api, card, muted, rejectNoteOf } from './blogMonitorShared.js';
 
 /**
@@ -22,6 +23,7 @@ const VIEWS = [
   { id: 'approve', label: 'To approve' },
   { id: 'coming', label: 'Coming up' },
   { id: 'topics', label: 'Keywords & topics' },
+  { id: 'traffic', label: 'Losing traffic' },
   { id: 'history', label: 'History' },
 ];
 const RECENT_FAIL_HOURS = 72;
@@ -38,9 +40,9 @@ const tabStyle = (active) => ({
   borderBottom: `2px solid ${active ? 'var(--accent)' : 'transparent'}`,
 });
 
-export default function BlogMonitorTab({ showToast }) {
+export default function BlogMonitorTab({ showToast, focus }) {
   const [view, setView] = useState('approve');
-  const [clientFilter, setClientFilter] = useState(null);
+  const [clientFilter, setClientFilter] = useState(focus?.client_id ?? null);
   const [topicsVersion, setTopicsVersion] = useState(0);
   const [runs, setRuns] = useState([]);
   const [history, setHistory] = useState([]);
@@ -107,7 +109,7 @@ export default function BlogMonitorTab({ showToast }) {
     if (await act(`a${run.id}`, () => api(`/api/blog-runs/${run.id}/approve`, { method: 'POST' }), `"${run.title}" approved`)) advanceDrawer(run.id);
   };
   const reject = async (run) => {
-    const reason = window.prompt(`What should change in "${run.title}"? The topic goes back in the queue and the next draft gets this note.`, rejectNoteOf(run));
+    const reason = window.prompt(`What should change in "${run.title}"? ${run.refresh ? 'The Mac writes the refresh again with this note.' : 'The topic goes back in the queue and the next draft gets this note.'}`, rejectNoteOf(run));
     if (!reason) return;
     if (await act(`r${run.id}`, () => api(`/api/blog-runs/${run.id}/reject`, { method: 'POST', body: JSON.stringify({ reason }) }), 'Sent back for a redraft')) advanceDrawer(run.id);
   };
@@ -116,7 +118,8 @@ export default function BlogMonitorTab({ showToast }) {
     if (await act(`c${run.id}`, () => api(`/api/blog-runs/${run.id}/send-to-client`, { method: 'POST' }), `Sent to ${run.client_name}'s portal`)) advanceDrawer(run.id);
   };
   const markSent = (run) => {
-    const url = window.prompt(`Mark "${run.title}" as sent to ${run.client_name}? Paste the live link if it is up (optional).`, '');
+    if (run.refresh && !window.confirm(`Is the new text of "${run.title}" on the site?`)) return;
+    const url = run.refresh ? '' : window.prompt(`Mark "${run.title}" as sent to ${run.client_name}? Paste the live link if it is up (optional).`, '');
     if (url === null) return;
     return act(`m${run.id}`, () => api(`/api/blog-runs/${run.id}/mark-sent`, { method: 'POST', body: JSON.stringify({ url }) }), 'Marked sent');
   };
@@ -157,7 +160,7 @@ export default function BlogMonitorTab({ showToast }) {
           scope="blog"
           showToast={showToast}
           onChange={loadOutlook}
-          confirmText="Turn the Blog fleet to AUTO? Leiter's 01:00 routine will then queue one post per client with Blog on each night. Posts still wait here for your approval."
+          confirmText="Turn the Blog fleet to AUTO? Leiter's 01:00 routine will then queue one post per client with Blog on each night, and refresh one post that is losing traffic. Everything still waits here for your approval."
         />
       </div>
 
@@ -220,6 +223,8 @@ export default function BlogMonitorTab({ showToast }) {
             <BlogTopicsPanel key={`${clientFilter}-${topicsVersion}`} clientId={clientFilter} clientName={clients.find(c => c.id === clientFilter)?.name} showToast={showToast} onChanged={loadOutlook} />
           </>
         ))}
+
+      {view === 'traffic' && <BlogTrafficPanel clientId={clientFilter} showToast={showToast} />}
 
       {view === 'history' && (
         <div style={card}>

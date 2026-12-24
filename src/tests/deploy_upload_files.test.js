@@ -106,6 +106,8 @@ describe('ssh_upload_files manifest', () => {
     const args = deployWorker.uploadArgs(deploy, '/wt', '/tmp/list');
     expect(args).toEqual(expect.arrayContaining(['--inplace', '--checksum', '--files-from=/tmp/list']));
     expect(args.some((a) => a.startsWith('--delete'))).toBe(false);
+    // Dates can't be set in a folder another account owns: it fails the whole upload.
+    expect(args.filter((a) => /^-[a-z]*[ta]/.test(a) || a === '--times')).toEqual([]);
     expect(args.slice(-2)).toEqual(['/wt/', `${ALIAS}:${server}/`]);
   });
 });

@@ -43,8 +43,11 @@ import { run } from './lib/proc.mjs';
 import { coverPrompt, generateCover, shrink } from './lib/geminiImage.mjs';
 import * as coverQueue from './lib/coverQueue.mjs';
 import { loadManifest } from './lib/deployManifest.mjs';
-import { readRepoPosts } from './lib/repoBlog.mjs';
+import { readRepoPosts, readRepoPost } from './lib/repoBlog.mjs';
+import { fetchPost, htmlToMarkdown, refreshSection } from './lib/blogRefresh.mjs';
 import { writerBriefSection, tabooHits, tabooBlockers } from './lib/writerBrief.mjs';
+import { audienceStep, cleanAudienceQuestions } from './lib/audienceResearch.mjs';
+import { countLongDashes, fixLongDashes, fixLongDashesDeep } from './lib/longDashes.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..');
@@ -103,6 +106,14 @@ async function repoLivePosts(repoPath) {
   try { return await readRepoPosts(repoPath, manifest.blog); } catch { return []; }
 }
 
+/** One post in that repo, as Markdown, for a refresh. */
+async function repoPost(repoPath, slug) {
+  const { manifest } = await loadManifest(repoPath);
+  const post = await readRepoPost(repoPath, manifest.blog, slug);
+  if (!post) throw new Error(`the post /${slug} is not in the site's repo`);
+  return { title: post.title, content: htmlToMarkdown(post.content) };
+}
+
 const slugify = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
 const normTitle = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
@@ -112,7 +123,7 @@ const normTitle = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' 
  * and POST is unreliable, asking it to write two files is not.
  */
 function buildPrompt(job, livePosts) {
-  const { config, topic } = job;
+  const { config, topic, refresh } = job;
   const c = config.client;
   const p = config.pipeline;
   const o = config.onboarding;
@@ -120,17 +131,20 @@ function buildPrompt(job, livePosts) {
   const healthcare = p.blog_compliance_profile === 'healthcare';
   const brief = String(p.blog_writer_brief || '').trim();
   // A drawn cover (Gemini now, or Antigravity overnight) needs the scene from the writer.
-  const geminiCover = !!process.env.GEMINI_API_KEY || coverQueue.enabled();
+  // A refresh keeps the cover it has.
+  const geminiCover = !refresh && (!!process.env.GEMINI_API_KEY || coverQueue.enabled());
 
   return [
-    `You are writing ONE blog post for **${c.name}** (client_id ${c.id}), for their blog at ${p.blog_site_url || c.website_url || 'their website'}.`,
+    `You are ${refresh ? 'refreshing ONE live blog post' : 'writing ONE blog post'} for **${c.name}** (client_id ${c.id}), for their blog at ${p.blog_site_url || c.website_url || 'their website'}.`,
     'Work only in the current directory: write files only here. Do not publish anything, call any webhook or API that writes, open any .env file, or touch any git repository. You have web search, web fetch, the claude-blog skills and file tools; there is no shell.',
     '',
+    ...(refresh ? refreshSection(refresh, job.previous_rejections) : [
     '## Topic',
     `- Topic: ${topic?.topic || '(none given: pick the strongest gap from the brand keywords)'}`,
     topic?.target_keyword ? `- Target keyword: ${topic.target_keyword}` : '',
     topic?.notes ? `- Notes: ${topic.notes}` : '',
     job.previous_rejections?.length ? `- An earlier draft of this topic was REJECTED. Fix these:\n${job.previous_rejections.map(r => `  - ${r}`).join('\n')}` : '',
+    ]),
     '',
     '## Brand and voice (from the client\'s onboarding)',
     '```json',
@@ -144,22 +158,23 @@ function buildPrompt(job, livePosts) {
     '## Steps (use the claude-blog plugin skills; each one is required)',
     '1. `blog-cannibalization`-style check: compare the topic with the live posts below; if it overlaps one, take a clearly different angle and say which in evidence.',
     '2. `blog-brief`: real WebSearch, then WebFetch the top 3-5 ranking pages (headings, length, gaps) and People Also Ask.',
-    '3. `blog-outline`: link 2-4 of the LIVE posts below and one service/treatment page on the client\'s site. Write these internal links as root-relative paths (`/blog/some-post`), not full URLs.',
-    `4. \`blog-write\` in the voice above, answer-first, about 1,000-1,500 words${p.blog_languages?.length > 1 ? ', in English (translations are separate)' : ''}.`,
-    '5. `blog-factcheck`: every statistic and factual claim has a real source you opened, cited INLINE where the claim is, as a Markdown link (`[Source name](https://...)`). Prefer primary and official sources; use at least 3. No invented numbers, quotes, credentials or first-hand experience.',
-    healthcare ? `6. Healthcare compliance: read "${path.join(VAULT, 'Shared/Healthcare Advertising Compliance.md')}" and follow it. No health, efficacy or before/after claims without a source. No guarantees.` : '6. (General client: no compliance step beyond honesty.)',
-    '7. `blog-seo-check`: title, meta title (60 chars max), meta description (155 chars max), one H1, logical H2s, slug, alt text.',
+    `3. ${audienceStep({ healthcare })}`,
+    '4. `blog-outline`: link 2-4 of the LIVE posts below and one service/treatment page on the client\'s site. Write these internal links as root-relative paths (`/blog/some-post`), not full URLs.',
+    `5. \`blog-write\` in the voice above, answer-first, about 1,000-1,500 words${p.blog_languages?.length > 1 ? ', in English (translations are separate)' : ''}. Never use a long dash (—), in the post or in meta.json: use a comma, a colon or a full stop.`,
+    '6. `blog-factcheck`: every statistic and factual claim has a real source you opened, cited INLINE where the claim is, as a Markdown link (`[Source name](https://...)`). Prefer primary and official sources; use at least 3. No invented numbers, quotes, credentials or first-hand experience.',
+    healthcare ? `7. Healthcare compliance: read "${path.join(VAULT, 'Shared/Healthcare Advertising Compliance.md')}" and follow it. No health, efficacy or before/after claims without a source. No guarantees.` : '7. (General client: no compliance step beyond honesty.)',
+    '8. `blog-seo-check`: title, meta title (60 chars max), meta description (155 chars max), one H1, logical H2s, slug, alt text.',
     brief
-      ? '8. `blog-geo`: answer-first sections. Add an FAQ only if the writer brief allows one; end the post the way the brief says.'
-      : '8. `blog-geo`: answer-first sections and a short FAQ from real questions people ask.',
-    `9. \`blog-schema\`: BlogPosting JSON-LD${healthcare ? ' (with the reviewer if given)' : ''}; FAQPage only if the FAQ is real.`,
+      ? '9. `blog-geo`: answer-first sections. Add an FAQ only if the writer brief allows one; end the post the way the brief says.'
+      : '9. `blog-geo`: answer-first sections and a short FAQ from real questions people ask.',
+    `10. \`blog-schema\`: BlogPosting JSON-LD${healthcare ? ' (with the reviewer if given)' : ''}; FAQPage only if the FAQ is real.`,
     geminiCover
       ? [
-        `10. Cover: an image model draws it from your \`cover_prompt\`, so write it as a detailed art direction of 3-5 sentences: (a) the subject: a concrete scene or object that fits THIS post, not a generic one; (b) composition and camera angle (e.g. overhead flat lay, low wide angle, isometric); (c) lighting and mood; (d) colours: ${p.blog_cover_style ? 'take them from the cover style below' : "the brand's own colours from its website, by hex if you know them"}. When the post centres on numbers, a trend, a comparison or a process, add a chart or diagram to the scene and say what it shows (a rising bar chart, a line climbing then levelling, a flow from forwarder to airline, a route across a map), drawn as shapes only: image models garble figures, so no numbers or words in it. No text in the image, no real people${healthcare ? ', and for this clinic no patients, faces, skin close-ups or before/after' : ''}. Give alt text that describes the cover. Do not pick a stock photo (no Unsplash or other photo sites).`,
+        `11. Cover: an image model draws it from your \`cover_prompt\`, so write it as a detailed art direction of 3-5 sentences: (a) the subject: a concrete scene or object that fits THIS post, not a generic one; (b) composition and camera angle (e.g. overhead flat lay, low wide angle, isometric); (c) lighting and mood; (d) colours: ${p.blog_cover_style ? 'take them from the cover style below' : "the brand's own colours from its website, by hex if you know them"}. When the post centres on numbers, a trend, a comparison or a process, add a chart or diagram to the scene and say what it shows (a rising bar chart, a line climbing then levelling, a flow from forwarder to airline, a route across a map), drawn as shapes only: image models garble figures, so no numbers or words in it. No text in the image, no real people${healthcare ? ', and for this clinic no patients, faces, skin close-ups or before/after' : ''}. Give alt text that describes the cover. Do not pick a stock photo (no Unsplash or other photo sites).`,
         p.blog_cover_style ? `    Cover style for ${c.name}: ${p.blog_cover_style}` : '',
       ].filter(Boolean).join('\n')
-      : '10. Cover: none from you (no stock photos); give only alt text describing what a cover for this post would show.',
-    p.blog_audio_enabled ? '11. Audio: a spoken summary of the post, 180-230 words (the narrator refuses anything over two minutes), plain sentences, no headings or URLs.' : '',
+      : refresh ? '11. Cover: none, the post keeps the one it has.' : '11. Cover: none from you (no stock photos); give only alt text describing what a cover for this post would show.',
+    p.blog_audio_enabled ? '12. Audio: a spoken summary of the post, 180-230 words (the narrator refuses anything over two minutes), plain sentences, no headings or URLs.' : '',
     '',
     '## Live posts (for duplicates and internal links)',
     livePosts.length ? livePosts.slice(0, 400).map(l => `- ${l.title} — ${l.url}`).join('\n') + (livePosts.length > 400 ? `\n(and ${livePosts.length - 400} older posts)` : '') : `(none listed: fetch ${p.blog_site_url || c.website_url} yourself to find them)`,
@@ -179,6 +194,7 @@ function buildPrompt(job, livePosts) {
       ...(geminiCover ? { cover_prompt: 'art direction for the image model: subject, composition, light and mood, colours, and a chart if the post needs one' } : {}),
       schema_json: { '@context': 'https://schema.org', '@type': 'BlogPosting' },
       evidence: { serp_urls: ['https://...'], sources_checked: 0, closest_live_posts: ['string'], angle: 'string', skills_run: ['blog-brief'] },
+      audience_questions: [{ question: 'as people ask it, in your words', urls: ['https://...'] }],
       blockers: ['only what 007 must check or fix before publishing: an unverified claim, a source you could not open, a missing fact; empty if none'],
       notes: ['how you worked, plainly (tools you could not use, pages you skipped); not problems with the post'],
     }, null, 2),
@@ -245,17 +261,26 @@ async function runJob(job) {
   const fail = async (error) => {
     await log(job.run_id, `Failed: ${error}`);
     await hook('fail_blog_run', { run_id: job.run_id, error });
-    await appendNightReport(`FAILED · ${name} · ${job.topic?.topic || 'no topic'} · ${error}`);
+    await appendNightReport(`FAILED · ${name} · ${job.refresh ? `refresh of /${job.refresh.slug}` : job.topic?.topic || 'no topic'} · ${error}`);
   };
 
   if (!config.client.is_active || !config.flags.blog_enabled) return fail('client inactive or Blog switched off');
-  await log(job.run_id, `Writing "${job.topic?.topic || 'next topic'}" for ${name} with ${MODEL}.`);
+  const { refresh } = job;
+  await log(job.run_id, refresh ? `Refreshing ${refresh.url} for ${name} with ${MODEL}.` : `Writing "${job.topic?.topic || 'next topic'}" for ${name} with ${MODEL}.`);
 
   const dir = await mkdtemp(path.join(os.tmpdir(), 'blog-run-'));
   try {
     const target = config.pipeline.blog_publish_target;
     const livePosts = target === 'hyphening_webhook' ? await hypheningLivePosts()
       : target === 'repo_file' ? await repoLivePosts(config.pipeline.repo_path) : [];
+    let before = null;
+    if (refresh) {
+      before = refresh.content ? { title: refresh.title, content: refresh.content }
+        : target === 'repo_file' ? await repoPost(config.pipeline.repo_path, refresh.slug) : await fetchPost(refresh.url);
+      await writeFile(path.join(dir, 'current-post.md'), `# ${before.title}\n\n${before.content}\n`, 'utf8');
+      // The post itself is no duplicate of its refresh.
+      for (let i = livePosts.length - 1; i >= 0; i--) if (livePosts[i].url.replace(/\/+$/, '').endsWith(`/${refresh.slug}`)) livePosts.splice(i, 1);
+    }
     await writeFile(path.join(dir, 'prompt.md'), buildPrompt(job, livePosts), 'utf8');
 
     // Only what writing a post needs: search, fetch, the plugin's skills, and
@@ -273,6 +298,11 @@ async function runJob(job) {
     } catch {
       return fail(`the run did not write post.md and meta.json. Last output: ${res.out.trim().slice(-300)}`);
     }
+    // Fixed here rather than trusted to the prompt, before anything is scored.
+    const dashes = countLongDashes(body) + countLongDashes(JSON.stringify(meta));
+    body = fixLongDashes(body);
+    meta = fixLongDashesDeep(meta);
+    if (dashes) await log(job.run_id, `Took out ${dashes} long dash${dashes === 1 ? '' : 'es'}.`);
     if (!meta.title || body.trim().length < 1500) return fail('post.md is missing or too short');
 
     const blockers = Array.isArray(meta.blockers) ? meta.blockers.filter(Boolean).map(String) : [];
@@ -292,7 +322,7 @@ async function runJob(job) {
     // attached a draft can't be approved (approveBlogRun refuses it).
     let coverUrl = null;
     let generated = false;
-    if (process.env.GEMINI_API_KEY && meta.cover_prompt) {
+    if (!refresh && process.env.GEMINI_API_KEY && meta.cover_prompt) {
       await log(job.run_id, 'Drawing the cover with Gemini...');
       const img = await generateCover(coverPrompt(meta.cover_prompt, {
         healthcare: config.pipeline.blog_compliance_profile === 'healthcare',
@@ -314,7 +344,7 @@ async function runJob(job) {
         await log(job.run_id, `${img.problem}; Antigravity draws it overnight.`);
       }
     }
-    if (!generated && !(coverQueue.enabled() && meta.cover_prompt)) {
+    if (!refresh && !generated && !(coverQueue.enabled() && meta.cover_prompt)) {
       blockers.push(meta.cover_prompt
         ? 'no cover: Gemini has no key or failed and Antigravity covers are off (COVERS_VIA_ANTIGRAVITY=0)'
         : 'no cover: the draft gave no cover_prompt to draw from');
@@ -331,7 +361,7 @@ async function runJob(job) {
     )));
 
     await hook('submit_blog_draft', {
-      run_id: job.run_id, model: MODEL,
+      run_id: job.run_id, model: MODEL, ...(before ? { refresh_before: before } : {}),
       title: meta.title, slug, excerpt: meta.excerpt, content: body,
       category: meta.category, tags: meta.tags, meta_title: meta.meta_title, meta_description: meta.meta_description,
       meta_keywords: meta.meta_keywords, internal_links: meta.internal_links,
@@ -339,11 +369,12 @@ async function runJob(job) {
       quality_score: quality.score, blockers,
       evidence: {
         ...(meta.evidence || {}), quality_issues: quality.issues || [], duration_seconds: Math.round((Date.now() - started) / 1000),
+        audience_questions: cleanAudienceQuestions(meta.audience_questions),
         worker_notes: Array.isArray(meta.notes) ? meta.notes.filter(Boolean).map(String) : [],
       },
     });
 
-    if (!generated && coverQueue.enabled() && meta.cover_prompt) {
+    if (!refresh && !generated && coverQueue.enabled() && meta.cover_prompt) {
       await coverQueue.requestCover({
         runId: job.run_id, client: name, title: meta.title, topic: job.topic?.topic,
         prompt: coverPrompt(meta.cover_prompt, { healthcare: healthcareCover, brand: config.onboarding?.brand_positioning || '', style: config.pipeline?.blog_cover_style || '' }),

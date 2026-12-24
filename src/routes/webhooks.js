@@ -304,7 +304,7 @@ export function executeEvent(eventType, payload) {
         const site = siteChangeSummaryLines();
         const plugins = pluginSummaryLines();
         const outbound = outboundSummaryLines();
-        const text = [nightSummaryText(), ...(site.length ? ['Site changes (SEO Monitor):', ...site] : []),
+        const text = [nightSummaryText(), ...(site.length ? ['Site changes (Do by hand):', ...site] : []),
           ...(manual.length ? ['Manual tasks (SEO and ads, Manual tasks tab):', ...manual] : []),
           ...(plugins.length ? ['Plugins behind (Update & test in the SEO or Ads Monitor, or Script Tracker for the Reel Lab skills):', ...plugins] : []),
           ...(outbound.length ? ['Cold outbound (Outbound tab):', ...outbound] : [])].join('\n');

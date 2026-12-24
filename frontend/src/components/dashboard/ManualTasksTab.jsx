@@ -11,7 +11,7 @@ import { copyText } from './taskActions.jsx';
  * client at a time: Outreach first (emails to send, OutreachPanel), then the
  * tasks grouped by where the work happens. Backlinks & off-site opens with which approved
  * competitors have had a backlink gap check. Shares the SEO Monitor's client
- * choice. Site changes are not here: they are in the SEO Monitor (SiteChangeBuckets).
+ * choice. Site changes are not here: they have their own page (SiteChangesTab).
  * Server side: src/routes/manualTasks.js, src/services/manualTasks.js.
  */
 const CLIENT_KEY = 'seo_monitor_selected_client_id';
@@ -152,7 +152,7 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
           <div style={{ minWidth: 0 }}>
             <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, textTransform: 'uppercase' }}>Manual tasks</h3>
-            <span style={muted}>Work a person has to do outside our code: Business Profile, directories and backlinks, GA4 and Search Console settings, ad accounts, the client's team, and what Outbound needs from the client. Site changes are in the SEO Monitor. Code changes go to the night fixes, new articles to the Keywords panel, and re-checks run on their own.</span>
+            <span style={muted}>Work a person has to do outside our code: Business Profile, directories and backlinks, GA4 and Search Console settings, ad accounts, the client's team, and what Outbound needs from the client. Website and blog changes are on the Site changes page. Code changes go to the night fixes, new articles to the Keywords panel, and re-checks run on their own.</span>
           </div>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <select className="form-control" style={{ ...selectStyle, minWidth: '180px', fontSize: '0.85rem', fontWeight: 600 }} value={clientId} onChange={e => pickClient(e.target.value)}>

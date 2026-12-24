@@ -28,7 +28,7 @@ import { fileURLToPath } from 'url';
 import { hook, API } from './lib/hook.mjs';
 import { git, healthCheck } from './lib/proc.mjs';
 import { loadManifest } from './lib/deployManifest.mjs';
-import { addPostToRepo } from './lib/repoBlog.mjs';
+import { addPostToRepo, refreshPostInRepo } from './lib/repoBlog.mjs';
 import { deployBatch } from './deploy_worker.mjs';
 
 const WORKER = os.hostname();
@@ -63,7 +63,7 @@ export async function publishOne(job, { hookFn = hook, deploy = deployBatch, hea
   if (blog?.type !== 'repo_file') return report('failed', { error: `${repo}/hyphening.deploy.json has no "blog": { "type": "repo_file", ... } section` });
 
   let cover = null;
-  try { cover = await fetchCover(job.post.cover_image_url, fetchFn); } catch (err) { return report('failed', { error: err.message }); }
+  try { cover = job.refresh_slug ? null : await fetchCover(job.post.cover_image_url, fetchFn); } catch (err) { return report('failed', { error: err.message }); }
 
   const target = manifest.branch;
   const branch = `blog/run-${job.run_id}`;
@@ -75,9 +75,11 @@ export async function publishOne(job, { hookFn = hook, deploy = deployBatch, hea
   let added;
   try {
     await git(repo, ['worktree', 'add', '--quiet', '-B', branch, wt, base]);
-    added = await addPostToRepo(wt, blog, job.run_id, job.post, { cover });
+    added = job.refresh_slug
+      ? await refreshPostInRepo(wt, blog, job.run_id, job.refresh_slug, job.post)
+      : await addPostToRepo(wt, blog, job.run_id, job.post, { cover });
     await git(wt, ['add', '--', ...added.files]);
-    await git(wt, ['commit', '--quiet', '-m', `Blog: ${job.post.title}\n\nBlog run #${job.run_id}, approved in the Blog Monitor.`]);
+    await git(wt, ['commit', '--quiet', '-m', `Blog${job.refresh_slug ? ' refresh' : ''}: ${job.post.title}\n\nBlog run #${job.run_id}, approved in the Blog Monitor.`]);
     commit = await git(wt, ['rev-parse', 'HEAD']);
   } catch (err) {
     return report('failed', { error: `could not add the post to the repo: ${err.message}` });

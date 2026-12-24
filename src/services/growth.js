@@ -21,6 +21,7 @@ import { getBrain, saveBrain, renderBrainMarkdown, missingSections, partlyUnknow
 import { getOutboundSettings, listSuppression, addLeadsFromRun, leadStats, serializeLead, usesApollo, MAX_PROSPECTS_PER_RUN } from './coldOutbound.js';
 import { apolloJob, leadsFromApollo } from './outboundApollo.js';
 import { phoneJob, queueWaitingPhones, releasePhones } from './outboundFollowUps.js';
+import { addGapsFromRun, gapFacts } from './audienceGaps.js';
 import { addRecommendations, listRecommendations } from './growthTasks.js';
 import { agencyContacts, contextFor, competitorDomains, linkOutreachDomains, suggestCompetitors } from './marketingContext.js';
 
@@ -46,6 +47,11 @@ export const CARDS = [
     key: 'competitor_research', monitor: 'brain', label: 'Competitor profiles', skills: ['competitor-profiling'],
     stale_after_days: 30, needs: ['plugin', 'website', 'brain:product_overview', 'brain:target_audience'],
     about: 'Dated, sourced profiles of the main competitors, proposed as the Competitors section.',
+  },
+  {
+    key: 'audience_gaps', monitor: 'gaps', label: 'Find gaps', skills: ['customer-research'],
+    stale_after_days: 60, needs: ['plugin', 'website', 'brain:product_overview', 'brain:target_audience'],
+    about: 'Finds what people ask in public, checks it against the Brain and the website, and sorts each question: we already solve it, we could, or it is not for us.',
   },
   {
     key: 'outbound_prospects', monitor: 'outbound', label: 'Find prospects and draft emails', skills: ['prospecting', 'cold-email'],
@@ -76,7 +82,7 @@ export const CARDS = [
   },
 ];
 const CARD = Object.fromEntries(CARDS.map((c) => [c.key, c]));
-export const MONITORS = ['brain', 'outbound'];
+export const MONITORS = ['brain', 'outbound', 'gaps'];
 
 const parse = (s, fallback) => {
   if (s == null) return fallback;
@@ -259,6 +265,7 @@ function jobFor(run) {
     job.known_domains = db.prepare('SELECT DISTINCT domain FROM outbound_leads WHERE client_id = ? AND domain IS NOT NULL ORDER BY id DESC LIMIT 3000').all(run.client_id).map((r) => r.domain);
     job.rejected_examples = db.prepare("SELECT company, why_prospect FROM outbound_leads WHERE client_id = ? AND status = 'rejected' ORDER BY id DESC LIMIT 15").all(run.client_id);
   }
+  if (run.card_key === 'audience_gaps') Object.assign(job, gapFacts(run.client_id));
   if (run.card_key === 'outbound_prospects') job.apollo = apolloJob(run.client_id, job.wanted);
   if (run.card_key === 'outbound_phones') job.phones = phoneJob(run.client_id);
   if (run.card_key === 'outbound_replies') {
@@ -310,6 +317,12 @@ export function submitGrowthResult(payload = {}) {
       result.skipped = r.skipped;
       delete result.leads; // stored as leads; the run keeps the counts
       note = ` · ${r.added} lead(s) to approve, ${r.skipped.length} skipped`;
+    }
+    if (run.card_key === 'audience_gaps') {
+      const r = addGapsFromRun(run.client_id, run.id, result.gaps);
+      Object.assign(result, { added: r.added, left_out: r.skipped });
+      delete result.gaps; // stored as gaps; the run keeps the counts
+      note = ` · ${r.added} question(s) added`;
     }
     if (run.card_key === 'outbound_phones') releasePhones(run.client_id, 'The lookup finished without an answer. Try again.');
     if (run.card_key === 'outbound_replies') {

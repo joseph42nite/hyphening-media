@@ -16,6 +16,8 @@ import {
   rejectBlogRun, addBlogTopics, blogRunSummary, sendBlogRunToClient, blogOutlook,
 } from '../services/blogRuns.js';
 import { refreshKeywords, approveKeyword, rejectKeyword, nicheKeywords } from '../services/keywordPlan.js';
+import { queueRefresh, refreshOf } from '../services/blogRefresh.js';
+import { blogDecayList, checkBlogDecay, runBlogDecay, setDecayHandled } from '../services/blogDecay.js';
 
 const router = Router();
 router.use(authenticate);
@@ -198,6 +200,53 @@ router.post('/keywords/:id/reject', authorize('admin'), (req, res) => {
   }
 });
 
+// ---------------------------------------------------------- losing traffic
+// Blog pages that fell in Google Search: src/services/blogDecay.js.
+
+/** GET /api/blog-runs/decay — every Blog-on client's last check and flagged pages. */
+router.get('/decay', authorize('admin'), (req, res) => {
+  try {
+    res.json({ clients: blogDecayList() });
+  } catch (err) {
+    console.error('[BLOG RUNS] Traffic list error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+/** POST /api/blog-runs/decay/check — { client_id? } "Check now", for one client or all of them. */
+router.post('/decay/check', authorize('admin'), async (req, res) => {
+  try {
+    const clientId = parseInt(req.body?.client_id, 10);
+    const results = clientId ? [await checkBlogDecay(clientId)] : await runBlogDecay();
+    logAction({ actorId: req.user.id, actorEmail: req.user.email, action: 'refresh', entityType: 'blog_decay', diff: { results }, ip: req.ip });
+    res.json({ results });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+/** POST /api/blog-runs/decay/:id/refresh — { tonight? } rewrite this post now, or in tonight's 01:00 run; it waits for approval like any draft. */
+router.post('/decay/:id/refresh', authorize('admin'), (req, res) => {
+  const tonight = req.body?.tonight === true;
+  const r = queueRefresh(parseInt(req.params.id, 10), req.user.email, { tonight });
+  if (r.status !== 200) return res.status(r.status).json({ error: r.error });
+  const online = tonight ? null : pushRunSignal('blog');
+  logAction({ actorId: req.user.id, actorEmail: req.user.email, action: 'blog_refresh_queued', entityType: 'blog_run', entityId: r.run_id, diff: { page: req.params.id, by_hand: r.by_hand, tonight }, ip: req.ip });
+  return res.json({ run_id: r.run_id, by_hand: r.by_hand, connector_online: online });
+});
+
+/** PATCH /api/blog-runs/decay/:id — { handled: true | false } */
+router.patch('/decay/:id', authorize('admin'), (req, res) => {
+  try {
+    const handled = req.body?.handled === true;
+    setDecayHandled(parseInt(req.params.id, 10), handled, req.user.email);
+    logAction({ actorId: req.user.id, actorEmail: req.user.email, action: 'update', entityType: 'blog_decay', entityId: req.params.id, diff: { handled }, ip: req.ip });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(404).json({ error: err.message });
+  }
+});
+
 // ---------------------------------------------------------------- one run
 
 /** POST /api/blog-runs/:id/approve */
@@ -237,6 +286,7 @@ router.post('/:id/send-to-client', authorize('admin'), (req, res) => {
 /** POST /api/blog-runs/:id/reject — { reason }. The topic goes back in the queue with the reason. */
 router.post('/:id/reject', authorize('admin'), (req, res) => {
   const r = rejectBlogRun(parseInt(req.params.id, 10), req.body?.reason, req.user);
+  if (r.status === 200 && r.run.refresh) pushRunSignal('blog'); // a refresh is rewritten straight away
   res.status(r.status).json(r.status === 200 ? { run: r.run } : { error: r.error });
 });
 
@@ -248,7 +298,8 @@ router.post('/:id/reject', authorize('admin'), (req, res) => {
 router.get('/:id/preview', authorize('admin'), (req, res) => {
   const run = getRunRow(req.params.id);
   if (!run || !run.content) return res.status(404).json({ error: 'Blog run not found' });
-  res.json({ html: markdownToHtml(run.content) });
+  const before = refreshOf(run)?.content; // a refresh: the post as it is on the site
+  res.json({ html: markdownToHtml(run.content), ...(before ? { before_html: markdownToHtml(before) } : {}) });
 });
 
 /** GET /api/blog-runs/:id/download — the post as one HTML file, for handoff clients. */

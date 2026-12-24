@@ -26,6 +26,7 @@
 
 import db from '../../database.js';
 import { countManualTasks } from './manualTasks.js';
+import { countByHand } from './siteChanges.js';
 
 /** Silent above this, to keep the badge readable. */
 const MAX_DISPLAY = 99;
@@ -83,29 +84,35 @@ const ON_DEMAND_THRESHOLD_DAYS = 365;
 // badge — the reverse of the problem this count exists to solve.
 const UNRUNNABLE_SKILLS = ['image_gen', 'drift'];
 
+const DUE_AUDITS = `
+  SELECT c.id AS client_id, c.name AS client, conf.audit_type,
+    CASE
+      WHEN a.last_run IS NULL THEN ${NORM('c.created_at')}
+      ELSE datetime(${NORM('a.last_run')}, '+' || conf.stale_after_days || ' days')
+    END AS due_at
+  FROM crm_clients c
+  CROSS JOIN agent_run_config conf
+  LEFT JOIN (
+    SELECT client_id, audit_type, MAX(created_at) AS last_run
+    FROM seo_audits WHERE is_competitor = 0
+    GROUP BY client_id, audit_type
+  ) a ON a.client_id = c.id AND a.audit_type = conf.audit_type
+  WHERE c.is_active = 1
+    AND c.website_url IS NOT NULL
+    AND conf.stale_after_days < ${ON_DEMAND_THRESHOLD_DAYS}
+    AND conf.audit_type NOT IN (${UNRUNNABLE_SKILLS.map((x) => `'${x}'`).join(',')})
+`;
+
 function countDueAudits(since) {
-  const placeholders = UNRUNNABLE_SKILLS.map(() => '?').join(',');
-  const row = db.prepare(`
-    SELECT COUNT(*) AS n FROM (
-      SELECT CASE
-               WHEN a.last_run IS NULL THEN ${NORM('c.created_at')}
-               ELSE datetime(${NORM('a.last_run')}, '+' || conf.stale_after_days || ' days')
-             END AS due_at
-      FROM crm_clients c
-      CROSS JOIN agent_run_config conf
-      LEFT JOIN (
-        SELECT client_id, audit_type, MAX(created_at) AS last_run
-        FROM seo_audits WHERE is_competitor = 0
-        GROUP BY client_id, audit_type
-      ) a ON a.client_id = c.id AND a.audit_type = conf.audit_type
-      WHERE c.is_active = 1
-        AND c.website_url IS NOT NULL
-        AND conf.stale_after_days < ?
-        AND conf.audit_type NOT IN (${placeholders})
-    )
-    WHERE due_at <= datetime('now') AND due_at > ?
-  `).get(ON_DEMAND_THRESHOLD_DAYS, ...UNRUNNABLE_SKILLS, since);
-  return row.n;
+  return db.prepare(`SELECT COUNT(*) AS n FROM (${DUE_AUDITS}) WHERE due_at <= datetime('now') AND due_at > ?`).get(since).n;
+}
+
+/** The same audits per client, most first, for the Today page: [{ client_id, client, count, cards }]. */
+export function dueAuditsByClient() {
+  return db.prepare(`
+    SELECT client_id, client, COUNT(*) AS count, GROUP_CONCAT(audit_type, ', ') AS cards FROM (${DUE_AUDITS})
+    WHERE due_at <= datetime('now') GROUP BY client_id ORDER BY count DESC, client
+  `).all();
 }
 
 /**
@@ -214,13 +221,14 @@ function countOpenAdsActions(since) {
  * A failing count returns 0 rather than throwing: a badge is an affordance, and
  * losing the whole dashboard because one query broke would be a poor trade.
  */
-// Manual tasks are a to-do list, not news: the badge is how many are open,
-// whether or not the tab has been seen.
+// Manual tasks and site changes are to-do lists, not news: the badge is how
+// many are open, whether or not the tab has been seen.
 const countOpenManualTasks = () => countManualTasks().total;
 
 const COUNTERS = {
   seo: countDueAudits,
   manual: countOpenManualTasks,
+  sitechanges: () => { try { return countByHand(); } catch { return 0; } },
   ads: countOpenAdsActions,
   scripts: countScriptResponses,
   tasks: countOverdueTasks,

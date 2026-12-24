@@ -104,7 +104,7 @@ export default function SiteChangesPanel({ showToast, clientId, clientName, repo
 
       {rows.length > 0 && <div style={{ ...card, marginBottom: '20px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '6px' }}>
-          <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, textTransform: 'uppercase' }}>Site changes · deploy</h3>
+          <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, textTransform: 'uppercase' }}>Fixes to deploy</h3>
           <button className="btn btn-secondary" onClick={reload} title="Refresh"><RefreshCw size={14} /></button>
         </div>
         {rows.map(c => {

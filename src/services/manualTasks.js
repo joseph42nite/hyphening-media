@@ -10,7 +10,7 @@
  * Brain and Outbound: recommendations to ask the client or do by hand
  *         (growthTasks.js, key 'growth-<id>').
  * Site changes (needing your OK, or failed night fixes) are not here: they
- * are in the SEO Monitor's Site changes buckets (src/services/siteChanges.js).
+ * are on the Site changes page (src/services/siteChanges.js).
  * Findings a newer audit of the same card replaced (superseded) are left out.
  *
  * Owners are staff emails from MANUAL_TASK_ASSIGNEES (comma-separated).

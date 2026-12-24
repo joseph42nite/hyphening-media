@@ -6,7 +6,7 @@ export default function Terms() {
   return (
     <LegalPage
       title="Terms and Conditions"
-      seoTitle="Terms and Conditions — Hyphening Media"
+      seoTitle="Terms and Conditions | Hyphening Media"
       description="The terms for using hypheningmedia.com, the website of Hyphening Media (Hyphening Marketing LLP)."
       path="/terms"
       effectiveDate="11 December 2026"

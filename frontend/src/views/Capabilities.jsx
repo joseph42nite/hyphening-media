@@ -9,6 +9,7 @@ import SEOHead from '../components/SEOHead';
 import CapabilityCard from '../components/CapabilityCard';
 import { PILLARS_LIST, PILLARS_BY_SLUG } from '../data/pillarsData';
 import { CAPABILITIES_UPDATED } from '../data/capabilityContent';
+import { siteTitle } from '../lib/siteTitle.js';
 
 export { PILLARS_LIST, PILLARS_BY_SLUG };
 
@@ -98,7 +99,7 @@ function CapabilityDetail({ slug }) {
   return (
     <div className="landing-root blog-root blog-article-root capability-page-root">
       <SEOHead
-        title={pillar.seo?.title || `${pillar.title} — Hyphening Media Capabilities`}
+        title={pillar.seo?.title || siteTitle(pillar.title, ' Capabilities')}
         description={pillar.seo?.description || pillar.summary}
         canonicalUrl={`https://hypheningmedia.com/capabilities/${pillar.slug}`}
         ogImage={pillar.image}
@@ -399,7 +400,7 @@ function CapabilitiesListing() {
   return (
     <div className="landing-root blog-root">
       <SEOHead
-        title="Nine Pillars of Growth — Hyphening Media Capabilities"
+        title="Nine Pillars of Growth | Hyphening Media Capabilities"
         description="Nine services for D2C, B2B, F&B and healthcare brands: content, video, social media, web, apps, analytics, campaigns, branding and PR, from one Bengaluru team."
         canonicalUrl="https://hypheningmedia.com/capabilities"
       />

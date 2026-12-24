@@ -5,6 +5,7 @@
  *
  * Site changes (src/services/siteChanges.js), the three buckets per client:
  *   GET  /site-changes?client_id=10
+ *   GET  /site-changes/by-hand        every client's site and blog work for a person
  *   POST /site-changes/:key/done      { note? }   :key a finding or '<bucket>-<client id>'
  *   POST /site-changes/:key/skip      { reason }
  *   POST /site-changes/retry-all      { client_id }  Fix tonight on the whole "Bot can retry" bucket
@@ -15,7 +16,7 @@ import { authenticate, authorize } from '../middleware/auth.js';
 import { logAction } from '../services/auditLogger.js';
 import { connectorStatus, lastNightConnection } from '../services/macConnector.js';
 import { nightReport, requestDeploy, DEPLOY_WINDOW_IST, discardBatch, approveFixTonight, ignoreRecommendation } from '../services/seoNight.js';
-import { listSiteChanges, closeSiteChange, retryAllTonight } from '../services/siteChanges.js';
+import { listSiteChanges, listByHand, closeSiteChange, retryAllTonight } from '../services/siteChanges.js';
 
 const router = Router();
 router.use(authenticate);
@@ -75,6 +76,15 @@ router.get('/site-changes', authorize('admin', 'api_readonly'), (req, res) => {
   } catch (err) {
     console.error('[SEO NIGHT] site changes failed:', err.message);
     res.status(500).json({ error: 'Could not load site changes' });
+  }
+});
+
+router.get('/site-changes/by-hand', authorize('admin', 'api_readonly'), (req, res) => {
+  try {
+    res.json({ clients: listByHand() });
+  } catch (err) {
+    console.error('[SEO NIGHT] by-hand list failed:', err.message);
+    res.status(500).json({ error: 'Could not load the site changes to do by hand' });
   }
 });
 
