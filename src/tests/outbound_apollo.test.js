@@ -242,6 +242,37 @@ describe('following up by phone', () => {
     expect(ob.getLead(f16s, lead.id).phone).toBe('+919800000001');
   });
 
+  it('keeps a lead asked for while another lookup is running, and looks it up next', () => {
+    const names = ['w1', 'w2', 'w3', 'w4'];
+    ob.insertLeads(f16s, names.map((n) => ({ company: n, contact_name: 'N', contact_email: `n@${n}.example`, sequence: seq })));
+    const id = (n) => leadOf(f16s, `n@${n}.example`).id;
+    const ask = (n) => expect(approveLead(f16s, id(n), 't', { followUp: true })).toMatchObject({ status: 200, phone_queued: true, lead: { follow_up_status: 'open', phone_status: 'queued' } });
+    const claim = () => growth.claimGrowthRuns('test', 5).filter((j) => j.client.id === f16s && j.card_key === 'outbound_phones');
+    const live = () => db.prepare("SELECT COUNT(*) n FROM growth_runs WHERE client_id = ? AND card_key = 'outbound_phones' AND status IN ('queued', 'running')").get(f16s).n;
+
+    ask('w1');
+    const [first] = claim();
+    ask('w2'); // the running lookup already has its leads
+    expect(first.phones.map((p) => p.lead_id)).toEqual([id('w1')]);
+    expect(claim()).toEqual([]);
+    growth.submitGrowthResult({ run_id: first.run_id, result: {}, summary: 'ok' });
+
+    const [second] = claim();
+    expect(second.phones.map((p) => p.lead_id)).toEqual([id('w2')]);
+    ask('w3');
+    growth.failGrowthRun({ run_id: second.run_id, error: 'no answer' });
+    expect(ob.getLead(f16s, id('w2')).phone_status).toBe('failed'); // not tried again by itself
+
+    const [third] = claim();
+    expect(third.phones.map((p) => p.lead_id)).toEqual([id('w3')]);
+    ask('w4');
+    db.prepare("UPDATE growth_runs SET started_at = datetime('now', '-2 hours') WHERE id = ?").run(third.run_id); // the Mac went away
+    const [fourth] = claim();
+    expect(fourth.phones.map((p) => p.lead_id)).toEqual([id('w4')]);
+    growth.submitGrowthResult({ run_id: fourth.run_id, result: {}, summary: 'ok' });
+    expect(live()).toBe(0); // nobody waiting, so no more runs
+  });
+
   it('limits lookups per batch, before approving', () => {
     const runId = leadOf(f16s, 'asha@cargo6.example').run_id;
     db.prepare("UPDATE outbound_leads SET phone_requested_at = NULL WHERE client_id = ?").run(f16s);
