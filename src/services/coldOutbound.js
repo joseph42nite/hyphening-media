@@ -559,7 +559,7 @@ export function listEvents(clientId, limit = 50) {
 export function emailFooter(settings, sender = { name: settings.sender_name, title: settings.sender_title }) {
   const company = settings.client_id ? db.prepare('SELECT name FROM crm_clients WHERE id = ?').get(settings.client_id)?.name : null;
   return [sender.name && `${sender.name}${sender.title ? `, ${sender.title}` : ''}`,
-    company, settings.postal_address, settings.opt_out_text || 'Not relevant? Reply "no" and I won\'t email again.'].filter(Boolean).join('\n');
+    company, settings.postal_address, settings.opt_out_text || 'Not relevant? Reply "unsubscribe" and I won\'t email again.'].filter(Boolean).join('\n');
 }
 
 const csvCell = (v) => {

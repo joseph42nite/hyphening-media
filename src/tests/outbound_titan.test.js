@@ -135,7 +135,8 @@ describe('dry run', () => {
     const logged = db.prepare("SELECT * FROM outbound_messages WHERE lead_id = ? AND kind = 'dry_run'").get(id);
     expect(logged.body).toContain('Hi Ravi, one question.');
     expect(logged.body).toContain('Mumbai 400001');
-    expect(logged.body).toContain('https://ops.example.test/api/outbound/unsubscribe?c=');
+    expect(logged.body).toMatch(/Reply "unsubscribe" and I won't email again\.$/);
+    expect(logged.body).not.toContain('/api/outbound/unsubscribe');
     expect(row(id)).toMatchObject({ status: 'approved', send_step: 0 });
     resetGaps(c);
     expect((await titan.sendDueForClient(c, WED_11)).dry_run).toBe(0);
@@ -148,6 +149,15 @@ describe('dry run', () => {
   });
 });
 
+describe('the HTML part', () => {
+  it('keeps paragraphs and lines, links addresses, and escapes the rest', () => {
+    const html = titan.emailHtml('Hi <b>Ravi</b> & co,\n\nBook here:\nhttps://x.test/book?a=1&b=2.', 'Asha, Sales\nX Ltd');
+    expect(html).toContain('<p style="margin:0 0 14px">Hi &lt;b&gt;Ravi&lt;/b&gt; &amp; co,</p>');
+    expect(html).toContain('Book here:<br><a href="https://x.test/book?a=1&amp;b=2" style="color:#1a56db">https://x.test/book?a=1&amp;b=2</a>.</p>');
+    expect(html).toMatch(/font-size:12px[^>]*>X Ltd<\/p>/);
+  });
+});
+
 describe('sending', () => {
   it('sends step 1 through the events path, then threads step 2 as a reply on the same mailbox', async () => {
     const { c, mb } = setup();
@@ -155,6 +165,9 @@ describe('sending', () => {
     expect((await titan.sendDueForClient(c, WED_11)).sent).toBe(1);
     const first = sendMail.mock.calls[0][0];
     expect(first.subject).toBe('e-awb at acme');
+    expect(first.html).toMatch(/^<div style="font-family:Arial,/);
+    expect(first.html).toContain('Hi Ravi, one question.');
+    expect(first.text + first.html).not.toContain('/api/outbound/unsubscribe'); // only in the headers
     expect(first.headers['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
     expect(first.headers['List-Unsubscribe']).toMatch(/^<https:\/\/ops\.example\.test\/api\/outbound\/unsubscribe\?c=\d+&l=\d+&t=[\w-]+>/);
     expect(row(id)).toMatchObject({ status: 'in_sequence', send_step: 1, mailbox_id: mb });
@@ -224,6 +237,14 @@ describe('replies, bounces and unsubscribes go through the events path', () => {
     titan.applyInbound(c, mb, { messageId: '<r3@acme.test>', fromAddress: row(id).contact_email, inReplyTo: msgId, text: 'Unsubscribe please' }, WED_11);
     expect(row(id).status).toBe('unsubscribed');
     expect(ob.isSuppressed(c, row(id).contact_email)).toBe(true);
+  });
+  it.each(['Please unsubscribe', 'Hi Asha,\n\nPlease unsubscribe me.', '"unsubscribe"', 'Pls take me off your list', 'Please remove us'])('%j unsubscribes', (text) => {
+    expect(titan.classifyInbound({ fromAddress: 'a@b.test', subject: 'Re: hi', text }).type).toBe('unsubscribe');
+  });
+  it("a mail app's unsubscribe email counts, and our own quoted footer does not", () => {
+    expect(titan.classifyInbound({ fromAddress: 'a@b.test', subject: 'unsubscribe', text: '' }).type).toBe('unsubscribe');
+    const quoted = 'Yes, tell me more.\n\nOn Mon, Asha <asha@x.test> wrote:\n> Not relevant? Reply "unsubscribe" and I won\'t email again.';
+    expect(titan.classifyInbound({ fromAddress: 'a@b.test', subject: 'Re: hi', text: quoted }).type).toBe('reply');
   });
   it('out-of-office is ignored', async () => {
     const { c, mb, id, msgId } = await sent();
