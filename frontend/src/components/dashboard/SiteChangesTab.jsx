@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { RefreshCw, Check } from 'lucide-react';
+import { RefreshCw, Check, Copy, Moon } from 'lucide-react';
 import { api, card, muted } from './blogMonitorShared.js';
 import Bucket from './SiteChangeBuckets.jsx';
-import { Page, startRefresh } from './BlogTrafficPanel.jsx';
-import { doneStyle } from './taskActions.jsx';
+import { Page, startRefresh, refreshTonight, tonightNote, pageText } from './BlogTrafficPanel.jsx';
+import { copyText, doneStyle } from './taskActions.jsx';
 
 /**
  * Do by hand → Site changes: every website and blog change waiting on a
@@ -58,6 +58,15 @@ export default function SiteChangesTab({ showToast, focus }) {
   };
   const handled = (page, value) => act(`post-${page.id}`, () => post(`/api/blog-runs/decay/${page.id}`, { handled: value }, 'PATCH'), 'Marked handled');
   const refresh = (page) => act(`post-${page.id}`, () => startRefresh(page).then(note => ({ note })));
+  const tonight = (key, pages) => act(key, async () => {
+    let byHand = 0;
+    for (const p of pages) if ((await refreshTonight(p)).by_hand) byHand++;
+    return { note: tonightNote(pages.length, byHand) };
+  });
+  const copyPosts = (c) => copyText(
+    [`Blog posts to refresh — ${c.client_name} (${c.posts_losing_traffic.length})`, ...c.posts_losing_traffic.map((p, i) => pageText(p, i + 1))].join('\n\n'),
+    showToast, `all ${c.posts_losing_traffic.length} posts`,
+  );
   const sent = (p) => act(`send-${p.id}`, () => post(`/api/blog-runs/${p.id}/mark-sent`), 'Marked sent');
 
   const waiting = (clients || []).reduce((n, c) => n + c.waiting, 0);
@@ -103,9 +112,17 @@ export default function SiteChangesTab({ showToast, focus }) {
           {bucket(c, 'by_hand')}
           {c.posts_losing_traffic.length > 0 && (
             <div style={section}>
-              <h4 style={heading}>Blog posts to refresh ({c.posts_losing_traffic.length})</h4>
-              <div style={{ ...muted, margin: '4px 0 8px' }}>Google shows or sends people to these less than before.</div>
-              {c.posts_losing_traffic.map(p => <Page key={p.id} page={p} busy={busy !== null} onHandled={handled} onRefresh={refresh} />)}
+              <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
+                <div style={{ flex: '1 1 320px', minWidth: 0 }}>
+                  <h4 style={heading}>Blog posts to refresh ({c.posts_losing_traffic.length})</h4>
+                  <div style={{ ...muted, marginTop: '4px' }}>Google shows or sends people to these less than before. Do tonight rewrites a post overnight for you to approve.</div>
+                </div>
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                  {c.posts_losing_traffic.some(p => !p.refresh) && <button className="btn btn-secondary" disabled={busy !== null} onClick={() => tonight(`posts-${c.client_id}`, c.posts_losing_traffic.filter(p => !p.refresh))}><Moon size={13} /> Do all tonight</button>}
+                  <button className="btn btn-secondary" onClick={() => copyPosts(c)} title="Copy every post in this list as text"><Copy size={13} /> Copy all</button>
+                </div>
+              </div>
+              {c.posts_losing_traffic.map(p => <Page key={p.id} page={p} busy={busy !== null} onHandled={handled} onRefresh={refresh} onTonight={(x) => tonight(`post-${x.id}`, [x])} showToast={showToast} />)}
             </div>
           )}
           {c.posts_to_send.length > 0 && (

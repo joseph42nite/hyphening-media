@@ -46,21 +46,30 @@ function insertRun(clientId, url, plan, by) {
     .run(clientId, by, `Refresh: ${plan.title || plan.slug.replace(/-/g, ' ')}`, plan.slug, url, JSON.stringify(plan)).lastInsertRowid);
 }
 
-/** One page from "Losing traffic". */
-export function queueRefresh(pageId, by) {
+/** One page from "Losing traffic". `tonight` holds it for the 01:00 IST blog run (releaseTonight) instead of starting now. */
+export function queueRefresh(pageId, by, { tonight = false } = {}) {
   const page = db.prepare('SELECT * FROM blog_decay_pages WHERE id = ?').get(pageId);
   if (!page) return { status: 404, error: 'Page not found' };
   const live = db.prepare(`SELECT status FROM blog_agent_runs WHERE client_id = ? AND refresh_url = ? AND status IN ${LIVE}`).get(page.client_id, page.url);
   if (live) return { status: 409, error: 'A refresh of this post is already under way in the Blog Monitor' };
   const plan = planFor(page);
   if (plan.error) return { status: 409, error: plan.error };
-  return { status: 200, run_id: insertRun(page.client_id, page.url, plan, by), by_hand: plan.by_hand };
+  return { status: 200, run_id: insertRun(page.client_id, page.url, tonight ? { ...plan, tonight: 1 } : plan, by), by_hand: plan.by_hand };
 }
 
 /** The same refresh again: sent back with a note, or a failed run retried. */
 export function requeueRefresh(run, by) {
   const page = db.prepare('SELECT id FROM blog_decay_pages WHERE client_id = ? AND url = ?').get(run.client_id, run.refresh_url);
   return page ? queueRefresh(page.id, by) : { status: 404, error: 'This post is no longer on the losing-traffic list' };
+}
+
+/** "Do tonight": let the worker have the held refreshes, whatever the Blog fleet's mode, since a person asked for each. */
+export function releaseTonight() {
+  return db.prepare(`
+    UPDATE blog_agent_runs SET refresh_json = json_remove(refresh_json, '$.tonight')
+    WHERE status = 'queued' AND refresh_url IS NOT NULL AND json_extract(refresh_json, '$.tonight') = 1
+    RETURNING id AS run_id, client_id, (SELECT name FROM crm_clients c WHERE c.id = client_id) || ' (refresh)' AS client_name
+  `).all();
 }
 
 /** With the Blog fleet on Auto: one refresh per client a night, the biggest fall first, only posts we can update. */

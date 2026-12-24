@@ -225,12 +225,13 @@ router.post('/decay/check', authorize('admin'), async (req, res) => {
   }
 });
 
-/** POST /api/blog-runs/decay/:id/refresh — rewrite this post now; it waits for approval like any draft. */
+/** POST /api/blog-runs/decay/:id/refresh — { tonight? } rewrite this post now, or in tonight's 01:00 run; it waits for approval like any draft. */
 router.post('/decay/:id/refresh', authorize('admin'), (req, res) => {
-  const r = queueRefresh(parseInt(req.params.id, 10), req.user.email);
+  const tonight = req.body?.tonight === true;
+  const r = queueRefresh(parseInt(req.params.id, 10), req.user.email, { tonight });
   if (r.status !== 200) return res.status(r.status).json({ error: r.error });
-  const online = pushRunSignal('blog');
-  logAction({ actorId: req.user.id, actorEmail: req.user.email, action: 'blog_refresh_queued', entityType: 'blog_run', entityId: r.run_id, diff: { page: req.params.id, by_hand: r.by_hand }, ip: req.ip });
+  const online = tonight ? null : pushRunSignal('blog');
+  logAction({ actorId: req.user.id, actorEmail: req.user.email, action: 'blog_refresh_queued', entityType: 'blog_run', entityId: r.run_id, diff: { page: req.params.id, by_hand: r.by_hand, tonight }, ip: req.ip });
   return res.json({ run_id: r.run_id, by_hand: r.by_hand, connector_online: online });
 });
 

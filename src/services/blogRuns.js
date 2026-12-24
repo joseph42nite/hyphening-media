@@ -156,7 +156,7 @@ export function queueBlogRuns({ clientId = null, requestedBy = 'schedule', force
 /** Hand up to `limit` queued runs to a worker, with everything it needs. */
 export function claimBlogRuns(worker = 'local', limit = 1) {
   const claim = db.transaction(() => {
-    const rows = db.prepare("SELECT id FROM blog_agent_runs WHERE status = 'queued' ORDER BY id LIMIT ?").all(limit);
+    const rows = db.prepare("SELECT id FROM blog_agent_runs WHERE status = 'queued' AND COALESCE(json_extract(refresh_json, '$.tonight'), 0) = 0 ORDER BY id LIMIT ?").all(limit);
     const mark = db.prepare("UPDATE blog_agent_runs SET status = 'running', worker = ?, started_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND status = 'queued'");
     return rows.filter((r) => mark.run(worker, r.id).changes === 1).map((r) => r.id);
   });

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import db from '../../database.js';
 import { addGapsFromRun, decideGap, gapFacts, listGaps } from '../services/audienceGaps.js';
 import { saveBrain } from '../services/clientBrain.js';
+import { handleQueueBlogRuns } from '../webhooks/agentPipelines.js';
 import { queueRefresh, queueNightRefreshes } from '../services/blogRefresh.js';
 import * as runs from '../services/blogRuns.js';
 import { setMode } from '../services/automationMode.js';
@@ -102,6 +103,23 @@ describe('refreshing a live post', () => {
     expect(db.prepare('SELECT title, slug, content, category, cover_image_url, published_at FROM blog_posts WHERE id = ?').get(postId))
       .toEqual({ title: 'New title', slug, content: '# New title\n\nNew text', category: 'Kept', cover_image_url: '/x.jpg', published_at: '2026-01-01' });
     expect(db.prepare('SELECT status FROM blog_decay_pages WHERE id = ?').get(page).status).toBe('handled');
+  });
+
+  it('waits for the night run when asked for tonight, on Manual too', () => {
+    const id = makeClient();
+    const slug = `tonight-${Date.now()}`;
+    post(slug);
+    const page = fell(id, slug);
+    const q = queueRefresh(page, 'me', { tonight: true });
+    const listed = () => listByHand().find((c) => c.client_id === id).posts_losing_traffic[0].refresh;
+    expect(listed()).toMatchObject({ status: 'queued', tonight: 1 });
+    expect(runs.claimBlogRuns('t', 50).map((r) => r.run_id)).not.toContain(q.run_id);
+    setMode('blog', 'manual');
+    expect(handleQueueBlogRuns({ by: 't' }).data.queued.map((r) => r.run_id)).toEqual([q.run_id]);
+    expect(listed()).toMatchObject({ status: 'queued', tonight: null });
+    const mine = runs.claimBlogRuns('t', 50).find((r) => r.run_id === q.run_id);
+    expect(mine.refresh.slug).toBe(slug);
+    expect(mine.refresh.tonight).toBeUndefined();
   });
 
   it('is written again with the note when sent back', () => {

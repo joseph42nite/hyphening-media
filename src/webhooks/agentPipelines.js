@@ -4,7 +4,7 @@
  * Dispatched from src/routes/webhooks.js after the signature check.
  */
 
-import { queueNightRefreshes } from '../services/blogRefresh.js';
+import { queueNightRefreshes, releaseTonight } from '../services/blogRefresh.js';
 import db from '../../database.js';
 import {
   claimBlogRuns,
@@ -45,11 +45,11 @@ export function handleAddBlogTopics() {
 /**
  * Leiter's 01:00 IST routine starts the night: one post per client with Blog
  * on, plus one refresh of a post losing traffic, only while the Blog fleet is on Auto (the switch in the Blog Monitor),
- * then wakes the Mac's blog worker.
+ * plus every refresh held with "Do tonight" (on any mode), then wakes the Mac's blog worker.
  */
 export function handleQueueBlogRuns(payload) {
   const by = payload?.by || 'agent';
-  const queued = [...queueBlogRuns({ requestedBy: by }), ...queueNightRefreshes(by)];
+  const queued = [...queueBlogRuns({ requestedBy: by }), ...releaseTonight(), ...queueNightRefreshes(by)];
   if (queued.length) pushRunSignal('blog');
   return {
     success: true,

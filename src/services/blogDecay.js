@@ -187,7 +187,7 @@ const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
 export function blogDecayList() {
   return blogClients().map((c) => {
     const check = db.prepare('SELECT checked_at, totals_json, error FROM blog_decay_checks WHERE client_id = ?').get(c.id);
-    const refresh = db.prepare("SELECT id, status FROM blog_agent_runs WHERE client_id = ? AND refresh_url = ? AND status IN ('queued', 'running', 'client_review', 'ready', 'approved') ORDER BY id DESC");
+    const refresh = db.prepare("SELECT id, status, json_extract(refresh_json, '$.tonight') AS tonight FROM blog_agent_runs WHERE client_id = ? AND refresh_url = ? AND status IN ('queued', 'running', 'client_review', 'ready', 'approved') ORDER BY id DESC");
     const pages = db.prepare('SELECT * FROM blog_decay_pages WHERE client_id = ? ORDER BY drop_pct DESC, id').all(c.id)
       .map(({ numbers_json: numbers, ...p }) => ({ ...p, numbers: parse(numbers) || {}, refresh: refresh.get(c.id, p.url) || null }));
     return { client_id: c.id, client_name: c.name, checked_at: check?.checked_at || null, totals: parse(check?.totals_json), error: check?.error || null, pages };

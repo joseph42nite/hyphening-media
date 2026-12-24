@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { RefreshCw, CheckCircle, RotateCcw, Sparkles } from 'lucide-react';
+import { RefreshCw, CheckCircle, RotateCcw, Sparkles, Moon, Copy } from 'lucide-react';
 import { api, card, muted, label } from './blogMonitorShared.js';
+import { copyText } from './taskActions.jsx';
 
 const SEVERITY = {
   critical: { text: 'Big drop', color: '#f87171' },
@@ -21,7 +22,21 @@ export async function startRefresh(page) {
   return `${d.connector_online ? 'The Mac is refreshing it now' : 'It starts when the Mac connects'}. ${d.by_hand ? 'This site does not let us change that post, so you paste in the new text.' : 'Nothing goes live until you approve it.'}`;
 }
 
-export function Page({ page, busy, onHandled, onRefresh }) {
+/** Hold the rewrite for the 01:00 blog run, with the night's other work. */
+export const refreshTonight = (page) => api(`/api/blog-runs/decay/${page.id}/refresh`, { method: 'POST', body: JSON.stringify({ tonight: true }) });
+export const tonightNote = (n, byHand) => `${n === 1 ? 'The post' : `${n} posts`} will be rewritten tonight, ready to approve in the morning.${byHand ? ` ${byHand === n ? 'This site does' : 'Some sites do'} not let us change ${n === 1 ? 'that post' : 'these posts'}, so you paste in the new text.` : ''}`;
+
+/** A post to refresh as plain text, ready to paste into a ticket, a chat or a coding session. */
+export function pageText(page, n) {
+  return [
+    `${n ? `${n}. ` : ''}[${SEVERITY[page.severity].text} ${page.drop_pct}%] ${page.url}`,
+    ...Object.entries(page.numbers).map(([days, x]) => `${days} days: clicks ${pair(x.clicks)}, views ${pair(x.views)} (before → now)`),
+    page.suggestion && `What to do: ${page.suggestion}`,
+    'Keep the same address.',
+  ].filter(Boolean).join('\n');
+}
+
+export function Page({ page, busy, onHandled, onRefresh, onTonight, showToast }) {
   const sev = SEVERITY[page.severity];
   const done = page.status === 'handled';
   return (
@@ -35,10 +50,12 @@ export function Page({ page, busy, onHandled, onRefresh }) {
           <div key={days} style={muted}>{days} days: clicks {pair(n.clicks)} · views {pair(n.views)}</div>
         ))}
         <div style={{ fontSize: '0.85rem', marginTop: '4px' }}>{page.suggestion}</div>
-        {page.refresh && <div style={{ fontSize: '0.8rem', color: '#a5b4fc' }}>{REFRESH[page.refresh.status]}</div>}
+        {page.refresh && <div style={{ fontSize: '0.8rem', color: '#a5b4fc' }}>{page.refresh.tonight ? 'Will be rewritten tonight' : REFRESH[page.refresh.status]}</div>}
       </div>
       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
       {!done && !page.refresh && <button className="btn btn-primary" disabled={busy} onClick={() => onRefresh(page)}><Sparkles size={14} /> Refresh post</button>}
+      {!done && !page.refresh && <button className="btn btn-secondary" disabled={busy} onClick={() => onTonight(page)} title="Rewrite it in tonight's run"><Moon size={14} /> Do tonight</button>}
+      {!done && <button className="btn btn-secondary" onClick={() => copyText(pageText(page), showToast, 'the post')} title="Copy this as text"><Copy size={14} /> Copy</button>}
       <button className="btn btn-secondary" disabled={busy} onClick={() => onHandled(page, !done)}>
         {done ? <><RotateCcw size={14} /> Put back</> : <><CheckCircle size={14} /> Handled</>}
       </button>
@@ -75,11 +92,13 @@ export default function BlogTrafficPanel({ clientId, showToast }) {
 
   const refresh = (page) => act(page.id, () => startRefresh(page));
 
+  const tonight = (page) => act(page.id, () => refreshTonight(page).then(d => tonightNote(1, d.by_hand ? 1 : 0)));
+
   const shown = (clients || []).filter(c => clientId == null || c.client_id === clientId);
   return (
     <>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '12px' }}>
-        <span style={{ ...muted, flex: '1 1 300px' }}>Blog posts found less in Google than the 28 or 90 days before. Checked on the 5th of each month. "Views" is how often Google showed the post. Refresh post writes a new version for you to approve.</span>
+        <span style={{ ...muted, flex: '1 1 300px' }}>Blog posts found less in Google than the 28 or 90 days before. Checked on the 5th of each month. "Views" is how often Google showed the post. Refresh post writes a new version now, Do tonight writes it overnight; either way you approve it.</span>
         <button className="btn btn-primary" disabled={busy !== null || !shown.length} onClick={check}><RefreshCw size={14} /> {busy === 'check' ? 'Checking…' : 'Check now'}</button>
       </div>
       {clients === null && <p style={muted}>Loading…</p>}
@@ -97,11 +116,11 @@ export default function BlogTrafficPanel({ clientId, showToast }) {
             </div>
             {c.error && <p style={{ color: '#f87171', fontSize: '0.85rem', margin: '8px 0 0' }}>The last check failed: {c.error}</p>}
             {c.checked_at && !c.error && !open.length && <p style={{ margin: '10px 0 0', fontSize: '0.9rem' }}>Nothing is losing traffic.</p>}
-            <div style={{ marginTop: open.length ? '10px' : 0 }}>{open.map(p => <Page key={p.id} page={p} busy={busy !== null} onHandled={handled} onRefresh={refresh} />)}</div>
+            <div style={{ marginTop: open.length ? '10px' : 0 }}>{open.map(p => <Page key={p.id} page={p} busy={busy !== null} onHandled={handled} onRefresh={refresh} onTonight={tonight} showToast={showToast} />)}</div>
             {done.length > 0 && (
               <details style={{ marginTop: '10px' }}>
                 <summary style={muted}>Handled ({done.length})</summary>
-                {done.map(p => <Page key={p.id} page={p} busy={busy !== null} onHandled={handled} onRefresh={refresh} />)}
+                {done.map(p => <Page key={p.id} page={p} busy={busy !== null} onHandled={handled} onRefresh={refresh} onTonight={tonight} showToast={showToast} />)}
               </details>
             )}
           </div>
