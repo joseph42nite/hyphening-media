@@ -1,6 +1,6 @@
 /**
- * Site changes waiting on a person, per client, in three buckets for the SEO
- * Monitor (SEO and ads findings together, since both change the same site):
+ * Site changes waiting on a person, per client, in three buckets for the Site
+ * changes page (SEO and ads findings together, since both change the same site):
  *
  *   needs_ok   the night worker won't make it without your OK (needs_007).
  *   retry      a night fix failed in a way the bot can get past: the site's
@@ -126,24 +126,26 @@ const siteClients = () => db.prepare(`
 `).all();
 
 /**
- * The Do by hand → Site changes page: per client, the by_hand bucket plus the
+ * The Do by hand → Site changes page: per client, all three buckets plus the
  * Blog Monitor's own hand work (posts losing traffic, approved posts someone
- * sends to the client). needs_ok and retry are counts only: those are the
- * night worker's, and stay in the SEO Monitor.
+ * sends to the client). `total` counts the hand work only, which is the menu
+ * badge; `waiting` adds what needs an OK or a retry.
  */
 export function listByHand() {
   const losing = new Map(blogDecayList().map((c) => [c.client_id, c.pages.filter((p) => p.status === 'open')]));
   const toSend = db.prepare(`
-    SELECT r.id, r.title FROM blog_agent_runs r JOIN crm_clients c ON c.id = r.client_id
-    WHERE r.client_id = ? AND r.status = 'approved' AND c.blog_publish_target = 'handoff' ORDER BY r.id
+    SELECT r.id, r.title, r.refresh_url FROM blog_agent_runs r JOIN crm_clients c ON c.id = r.client_id
+    WHERE r.client_id = ? AND r.status = 'approved'
+      AND (json_extract(r.refresh_json, '$.by_hand') = 1 OR (c.blog_publish_target = 'handoff' AND r.refresh_url IS NULL)) ORDER BY r.id
   `);
   return siteClients().map((c) => {
-    const items = Object.fromEntries(listSiteChanges(c.id).buckets.map((b) => [b.key, b.items]));
-    const out = { site: items.by_hand, posts_losing_traffic: losing.get(c.id) || [], posts_to_send: toSend.all(c.id) };
+    const { buckets } = listSiteChanges(c.id);
+    const items = Object.fromEntries(buckets.map((b) => [b.key, b.items]));
+    const out = { buckets, posts_losing_traffic: losing.get(c.id) || [], posts_to_send: toSend.all(c.id) };
     return {
       client_id: c.id, client_name: c.name, ...out,
-      total: out.site.length + out.posts_losing_traffic.length + out.posts_to_send.length,
-      needs_ok: items.needs_ok.length, retry: items.retry.length,
+      total: items.by_hand.length + out.posts_losing_traffic.length + out.posts_to_send.length,
+      waiting: items.needs_ok.length + items.retry.length,
     };
   });
 }

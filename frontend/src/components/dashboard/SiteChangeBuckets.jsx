@@ -1,13 +1,13 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { Check, ExternalLink, Moon, MessageSquare, ChevronDown, ChevronRight, RefreshCw, Copy } from 'lucide-react';
-import { api, card, muted, label } from './blogMonitorShared.js';
+import React, { useState } from 'react';
+import { Check, ExternalLink, Moon, MessageSquare, ChevronDown, ChevronRight, Copy } from 'lucide-react';
+import { api, muted, label } from './blogMonitorShared.js';
 import FixNoteBox from './FixNoteBox.jsx';
 import { SkipButton, copyText, doneStyle } from './taskActions.jsx';
 
 /**
- * Site changes waiting on a person, for the SEO Monitor's selected client, in
- * three buckets: Needs your OK, Bot can retry (Fix tonight sends it back to
- * the night worker) and You do by hand (the file is off-limits to the bot, or
+ * One bucket of site changes waiting on a person, for the Site changes page
+ * (SiteChangesTab): Needs your OK, Bot can retry (Fix tonight sends it back to
+ * the night worker) or You do by hand (the file is off-limits to the bot, or
  * it needs facts the code doesn't have). SEO and ads findings together.
  * Server side: src/services/siteChanges.js, /api/seo-night/site-changes.
  */
@@ -40,7 +40,7 @@ function Item({ item, busy, act, showToast }) {
     note ? 'The night worker will make this change tonight, with your note' : 'The night worker will make this change tonight');
 
   return (
-    <div style={{ borderTop: '1px solid var(--border-color)', padding: '10px 0', display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'space-between' }}>
+    <div data-focus={`site-${item.key}`} style={{ borderTop: '1px solid var(--border-color)', padding: '10px 0', display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'space-between' }}>
       <div style={{ flex: '1 1 380px', minWidth: 0 }}>
         <div style={{ display: 'flex', gap: '8px', alignItems: 'baseline', flexWrap: 'wrap' }}>
           <span style={{ ...label, color: PRIORITY_COLOR[item.priority] }}>{item.priority}</span>
@@ -80,8 +80,7 @@ function Item({ item, busy, act, showToast }) {
   );
 }
 
-/** Also the Site changes page's website list (SiteChangesTab), which starts open. */
-export function Bucket({ bucket, clientId, clientName, busy, act, showToast, startOpen = false }) {
+export default function Bucket({ bucket, clientId, clientName, busy, act, showToast, startOpen = false }) {
   const [open, setOpen] = useState(startOpen);
   const n = bucket.items.length;
   const key = `${bucket.key}-${clientId}`;
@@ -124,47 +123,6 @@ export function Bucket({ bucket, clientId, clientName, busy, act, showToast, sta
           {bucket.items.map(i => <Item key={i.key} item={i} busy={busy} act={act} showToast={showToast} />)}
         </div>
       )}
-    </div>
-  );
-}
-
-export default function SiteChangeBuckets({ showToast, clientId, clientName, onChange }) {
-  const [data, setData] = useState(null);
-  const [busy, setBusy] = useState(null);
-
-  const load = useCallback(() => {
-    if (!clientId) return;
-    api(`/api/seo-night/site-changes?client_id=${clientId}`).then(setData).catch(err => showToast(err.message, 'error'));
-  }, [clientId, showToast]);
-  useEffect(() => { setData(null); load(); }, [load]);
-
-  const act = async (key, fn, success) => {
-    setBusy(key);
-    try {
-      await fn();
-      showToast(success, 'success');
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      setBusy(null);
-      load();
-      onChange?.();
-    }
-  };
-
-  if (!clientId) return null;
-  return (
-    <div style={card}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', alignItems: 'flex-start' }}>
-        <div>
-          <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, textTransform: 'uppercase' }}>Site changes{clientName ? ` — ${clientName}` : ''}</h3>
-          <span style={muted}>Night fixes that need you, from the SEO and ads audits, and website changes the Outbound runs recommend.</span>
-        </div>
-        <button className="btn btn-secondary" onClick={load} title="Refresh"><RefreshCw size={14} /></button>
-      </div>
-      {!data && <p style={muted}>Loading…</p>}
-      {data && data.total === 0 && <p style={{ ...muted, marginBottom: 0 }}>Nothing waiting. Night fixes that need you show up here.</p>}
-      {data && data.total > 0 && data.buckets.map(b => <Bucket key={b.key} bucket={b} clientId={clientId} clientName={clientName} busy={busy} act={act} showToast={showToast} />)}
     </div>
   );
 }

@@ -38,7 +38,7 @@ const WORKER = process.env.GROWTH_WORKER_ID || os.hostname();
 const CLAUDE_BIN = process.env.GROWTH_CLAUDE_BIN || 'claude';
 const INSTALL_ID = 'marketing-skills@marketingskills';
 // Under the server's 45-minute stale limit, so a slow run fails here with a reason.
-const TIMEOUT_MIN = { outbound_prospects: 35, brain_build: 20, competitor_research: 20, outbound_replies: 12, outbound_retro: 12 };
+const TIMEOUT_MIN = { outbound_prospects: 35, brain_build: 20, competitor_research: 20, audience_gaps: 20, outbound_replies: 12, outbound_retro: 12 };
 // Picking people and drafting share one run, so together they stay under the same limit.
 const PICK_MIN = 7;
 const APOLLO_DRAFT_MIN = 28;

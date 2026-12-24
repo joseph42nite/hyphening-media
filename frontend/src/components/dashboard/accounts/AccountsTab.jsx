@@ -48,7 +48,7 @@ function Checklist({ overview, open }) {
   );
 }
 
-export default function AccountsTab({ showToast }) {
+export default function AccountsTab({ showToast, focus }) {
   const [section, setSection] = useState(() => sessionStorage.getItem('accounts_section') || 'invoices');
   const [setupTab, setSetupTab] = useState(() => sessionStorage.getItem('accounts_setup_tab') || 'business');
   const [overview, setOverview] = useState(null);
@@ -78,7 +78,7 @@ export default function AccountsTab({ showToast }) {
       <Tabs items={SECTIONS} value={section} onChange={setSection}
         end={mailText && <span style={{ ...muted, display: 'flex', gap: '5px', alignItems: 'center', color: mail.mode === 'smtp' ? 'var(--text-muted)' : '#fbbf24' }}><Mail size={13} /> {mailText}</span>} />
       {error && <div style={{ ...muted, color: '#f87171', marginBottom: '12px' }}>{error}</div>}
-      {section === 'invoices' && <InvoicesPanel overview={overview} showToast={showToast} onChanged={reloadSummary} />}
+      {section === 'invoices' && <InvoicesPanel startClient={focus?.section === 'invoices' ? focus.client_id : null} overview={overview} showToast={showToast} onChanged={reloadSummary} />}
       {section === 'money-in' && <MoneyInPanel overview={overview} showToast={showToast} />}
       {section === 'differences' && <DifferencesPanel showToast={showToast} />}
       {section === 'people' && <PeoplePanel overview={overview} showToast={showToast} onChanged={reloadSummary} />}

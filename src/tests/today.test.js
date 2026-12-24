@@ -156,3 +156,29 @@ describe('GET /api/today', () => {
     expect(keys(editor)).not.toContain('overdue_invoices');
   });
 });
+
+describe('where a row opens', () => {
+  it('names the client and item, and sends site work to the Site changes page', () => {
+    const id = makeClient();
+    db.prepare('UPDATE crm_clients SET seo_enabled = 1 WHERE id = ?').run(id);
+    const audit = db.prepare("INSERT INTO seo_audits (client_id, audit_type, url) VALUES (?, 'schema', 'https://x.test/')").run(id).lastInsertRowid;
+    const add = (status, created, superseded = null) => Number(db.prepare(`
+      INSERT INTO seo_recommendations (audit_id, client_id, priority, metric, issue, action_required, status, fix_error, created_at, superseded_by_audit_id)
+      VALUES (?, ?, 'High', 'm', 'i', 's', ?, 'Deploy rolled back: x', ?, ?)`).run(audit, id, status, created, superseded).lastInsertRowid);
+    const admin = { id: 0, role: 'admin' };
+    const before = section(todayFor(admin, { today: TODAY }), 'site_changes_ok').count;
+    const ok = add('needs_007', '2000-01-01 00:00:00');
+    add('needs_007', '2000-01-01 00:00:00', audit); // a newer audit replaced it
+    const failed = add('fix_failed', '2999-01-01 00:00:00');
+
+    const out = todayFor(admin, { today: TODAY });
+    const waiting = section(out, 'site_changes_ok');
+    expect(waiting.count).toBe(before + 1);
+    expect(waiting).toMatchObject({ page: 'sitechanges', go: { bucket: 'needs_ok' } });
+    expect(waiting.items[0].go).toEqual({ client_id: id, bucket: 'needs_ok', item: `site-${ok}` });
+    expect(section(out, 'failed_fixes').items[0].go).toEqual({ client_id: id, bucket: 'retry', item: `site-${failed}` });
+    expect(section(out, 'failed_fixes').page).toBe('sitechanges');
+    // That page is admin only.
+    expect(section(todayFor({ id: 0, role: 'ops_social_media_manager' }, { today: TODAY }), 'failed_fixes').page).toBe('seo');
+  });
+});

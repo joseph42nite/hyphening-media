@@ -323,6 +323,7 @@ export default function ScriptTrackerTab({
             return (
               <div 
                 key={item.id} 
+                data-focus={`script-${item.id}`}
                 className="glass" 
                 style={{ 
                   padding: '24px', 

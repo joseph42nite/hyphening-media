@@ -19,6 +19,7 @@ import { buildBlogConfig, QUALITY_BAR } from './blogPipeline.js';
 import { markdownToHtml } from './markdown.js';
 import { logAction } from './auditLogger.js';
 import { pushRunSignal } from './macConnector.js';
+import { refreshOf, refreshJob, refreshDone, requeueRefresh } from './blogRefresh.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SITE_URL = (process.env.PUBLIC_SITE_URL || 'https://hypheningmedia.com').replace(/\/$/, '');
@@ -48,6 +49,8 @@ export function serializeRun(run) {
   }
   try { out.schema_json = run.schema_json ? JSON.parse(run.schema_json) : null; } catch { /* keep the string */ }
   const client = db.prepare('SELECT name, blog_publish_target, blog_publish_mode, blog_review_required, blog_audio_enabled FROM crm_clients WHERE id = ?').get(run.client_id);
+  delete out.refresh_json;
+  out.refresh = refreshOf(run);
   out.client_name = client?.name;
   out.audio_expected = !!client?.blog_audio_enabled;
   out.publish_target = client?.blog_publish_target;
@@ -71,12 +74,12 @@ export function blogOutlook() {
   return clients.map((c) => {
     const used = db.prepare(`
       SELECT COUNT(*) AS n FROM blog_agent_runs
-      WHERE client_id = ? AND status IN (${placeholders}) AND ${CREATED_THIS_MONTH_IST}
+      WHERE client_id = ? AND refresh_url IS NULL AND status IN (${placeholders}) AND ${CREATED_THIS_MONTH_IST}
     `).get(c.id, ...LIVE_STATUSES).n;
     const inFlight = db.prepare(`
       SELECT COUNT(*) AS n FROM blog_agent_runs
-      WHERE (client_id = ? AND status IN ('queued', 'running'))
-         OR (client_id = ? AND status IN (${placeholders}) AND ${CREATED_TODAY_IST})
+      WHERE refresh_url IS NULL AND ((client_id = ? AND status IN ('queued', 'running'))
+         OR (client_id = ? AND status IN (${placeholders}) AND ${CREATED_TODAY_IST}))
     `).get(c.id, c.id, ...LIVE_STATUSES).n;
     const planned = db.prepare(`
       SELECT id, topic, target_keyword, planned_for FROM blog_topics WHERE client_id = ? AND status = 'planned'
@@ -116,14 +119,14 @@ export function queueBlogRuns({ clientId = null, requestedBy = 'schedule', force
     const placeholders = LIVE_STATUSES.map(() => '?').join(',');
     const thisMonth = db.prepare(`
       SELECT COUNT(*) AS n FROM blog_agent_runs
-      WHERE client_id = ? AND status IN (${placeholders}) AND ${CREATED_THIS_MONTH_IST}
+      WHERE client_id = ? AND refresh_url IS NULL AND status IN (${placeholders}) AND ${CREATED_THIS_MONTH_IST}
     `).get(client.id, ...LIVE_STATUSES).n;
     if (thisMonth >= client.blog_posts_per_month) return null;
 
     const today = db.prepare(`
       SELECT COUNT(*) AS n FROM blog_agent_runs
-      WHERE (client_id = ? AND status IN ('queued', 'running'))
-         OR (client_id = ? AND status IN (${placeholders}) AND ${CREATED_TODAY_IST})
+      WHERE refresh_url IS NULL AND ((client_id = ? AND status IN ('queued', 'running'))
+         OR (client_id = ? AND status IN (${placeholders}) AND ${CREATED_TODAY_IST}))
     `).get(client.id, client.id, ...LIVE_STATUSES).n;
     if (today > 0) return null;
 
@@ -165,8 +168,11 @@ export function claimBlogRuns(worker = 'local', limit = 1) {
     const previousRejections = run.topic_id ? db.prepare(`
       SELECT reject_reason FROM blog_agent_runs
       WHERE topic_id = ? AND status = 'rejected' AND reject_reason IS NOT NULL ORDER BY id
-    `).all(run.topic_id).map((r) => r.reject_reason) : [];
-    return { run_id: id, topic, previous_rejections: previousRejections, config: buildBlogConfig(run.client_id) };
+    `).all(run.topic_id).map((r) => r.reject_reason) : db.prepare(`
+      SELECT reject_reason FROM blog_agent_runs
+      WHERE client_id = ? AND refresh_url = ? AND status = 'rejected' AND reject_reason IS NOT NULL AND created_at > datetime('now', '-60 days') ORDER BY id
+    `).all(run.client_id, run.refresh_url).map((r) => r.reject_reason);
+    return { run_id: id, topic, refresh: refreshJob(run), previous_rejections: previousRejections, config: buildBlogConfig(run.client_id) };
   });
 }
 
@@ -176,6 +182,15 @@ export function submitBlogDraft(payload) {
   if (!run) return { success: false, summary: `Blog run #${payload?.run_id} not found` };
   if (run.status !== 'running') return { success: false, summary: `Blog run #${run.id} is ${run.status}, not running` };
   if (!payload.title || !payload.content) return { success: false, summary: 'title and content are required' };
+  // A refresh keeps the post's address, cover and category; the worker adds the text it read when we don't hold it.
+  const refresh = refreshOf(run);
+  if (refresh) {
+    if (!refresh.content && payload.refresh_before?.content) {
+      Object.assign(refresh, { title: String(payload.refresh_before.title || refresh.slug).slice(0, 300), content: String(payload.refresh_before.content).slice(0, 300000) });
+      db.prepare('UPDATE blog_agent_runs SET refresh_json = ? WHERE id = ?').run(JSON.stringify(refresh), run.id);
+    }
+    payload = { ...payload, slug: refresh.slug, category: null, cover_image_url: refresh.cover_image_url || null, cover_alt: refresh.cover_alt || null };
+  }
 
   const client = db.prepare('SELECT blog_review_required, blog_compliance_profile FROM crm_clients WHERE id = ?').get(run.client_id);
   const bar = QUALITY_BAR[client?.blog_compliance_profile] ?? QUALITY_BAR.general;
@@ -292,6 +307,15 @@ function uniqueBlogSlug(base) {
 }
 
 function publishToHypheningBlog(run) {
+  const refresh = refreshOf(run);
+  if (refresh) {
+    const n = db.prepare(`
+      UPDATE blog_posts SET title = ?, excerpt = ?, content = ?, audio_url = ?, meta_title = ?, meta_description = ?, meta_keywords = ?,
+        internal_links = ?, updated_at = datetime('now') WHERE id = ? AND slug = ?
+    `).run(run.title, run.excerpt, run.content, run.audio_url, run.meta_title, run.meta_description, run.meta_keywords, run.internal_links || '[]', refresh.post_id, refresh.slug).changes;
+    if (!n) throw new Error('the post is not in the Blogs tab any more');
+    return { blog_post_id: refresh.post_id, published_url: `${SITE_URL}/blog/${refresh.slug}` };
+  }
   const slug = uniqueBlogSlug(run.slug || run.title);
   const res = db.prepare(`
     INSERT INTO blog_posts (title, slug, excerpt, content, cover_image_url, audio_url, author, category, tags,
@@ -390,7 +414,8 @@ export async function approveBlogRun(id, actor) {
   const run = getRunRow(id);
   if (!run) return { status: 404, error: 'Blog run not found' };
   if (run.status !== 'ready') return { status: 409, error: `Run is ${run.status}, not ready` };
-  if (!hasOwnCover(run)) return { status: 409, error: 'This post has no cover of its own yet. Antigravity draws it overnight (03:00 and 06:00); approve it once the cover is attached.' };
+  const refresh = refreshOf(run); // keeps the cover it has
+  if (!refresh && !hasOwnCover(run)) return { status: 409, error: 'This post has no cover of its own yet. Antigravity draws it overnight (03:00 and 06:00); approve it once the cover is attached.' };
   const client = db.prepare('SELECT blog_enabled, blog_publish_target FROM crm_clients WHERE id = ?').get(run.client_id);
   if (!client?.blog_enabled) return { status: 403, error: 'Blog is switched off for this client' };
 
@@ -398,7 +423,9 @@ export async function approveBlogRun(id, actor) {
   let published = null;
   let note = null;
   try {
-    if (client.blog_publish_target === 'hyphening_webhook') published = publishToHypheningBlog(run);
+    if (refresh?.by_hand) {
+      note = 'Approved. This site does not let us change the post, so paste the new text in by hand: it is on the Site changes page.';
+    } else if (client.blog_publish_target === 'hyphening_webhook') published = publishToHypheningBlog(run);
     else if (client.blog_publish_target === 'cms_api') {
       const kind = db.prepare('SELECT kind FROM client_publish_credentials WHERE client_id = ?').get(run.client_id)?.kind;
       if (kind === 'signed') {
@@ -431,6 +458,7 @@ export async function approveBlogRun(id, actor) {
     db.prepare("UPDATE blog_agent_runs SET status = 'published', blog_post_id = ?, published_url = ?, published_at = datetime('now'), error = NULL, updated_at = datetime('now') WHERE id = ?")
       .run(published.blog_post_id || null, published.published_url || null, run.id);
     if (run.topic_id) db.prepare("UPDATE blog_topics SET status = 'published', updated_at = datetime('now') WHERE id = ?").run(run.topic_id);
+    refreshDone(run, actor?.email);
   }
   logAction({ actorId: actor?.id, actorEmail: actor?.email, action: published ? 'blog_run_published' : 'blog_run_approved', entityType: 'blog_run', entityId: run.id, diff: { target: client.blog_publish_target, url: published?.published_url || null } });
   return { status: 200, run: serializeRun(getRunRow(run.id)), note };
@@ -455,11 +483,13 @@ export function markBlogRunSent(id, actor, url = null) {
   if (!run) return { status: 404, error: 'Blog run not found' };
   const client = db.prepare('SELECT blog_publish_target FROM crm_clients WHERE id = ?').get(run.client_id);
   if (run.status !== 'approved') return { status: 409, error: `Run is ${run.status}, not approved` };
-  if (client?.blog_publish_target !== 'handoff') return { status: 409, error: 'Only posts sent by hand (handoff) are marked sent; this client publishes automatically' };
+  const byHand = !!refreshOf(run)?.by_hand;
+  if (client?.blog_publish_target !== 'handoff' && !byHand) return { status: 409, error: 'Only posts sent by hand (handoff) are marked sent; this client publishes automatically' };
   const link = String(url || '').trim();
   if (link && !/^https?:\/\/\S+$/.test(link)) return { status: 400, error: 'The live link must start with http:// or https://' };
   db.prepare("UPDATE blog_agent_runs SET status = 'published', published_url = ?, published_at = datetime('now'), error = NULL, updated_at = datetime('now') WHERE id = ?")
-    .run(link || null, run.id);
+    .run(link || run.refresh_url || null, run.id);
+  refreshDone(run, actor?.email);
   if (run.topic_id) db.prepare("UPDATE blog_topics SET status = 'published', updated_at = datetime('now') WHERE id = ?").run(run.topic_id);
   logAction({ actorId: actor?.id, actorEmail: actor?.email, action: 'blog_run_marked_sent', entityType: 'blog_run', entityId: run.id, diff: { url: link || null } });
   return { status: 200, run: serializeRun(getRunRow(run.id)) };
@@ -500,7 +530,7 @@ export async function checkHandoffPublished({ fetchFn = fetch } = {}) {
   const waiting = db.prepare(`
     SELECT r.id, r.slug, r.title, r.client_id, c.website_url, c.blog_site_url
     FROM blog_agent_runs r JOIN crm_clients c ON c.id = r.client_id
-    WHERE r.status = 'approved' AND c.blog_publish_target = 'handoff' AND r.slug IS NOT NULL AND r.slug != ''
+    WHERE r.status = 'approved' AND c.blog_publish_target = 'handoff' AND r.refresh_url IS NULL AND r.slug IS NOT NULL AND r.slug != ''
   `).all();
   const byClient = new Map();
   for (const r of waiting) {
@@ -559,6 +589,7 @@ export function claimBlogPublishes(worker = 'local', limit = 3) {
     return {
       run_id: id,
       client,
+      refresh_slug: run.refresh?.slug || null, // change this post instead of adding one
       post: {
         title: run.title, slug: run.slug, excerpt: run.excerpt, content: run.content, category: run.category,
         tags: run.tags, internal_links: run.internal_links, cover_image_url: run.cover_image_url, cover_alt: run.cover_alt,
@@ -580,6 +611,7 @@ export function finishBlogPublish(payload) {
         published_at = datetime('now'), error = NULL, updated_at = datetime('now') WHERE id = ?
     `).run(payload.published_url || null, payload.commit || null, log, run.id);
     if (run.topic_id) db.prepare("UPDATE blog_topics SET status = 'published', updated_at = datetime('now') WHERE id = ?").run(run.topic_id);
+    refreshDone(run, run.approved_by);
     logAction({ action: 'blog_run_published', entityType: 'blog_run', entityId: run.id, diff: { target: 'repo_file', url: payload.published_url || null } });
     return { success: true, summary: `Blog run #${run.id} is live` };
   }
@@ -589,13 +621,13 @@ export function finishBlogPublish(payload) {
   return { success: true, summary: `Blog run #${run.id} publish failed` };
 }
 
-/** Every ready post that passes its bar, for clients on morning-batch approval. */
+/** Every ready post that passes its bar, for clients on morning-batch approval. A refresh replaces a live post, so it is approved one at a time. */
 export async function approveAllReady(actor) {
   const ids = db.prepare(`
     SELECT r.id FROM blog_agent_runs r JOIN crm_clients c ON c.id = r.client_id
     WHERE r.status = 'ready' AND c.blog_publish_mode = 'approve_batch'
       AND r.quality_score IS NOT NULL AND r.quality_score >= r.quality_bar
-      AND r.cover_image_url LIKE '/blog-covers/%'
+      AND r.cover_image_url LIKE '/blog-covers/%' AND r.refresh_url IS NULL
     ORDER BY r.id
   `).all().map((r) => r.id);
   const results = [];
@@ -615,6 +647,7 @@ export function rejectBlogRun(id, reason, actor, { by = '007' } = {}) {
   db.prepare("UPDATE blog_agent_runs SET status = 'rejected', reject_reason = ?, updated_at = datetime('now') WHERE id = ?").run(`${by}: ${text}`.slice(0, 2000), run.id);
   // Back in the queue: the next night redrafts it with this reason in the prompt.
   if (run.topic_id) db.prepare("UPDATE blog_topics SET status = 'planned', updated_at = datetime('now') WHERE id = ?").run(run.topic_id);
+  if (run.refresh_url) requeueRefresh(run, actor?.email || by);
   logAction({ actorId: actor?.id, actorEmail: actor?.email, action: 'blog_run_rejected', entityType: 'blog_run', entityId: run.id, diff: { by, reason: text } });
   return { status: 200, run: serializeRun(getRunRow(run.id)) };
 }
@@ -694,6 +727,10 @@ export function retryBlogRun(payload) {
   const run = getRunRow(payload?.run_id);
   if (!run) return { success: false, summary: `Blog run #${payload?.run_id} not found` };
   if (run.status !== 'failed') return { success: false, summary: `Blog run #${run.id} is ${run.status}, not failed` };
+  if (run.refresh_url) {
+    const r = requeueRefresh(run, payload.by || 'agent retry');
+    return r.status === 200 ? { success: true, summary: `Retry queued as blog run #${r.run_id}`, data: { queued: [{ run_id: r.run_id, client_id: run.client_id }] } } : { success: false, summary: r.error };
+  }
   if (!run.topic_id) return { success: false, summary: `Blog run #${run.id} has no topic to retry` };
   const queued = queueBlogRuns({ clientId: run.client_id, topicId: run.topic_id, requestedBy: payload.by || 'agent retry', force: true });
   if (queued.length === 0) return { success: false, summary: 'Not queued: Blog may be off for this client, posts per month used up, or another run is already in flight today' };

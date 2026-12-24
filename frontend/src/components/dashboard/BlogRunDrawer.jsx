@@ -11,10 +11,14 @@ import { api, muted, label, REC_COLOR, REC_LABEL, STATUS_LABEL, STATUS_COLOR, pr
  */
 export default function BlogRunDrawer({ run, position, total, busy, onClose, onPrev, onNext, onApprove, onReject, onSend, onMarkSent, showToast }) {
   const [html, setHtml] = useState('');
+  const [before, setBefore] = useState('');
+  const [showBefore, setShowBefore] = useState(false);
 
   useEffect(() => {
     setHtml('');
-    api(`/api/blog-runs/${run.id}/preview`).then(d => setHtml(d.html)).catch(err => showToast(err.message, 'error'));
+    setBefore('');
+    setShowBefore(false);
+    api(`/api/blog-runs/${run.id}/preview`).then(d => { setHtml(d.html); setBefore(d.before_html || ''); }).catch(err => showToast(err.message, 'error'));
   }, [run.id, showToast]);
 
   useEffect(() => {
@@ -54,6 +58,11 @@ export default function BlogRunDrawer({ run, position, total, busy, onClose, onP
             </div>
             <div style={{ fontWeight: 800, fontSize: '1.05rem', marginTop: '4px' }}>{run.title}</div>
             <div style={muted}>{run.meta_title} · {run.meta_description}</div>
+            {run.refresh && (
+              <div style={{ fontSize: '0.82rem', marginTop: '6px', color: '#a5b4fc' }}>
+                Refresh of <a href={run.refresh_url} target="_blank" rel="noopener noreferrer">the live post</a>. {run.refresh.by_hand ? 'This site does not let us change it: after you approve, paste the new text in by hand.' : 'Approve replaces its text. The address and cover stay.'}
+              </div>
+            )}
           </div>
           {run.status === 'ready' && (
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -65,11 +74,11 @@ export default function BlogRunDrawer({ run, position, total, busy, onClose, onP
               )}
             </div>
           )}
-          {run.status === 'approved' && run.publish_target === 'handoff' && (
+          {run.status === 'approved' && (run.publish_target === 'handoff' || run.refresh?.by_hand) && (
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
               <a className="btn btn-secondary" href={`${API_BASE}/api/blog-runs/${run.id}/download`}><Download size={14} /> Download</a>
-              {onMarkSent && <button className="btn btn-primary" disabled={busy === `m${run.id}`} onClick={() => onMarkSent(run)}><CheckCircle size={14} /> Mark sent</button>}
-              <span style={muted}>Marked sent by itself once /{run.slug} shows in the client's sitemap.</span>
+              {onMarkSent && <button className="btn btn-primary" disabled={busy === `m${run.id}`} onClick={() => onMarkSent(run)}><CheckCircle size={14} /> {run.refresh ? 'Mark done' : 'Mark sent'}</button>}
+              {!run.refresh && <span style={muted}>Marked sent by itself once /{run.slug} shows in the client's sitemap.</span>}
             </div>
           )}
         </header>
@@ -116,11 +125,17 @@ export default function BlogRunDrawer({ run, position, total, busy, onClose, onP
           )}
           {/^\/blog-covers\//.test(run.cover_image_url || '') ? (
             <img src={run.cover_image_url} alt={run.cover_alt || ''} style={{ width: '100%', borderRadius: '8px', margin: '4px 0 12px' }} />
-          ) : ['ready', 'client_review'].includes(run.status) && (
+          ) : !run.refresh && ['ready', 'client_review'].includes(run.status) && (
             <p style={{ ...muted, margin: '4px 0 12px' }}>No cover yet. Antigravity draws it overnight; the post can be approved once it is attached.</p>
           )}
           {run.audio_url && <audio controls src={run.audio_url} style={{ width: '100%', marginBottom: '12px' }} />}
-          {html ? <div className="blog-preview" dangerouslySetInnerHTML={{ __html: html }} /> : <p style={muted}>Loading the draft…</p>}
+          {before && (
+            <div role="group" aria-label="Version" style={{ display: 'flex', gap: '6px', marginBottom: '12px' }}>
+              <button className={`btn ${showBefore ? 'btn-secondary' : 'btn-primary'}`} aria-pressed={!showBefore} onClick={() => setShowBefore(false)}>After</button>
+              <button className={`btn ${showBefore ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={showBefore} onClick={() => setShowBefore(true)}>Before</button>
+            </div>
+          )}
+          {html ? <div className="blog-preview" dangerouslySetInnerHTML={{ __html: showBefore ? before : html }} /> : <p style={muted}>Loading the draft…</p>}
           {run.evidence?.serp_urls?.length > 0 && (
             <details style={{ marginTop: '16px' }}>
               <summary style={muted}>Evidence</summary>

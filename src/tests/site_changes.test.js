@@ -158,10 +158,10 @@ describe('the Do by hand page', () => {
     post('Still a draft', 'ready');
 
     const got = mine(id);
-    expect(got.site.map((i) => i.key).sort()).toEqual([String(hand), `ads-${ads}`].sort());
+    expect(got.buckets.find((b) => b.key === 'by_hand').items.map((i) => i.key).sort()).toEqual([String(hand), `ads-${ads}`].sort());
     expect(got.posts_losing_traffic.map((p) => p.path)).toEqual(['/blog/falling']);
     expect(got.posts_to_send.map((p) => p.title)).toEqual(['Send me']);
-    expect(got).toMatchObject({ total: 4, needs_ok: 1, retry: 1 });
+    expect(got).toMatchObject({ total: 4, waiting: 2 });
     expect(outstandingCount('sitechanges')).toBe(before + 4);
 
     site.closeSiteChange(String(hand), 'done', { user: { email: 'a@b.test' } });

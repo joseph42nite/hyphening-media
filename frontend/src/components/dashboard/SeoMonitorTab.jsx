@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Play, Terminal, AlertTriangle, Loader2, ChevronUp, ChevronDown, XCircle, Users, Check, X } from 'lucide-react';
 import { API_BASE } from '../../api.js';
 import SeoNightPanel from './SeoNightPanel.jsx';
+import ScoreTrend from './ScoreTrend.jsx';
 import { gapDay, gapSummary } from './outreachShared.js';
 
 const IN_FLIGHT_STATUSES = ['queued', 'running'];
@@ -326,7 +327,7 @@ export function ReportValue({ value, depth = 0 }) {
   return <span style={{ wordBreak: 'break-word', overflowWrap: 'anywhere', color: 'rgba(223, 231, 224, 0.9)' }}>{String(value)}</span>;
 }
 
-export default function SeoMonitorTab({ clients, showToast }) {
+export default function SeoMonitorTab({ clients, showToast, onOpenSiteChanges }) {
   const [selectedClientId, setSelectedClientId] = useState(() => localStorage.getItem('seo_monitor_selected_client_id') || '');
   const [agents, setAgents] = useState([]);
   const [audits, setAudits] = useState([]);
@@ -950,11 +951,11 @@ export default function SeoMonitorTab({ clients, showToast }) {
   const cardView = (agent) => {
     if (agent.agentType !== 'backlink_gap') return agent;
     if (!gapCompetitor) {
-      return { ...agent, freshness: 'pick_competitor', lastRunAt: null, score: null, dataGap: null };
+      return { ...agent, freshness: 'pick_competitor', lastRunAt: null, score: null, previousScore: null, dataGap: null };
     }
     const gap = competitors.find(c => c.domain === gapCompetitor)?.gap || null;
     if (!gap) {
-      return { ...agent, freshness: 'never_run', lastRunAt: null, score: null, dataGap: null };
+      return { ...agent, freshness: 'never_run', lastRunAt: null, score: null, previousScore: null, dataGap: null };
     }
     const ageDays = Math.floor((Date.now() - new Date(gap.checkedAt).getTime()) / 86400000);
     return {
@@ -962,6 +963,7 @@ export default function SeoMonitorTab({ clients, showToast }) {
       freshness: ageDays < agent.staleAfterDays ? 'fresh' : 'stale',
       lastRunAt: gap.checkedAt,
       score: gap.score ?? null,
+      previousScore: null, // the last run was against another competitor, so not comparable
       // The server judges a data gap on its latest gap audit only, so it
       // applies here only when that audit is this competitor's.
       dataGap: agent.lastRunAt === gap.checkedAt ? agent.dataGap : null,
@@ -1038,6 +1040,7 @@ export default function SeoMonitorTab({ clients, showToast }) {
         clientId={selectedClientId}
         clientName={selectedClient?.name}
         onSelectClient={selectClient}
+        onOpenSiteChanges={onOpenSiteChanges}
         selector={(
       <div className="card glass-premium" style={{ marginBottom: '20px', padding: '18px 20px', border: '1px solid rgba(223, 231, 224, 0.12)', background: 'rgba(12, 16, 24, 0.85)', backdropFilter: 'blur(20px)', borderRadius: '12px' }}>
         <div className="seo-command-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
@@ -1136,7 +1139,7 @@ export default function SeoMonitorTab({ clients, showToast }) {
               </div>
             )}
 
-            <h3 style={{ marginBottom: '14px', fontWeight: 700, fontSize: '1.15rem', color: 'var(--text-primary)', fontFamily: 'Space Grotesk, sans-serif' }}>
+            <h3 data-focus="seo-cards" style={{ marginBottom: '14px', fontWeight: 700, fontSize: '1.15rem', color: 'var(--text-primary)', fontFamily: 'Space Grotesk, sans-serif' }}>
               Agent Fleet Matrix ({visibleAgents.length} active)
             </h3>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '14px', marginBottom: '28px' }}>
@@ -1233,6 +1236,7 @@ export default function SeoMonitorTab({ clients, showToast }) {
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '12px', paddingTop: '8px', borderTop: '1px solid rgba(223, 231, 224, 0.08)' }}>
                       <div style={{ fontWeight: 800, fontSize: '1.2rem', color: agent.score !== null ? (agent.score >= 80 ? '#22c55e' : agent.score >= 60 ? '#38bdf8' : '#e0231c') : 'var(--text-muted)' }}>
                         {agent.score !== null ? `${agent.score}%` : '--'}
+                        <ScoreTrend score={agent.score} previous={agent.previousScore} />
                       </div>
                       <div style={{ display: 'flex', gap: '6px' }}>
                         <button

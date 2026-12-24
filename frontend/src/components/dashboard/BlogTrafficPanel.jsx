@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { RefreshCw, CheckCircle, RotateCcw } from 'lucide-react';
+import { RefreshCw, CheckCircle, RotateCcw, Sparkles } from 'lucide-react';
 import { api, card, muted, label } from './blogMonitorShared.js';
 
 const SEVERITY = {
@@ -13,7 +13,15 @@ const when = (ts) => new Date(`${ts.replace(' ', 'T')}Z`).toLocaleDateString('en
 const readable = (path) => { try { return decodeURI(path); } catch { return path; } };
 const pair = (n) => `${num(n[0])} → ${num(n[1])}`;
 
-export function Page({ page, busy, onHandled }) {
+const REFRESH = { queued: 'Refresh waiting for the Mac', running: 'Being refreshed now', client_review: 'Refresh is with the client', ready: 'Refresh ready to approve in the Blog Monitor', approved: 'Refresh approved' };
+
+/** Rewrite the post; it waits for approval. Shared with the Site changes page. */
+export async function startRefresh(page) {
+  const d = await api(`/api/blog-runs/decay/${page.id}/refresh`, { method: 'POST' });
+  return `${d.connector_online ? 'The Mac is refreshing it now' : 'It starts when the Mac connects'}. ${d.by_hand ? 'This site does not let us change that post, so you paste in the new text.' : 'Nothing goes live until you approve it.'}`;
+}
+
+export function Page({ page, busy, onHandled, onRefresh }) {
   const sev = SEVERITY[page.severity];
   const done = page.status === 'handled';
   return (
@@ -27,10 +35,14 @@ export function Page({ page, busy, onHandled }) {
           <div key={days} style={muted}>{days} days: clicks {pair(n.clicks)} · views {pair(n.views)}</div>
         ))}
         <div style={{ fontSize: '0.85rem', marginTop: '4px' }}>{page.suggestion}</div>
+        {page.refresh && <div style={{ fontSize: '0.8rem', color: '#a5b4fc' }}>{REFRESH[page.refresh.status]}</div>}
       </div>
+      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+      {!done && !page.refresh && <button className="btn btn-primary" disabled={busy} onClick={() => onRefresh(page)}><Sparkles size={14} /> Refresh post</button>}
       <button className="btn btn-secondary" disabled={busy} onClick={() => onHandled(page, !done)}>
         {done ? <><RotateCcw size={14} /> Put back</> : <><CheckCircle size={14} /> Handled</>}
       </button>
+      </div>
     </div>
   );
 }
@@ -61,11 +73,13 @@ export default function BlogTrafficPanel({ clientId, showToast }) {
     return value ? 'Marked handled' : 'Back on the list';
   });
 
+  const refresh = (page) => act(page.id, () => startRefresh(page));
+
   const shown = (clients || []).filter(c => clientId == null || c.client_id === clientId);
   return (
     <>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '12px' }}>
-        <span style={{ ...muted, flex: '1 1 300px' }}>Blog posts found less in Google than the 28 or 90 days before. Checked on the 5th of each month. "Views" is how often Google showed the post. Nothing here changes a post.</span>
+        <span style={{ ...muted, flex: '1 1 300px' }}>Blog posts found less in Google than the 28 or 90 days before. Checked on the 5th of each month. "Views" is how often Google showed the post. Refresh post writes a new version for you to approve.</span>
         <button className="btn btn-primary" disabled={busy !== null || !shown.length} onClick={check}><RefreshCw size={14} /> {busy === 'check' ? 'Checking…' : 'Check now'}</button>
       </div>
       {clients === null && <p style={muted}>Loading…</p>}
@@ -83,11 +97,11 @@ export default function BlogTrafficPanel({ clientId, showToast }) {
             </div>
             {c.error && <p style={{ color: '#f87171', fontSize: '0.85rem', margin: '8px 0 0' }}>The last check failed: {c.error}</p>}
             {c.checked_at && !c.error && !open.length && <p style={{ margin: '10px 0 0', fontSize: '0.9rem' }}>Nothing is losing traffic.</p>}
-            <div style={{ marginTop: open.length ? '10px' : 0 }}>{open.map(p => <Page key={p.id} page={p} busy={busy !== null} onHandled={handled} />)}</div>
+            <div style={{ marginTop: open.length ? '10px' : 0 }}>{open.map(p => <Page key={p.id} page={p} busy={busy !== null} onHandled={handled} onRefresh={refresh} />)}</div>
             {done.length > 0 && (
               <details style={{ marginTop: '10px' }}>
                 <summary style={muted}>Handled ({done.length})</summary>
-                {done.map(p => <Page key={p.id} page={p} busy={busy !== null} onHandled={handled} />)}
+                {done.map(p => <Page key={p.id} page={p} busy={busy !== null} onHandled={handled} onRefresh={refresh} />)}
               </details>
             )}
           </div>

@@ -12,6 +12,7 @@
  */
 
 import { Router } from 'express';
+import { previousScore } from '../services/scoreChange.js';
 import db from '../../database.js';
 import { authenticate } from '../middleware/auth.js';
 import { logAction } from '../services/auditLogger.js';
@@ -50,13 +51,17 @@ const ALL_SCORE_COLUMNS = [
   'creative_score', 'landing_score', 'pacing_score', 'roas_score', 'audit_score',
 ];
 
-function resolveScore(audit) {
-  if (!audit) return null;
+/** Which column an audit's score is in, or null when it has none. */
+function scoreColumn(audit) {
   const preferred = SCORE_COLUMN_BY_TYPE[audit.agent_type];
-  if (preferred && audit[preferred] != null) return audit[preferred];
-  if (audit.audit_score != null) return audit.audit_score;
-  for (const col of ALL_SCORE_COLUMNS) if (audit[col] != null) return audit[col];
-  return null;
+  if (preferred && audit[preferred] != null) return preferred;
+  if (audit.audit_score != null) return 'audit_score';
+  return ALL_SCORE_COLUMNS.find((col) => audit[col] != null) || null;
+}
+
+function resolveScore(audit) {
+  const column = audit && scoreColumn(audit);
+  return column ? audit[column] : null;
 }
 
 /** Human sentence for a set of missing fact-pack sections. */
@@ -127,11 +132,11 @@ router.get('/:id/ads/agents/status', (req, res) => {
     const activeRuns = getActiveRunsForClient(clientId);
     const platforms = platformsEverRun(clientId);
 
-    const lastAuditStmt = db.prepare(`
+    const recentAuditsStmt = db.prepare(`
       SELECT id, created_at, agent_type, period_month, data_gaps, ${ALL_SCORE_COLUMNS.join(', ')}
       FROM ads_audits
       WHERE client_id = ? AND agent_type = ?
-      ORDER BY created_at DESC LIMIT 1
+      ORDER BY created_at DESC, id DESC LIMIT 10
     `);
     const openRecsStmt = db.prepare(`
       SELECT COUNT(*) AS n FROM ads_recommendations r
@@ -140,7 +145,8 @@ router.get('/:id/ads/agents/status', (req, res) => {
     `);
 
     const agents = configs.map(conf => {
-      const last = lastAuditStmt.get(clientId, conf.agent_type);
+      const recent = recentAuditsStmt.all(clientId, conf.agent_type);
+      const last = recent[0];
       const blocked = blockReason(conf, available, gaps, platforms);
 
       let freshness = 'never_run';
@@ -167,6 +173,7 @@ router.get('/:id/ads/agents/status', (req, res) => {
         lastAuditId: last?.id || null,
         periodMonth: last?.period_month || null,
         score: resolveScore(last),
+        previousScore: previousScore(recent, scoreColumn),
         openRecommendations: openRecsStmt.get(clientId, conf.agent_type).n,
         // Decided here and sent, never re-derived in the browser. The SEO
         // dashboard kept its own copy of this rule and it drifted: a skill sat

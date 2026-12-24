@@ -23,6 +23,7 @@ import {
 import {
   cardsFor, queueGrowthRun, cancelGrowthRun, getGrowthRun, applyGrowthRun, MONITORS,
 } from '../services/growth.js';
+import { listGaps, decideGap } from '../services/audienceGaps.js';
 import { listRecommendations, closeGrowthTask, reopenGrowthTask, setGrowthTaskKind } from '../services/growthTasks.js';
 import { contextFor, listCompetitorSuggestions, approvedCompetitors, decideCompetitor } from '../services/marketingContext.js';
 import { titanState, setSendSwitches, saveMailbox, testMailbox } from '../services/outboundTitan.js';
@@ -249,6 +250,20 @@ router.patch('/:id/growth/recommendations/:recId', authorize('admin'), guard((re
   else r = { status: 400, error: 'status must be done, dismissed or open' };
   if (r.status === 200) audit(req, 'growth_recommendation_update', 'growth_recommendation', { rec, status, kind });
   send(res, r);
+}));
+
+// ------------------------------------------------------------ Gaps page (audienceGaps.js)
+
+router.get('/:id/gaps', authorize('admin'), guard((req, res) => {
+  const c = db.prepare('SELECT blog_enabled FROM crm_clients WHERE id = ?').get(id(req));
+  res.json({ gaps: listGaps(id(req)), card: cardsFor(id(req), 'gaps')[0], blog_enabled: !!c.blog_enabled });
+}));
+
+/** { status: post | saved | dismissed | open } */
+router.patch('/:id/gaps/:gapId', authorize('admin'), guard((req, res) => {
+  const r = decideGap(id(req), parseInt(req.params.gapId, 10), req.body?.status, who(req));
+  if (r.status === 200) audit(req, 'audience_gap_decide', 'audience_gap', { gap: req.params.gapId, status: req.body?.status });
+  send(res, r, (x) => ({ gap: x.gap }));
 }));
 
 // ------------------------------------------------------------ in sync with the other pages

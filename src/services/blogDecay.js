@@ -4,7 +4,7 @@
  * with the Search Console access we already have: the last 28 days against the
  * 28 before, and the last 90 against the 90 before.
  *
- * No AI, and it never touches a post: a flag is a prompt to look, not proof.
+ * No AI here, and it never touches a post (refreshing one is blogRefresh.js): a flag is a prompt to look, not proof.
  * Season, a Google update or a moved page all look the same from here.
  */
 
@@ -187,8 +187,9 @@ const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
 export function blogDecayList() {
   return blogClients().map((c) => {
     const check = db.prepare('SELECT checked_at, totals_json, error FROM blog_decay_checks WHERE client_id = ?').get(c.id);
+    const refresh = db.prepare("SELECT id, status FROM blog_agent_runs WHERE client_id = ? AND refresh_url = ? AND status IN ('queued', 'running', 'client_review', 'ready', 'approved') ORDER BY id DESC");
     const pages = db.prepare('SELECT * FROM blog_decay_pages WHERE client_id = ? ORDER BY drop_pct DESC, id').all(c.id)
-      .map(({ numbers_json: numbers, ...p }) => ({ ...p, numbers: parse(numbers) || {} }));
+      .map(({ numbers_json: numbers, ...p }) => ({ ...p, numbers: parse(numbers) || {}, refresh: refresh.get(c.id, p.url) || null }));
     return { client_id: c.id, client_name: c.name, checked_at: check?.checked_at || null, totals: parse(check?.totals_json), error: check?.error || null, pages };
   });
 }

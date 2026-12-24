@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { previousScore } from '../services/scoreChange.js';
 import db from '../../database.js';
 import { authenticate } from '../middleware/auth.js';
 import { logAction } from '../services/auditLogger.js';
@@ -270,20 +271,22 @@ function detectDataGap(auditType, audit) {
   return `Ran without ${required.label}, so this audit reports the outage rather than the site.`;
 }
 
-export function resolveAuditScore(audit) {
-  if (!audit) return null;
+/** Which column an audit's score is in, or null when it has none. */
+function scoreColumn(audit) {
   const preferred = SCORE_COLUMN_BY_TYPE[audit.audit_type];
-  if (preferred && audit[preferred] != null) return audit[preferred];
-  if (audit.health_score != null) return audit.health_score;
+  if (preferred && audit[preferred] != null) return preferred;
+  if (audit.health_score != null) return 'health_score';
   // audit_score is the fallback for the ~15 audit types with no dedicated
   // column — sitemap, hreflang, cluster, ecommerce, and others. Found when the
   // sitemap skill's score was extracted correctly and then silently dropped
   // because nothing matched it.
-  if (audit.audit_score != null) return audit.audit_score;
-  for (const col of ALL_SCORE_COLUMNS) {
-    if (audit[col] != null) return audit[col];
-  }
-  return null;
+  if (audit.audit_score != null) return 'audit_score';
+  return ALL_SCORE_COLUMNS.find((col) => audit[col] != null) || null;
+}
+
+export function resolveAuditScore(audit) {
+  const column = audit && scoreColumn(audit);
+  return column ? audit[column] : null;
 }
 
 const router = Router({ mergeParams: true });
@@ -370,6 +373,7 @@ router.get('/:id/seo/agents/status', (req, res) => {
       let lastRunAt = null;
       let score = null;
       let dataGap = null;
+      let previous = null;
 
       if (lastAudit) {
         lastRunAt = lastAudit.created_at;
@@ -395,6 +399,15 @@ router.get('/:id/seo/agents/status', (req, res) => {
 
         // Map score based on agent
         score = resolveAuditScore(lastAudit);
+        const recent = db.prepare(`
+          SELECT id, created_at, audit_type, ${ALL_SCORE_COLUMNS.join(', ')} FROM seo_audits
+          WHERE client_id = ? AND audit_type = ? AND is_competitor = 0 AND id != ? AND created_at <= ?
+          ORDER BY created_at DESC, id DESC LIMIT 10
+        `).all(client.id, conf.audit_type, lastAudit.id, lastAudit.created_at);
+        // The report is only read for the skills whose data can go missing.
+        const isGap = (a) => !!REQUIRED_CAPABILITY[a.audit_type]
+          && !!detectDataGap(a.audit_type, db.prepare('SELECT report_json FROM seo_audits WHERE id = ?').get(a.id));
+        previous = previousScore([lastAudit, ...recent], scoreColumn, isGap);
       }
 
       const activeRun = activeRuns.get(conf.audit_type) || null;
@@ -407,6 +420,7 @@ router.get('/:id/seo/agents/status', (req, res) => {
         ageDays,
         lastRunAt,
         score,
+        previousScore: previous,
         dataGap,
         // Sent rather than re-derived in the browser. The dashboard used to
         // keep its own copy of the unavailable-skills map with a "keep the two

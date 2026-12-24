@@ -3,7 +3,7 @@
  *
  * One row, shown where the work happens:
  *   ask_client, by_hand  Outbound tab and Manual tasks (manualTasks.js)
- *   site_change          Outbound tab and the SEO Monitor's Site changes,
+ *   site_change          Outbound tab and the Site changes page,
  *                        "You do by hand" (siteChanges.js). The night worker
  *                        never takes these.
  *   reply                Outbound tab only
