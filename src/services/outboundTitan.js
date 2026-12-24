@@ -447,7 +447,8 @@ export function applyInbound(clientId, mailboxId, msg, now = new Date()) {
   const lead = kind.type === 'bounce' ? (byIds([...kind.ids, ...thread]) || byEmail(kind.email)) : (byIds(thread) || byEmail(msg.fromAddress));
   if (!lead) return null;
 
-  const snippet = String(msg.text || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+  // Their own words only: without the "On ... wrote:" line and the email they answered.
+  const snippet = (ownWords(msg.text) || String(msg.text || '')).replace(/\s+/g, ' ').trim().slice(0, 500);
   logMessage({ client_id: clientId, lead_id: lead.id, mailbox_id: mailboxId, direction: 'in', kind: kind.type, message_id: msg.messageId || null, subject: String(msg.subject || '').slice(0, 300), body: snippet, created_at: sqlTime(now),
     // A real reply is emailed to the team, if anyone is set to get it (outboundAlerts.js).
     ...(kind.type === 'reply' && normEmail(msg.fromAddress) && alertEmails(clientId).length
