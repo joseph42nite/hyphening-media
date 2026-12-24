@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { linkedSlugs } from '../routes/blog.js';
+import { linkedSlugs } from '../services/publicContent.js';
 
 describe('linkedSlugs', () => {
   it('reads plain slugs from the admin editor', () => {

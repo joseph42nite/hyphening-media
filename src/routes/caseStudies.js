@@ -12,6 +12,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import db from '../../database.js';
 import { logAction } from '../services/auditLogger.js';
+import { caseStudyPayload } from '../services/publicContent.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UPLOAD_DIR = path.join(__dirname, '..', '..', 'public', 'uploads', 'case-studies');
@@ -111,13 +112,9 @@ router.get('/admin/all', requireAdmin, (req, res) => {
  */
 router.get('/:slug', (req, res) => {
   try {
-    const post = db.prepare(
-      "SELECT * FROM case_studies WHERE slug = ? AND status = 'published'"
-    ).get(req.params.slug);
-
-    if (!post) return res.status(404).json({ error: 'Case study not found' });
-
-    res.json({ case_study: post });
+    const payload = caseStudyPayload(req.params.slug);
+    if (!payload) return res.status(404).json({ error: 'Case study not found' });
+    res.json(payload);
   } catch (err) {
     console.error('[CASE STUDIES] Detail error:', err);
     res.status(500).json({ error: 'Internal server error' });

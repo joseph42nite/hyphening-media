@@ -1,10 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, Link } from 'react-router-dom';
 import { ArrowRight, ArrowLeft, Calendar, Share2, Check } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import SEOHead from '../components/SEOHead';
 import logoImg from '../assets/logo.png';
+import ArticleUnavailable from '../components/ArticleUnavailable';
+import { usePageData } from '../lib/pageData.js';
+import { caseStudyByline, caseStudySchema } from '../data/blogAuthors.js';
 import { formatDate } from '../formatDate.js';
 import { replaceTables } from '../lib/markdownTable.js';
 
@@ -290,21 +293,11 @@ function CaseStudiesListing() {
 
 function CaseStudyDetail() {
   const { slug } = useParams();
-  const navigate = useNavigate();
-  const [post, setPost] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const { status, payload, retry } = usePageData('case-studies', slug);
+  const post = payload?.case_study;
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    setLoading(true);
-    fetch(`${API_BASE}/api/case-studies/${slug}`)
-      .then(res => {
-        if (!res.ok) { navigate('/case-studies'); return null; }
-        return res.json();
-      })
-      .then(data => { if (data) setPost(data.case_study); })
-      .catch(err => { console.error('Failed to fetch case study:', err); navigate('/case-studies'); })
-      .finally(() => setLoading(false));
     window.scrollTo(0, 0);
   }, [slug]);
 
@@ -348,7 +341,7 @@ function CaseStudyDetail() {
   const galleryImages = useMemo(() => parseJsonArray(post?.gallery_image_urls), [post]);
   const videoEmbeds = useMemo(() => parseJsonArray(post?.video_embed_urls), [post]);
 
-  if (loading) {
+  if (status === 'loading') {
     return (
       <div className="landing-root blog-root">
         <Navbar />
@@ -360,7 +353,22 @@ function CaseStudyDetail() {
     );
   }
 
-  if (!post) return null;
+  if (status !== 'ready') {
+    return (
+      <ArticleUnavailable
+        missing={status === 'missing'}
+        noun="case study"
+        listHref="/case-studies"
+        listLabel="All case studies"
+        onRetry={retry}
+      />
+    );
+  }
+
+  const structuredData = caseStudySchema(post);
+  const byline = caseStudyByline(post.written_by);
+  // On a direct load the server already put this in <head>; don't repeat it.
+  const hasServerJsonLd = document.getElementById('article-jsonld')?.dataset.slug === post.slug;
 
   return (
     <div className="landing-root blog-root blog-article-root">
@@ -371,6 +379,9 @@ function CaseStudyDetail() {
         ogImage={post.cover_image_url}
         ogType="article"
       />
+      {!hasServerJsonLd && (
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }} />
+      )}
 
       <div className="blog-ambient-mesh" />
       <div className="blog-vignette" />
@@ -398,7 +409,7 @@ function CaseStudyDetail() {
             <div className="blog-article-meta-tags">
               {post.client_name && <span className="blog-card-category-badge">{post.client_name}</span>}
               <span className="blog-article-meta-item">
-                <Calendar size={13} /> {formatDate(post.published_at)}
+                <Calendar size={13} /> <time dateTime={structuredData.datePublished}>{formatDate(post.published_at)}</time>
               </span>
             </div>
 
@@ -413,8 +424,8 @@ function CaseStudyDetail() {
                 <img src={logoImg} alt="Hyphening Media" />
               </div>
               <div className="blog-author-info">
-                <span className="blog-author-name">{post.written_by || 'Hyphening Media'}</span>
-                <span className="blog-author-role">{post.written_by ? 'Contributor' : 'Creative Operations Lead'}</span>
+                <span className="blog-author-name">By {byline.name}</span>
+                <span className="blog-author-role">{byline.role}</span>
               </div>
             </div>
           </header>
