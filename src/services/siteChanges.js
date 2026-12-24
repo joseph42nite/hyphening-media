@@ -22,6 +22,7 @@
 
 import db from '../../database.js';
 import { recKey, parseRecKey, approveFixTonight } from './seoNight.js';
+import { blogDecayList } from './blogDecay.js';
 import { openGrowthTasks, parseGrowthKey, closeGrowthTask } from './growthTasks.js';
 
 export const BUCKETS = [
@@ -118,6 +119,37 @@ export function countSiteChanges(clientId) {
   for (const r of rows(clientId)) n[bucketOf(r)]++;
   return n;
 }
+
+const siteClients = () => db.prepare(`
+  SELECT id, name FROM crm_clients
+  WHERE is_active = 1 AND (seo_enabled = 1 OR ads_enabled = 1 OR outbound_enabled = 1 OR blog_enabled = 1) ORDER BY id
+`).all();
+
+/**
+ * The Do by hand → Site changes page: per client, the by_hand bucket plus the
+ * Blog Monitor's own hand work (posts losing traffic, approved posts someone
+ * sends to the client). needs_ok and retry are counts only: those are the
+ * night worker's, and stay in the SEO Monitor.
+ */
+export function listByHand() {
+  const losing = new Map(blogDecayList().map((c) => [c.client_id, c.pages.filter((p) => p.status === 'open')]));
+  const toSend = db.prepare(`
+    SELECT r.id, r.title FROM blog_agent_runs r JOIN crm_clients c ON c.id = r.client_id
+    WHERE r.client_id = ? AND r.status = 'approved' AND c.blog_publish_target = 'handoff' ORDER BY r.id
+  `);
+  return siteClients().map((c) => {
+    const items = Object.fromEntries(listSiteChanges(c.id).buckets.map((b) => [b.key, b.items]));
+    const out = { site: items.by_hand, posts_losing_traffic: losing.get(c.id) || [], posts_to_send: toSend.all(c.id) };
+    return {
+      client_id: c.id, client_name: c.name, ...out,
+      total: out.site.length + out.posts_losing_traffic.length + out.posts_to_send.length,
+      needs_ok: items.needs_ok.length, retry: items.retry.length,
+    };
+  });
+}
+
+/** Everything on that page, for the menu badge. */
+export const countByHand = () => listByHand().reduce((n, c) => n + c.total, 0);
 
 function load(key) {
   const k = parseRecKey(key);

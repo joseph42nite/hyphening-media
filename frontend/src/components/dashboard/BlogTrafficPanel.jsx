@@ -13,7 +13,7 @@ const when = (ts) => new Date(`${ts.replace(' ', 'T')}Z`).toLocaleDateString('en
 const readable = (path) => { try { return decodeURI(path); } catch { return path; } };
 const pair = (n) => `${num(n[0])} → ${num(n[1])}`;
 
-function Page({ page, busy, onHandled }) {
+export function Page({ page, busy, onHandled }) {
   const sev = SEVERITY[page.severity];
   const done = page.status === 'handled';
   return (

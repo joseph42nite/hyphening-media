@@ -4,7 +4,7 @@ import { API_BASE, authFetch } from '../api.js';
 import {
   Folder, Calendar, Shield, FileSpreadsheet,
   MessageSquare, FileText, Bell, BellOff, Cpu, Megaphone, UserPlus, Award, ClipboardCheck,
-  ClipboardList, Send, Landmark, Sun, PenLine } from 'lucide-react';
+  ClipboardList, Send, Landmark, Sun, PenLine, Wrench } from 'lucide-react';
 import OpsShell, { roleLabelOf } from '../components/ops/OpsShell.jsx';
 import TodayPage, { useToday } from '../components/ops/TodayPage.jsx';
 
@@ -22,6 +22,7 @@ import ClientsTab from '../components/dashboard/ClientsTab.jsx';
 import SeoMonitorTab from '../components/dashboard/SeoMonitorTab.jsx';
 import AdsMonitorTab from '../components/dashboard/AdsMonitorTab.jsx';
 import OutboundTab from '../components/dashboard/OutboundTab.jsx';
+import SiteChangesTab from '../components/dashboard/SiteChangesTab.jsx';
 import ManualTasksTab from '../components/dashboard/ManualTasksTab.jsx';
 import AccountsTab from '../components/dashboard/accounts/AccountsTab.jsx';
 import { CONTENT_FORM_DEFAULTS, buildContentPayload, buildContentFormState } from '../components/dashboard/contentFormHelper.js';
@@ -817,6 +818,9 @@ export default function Dashboard({ auth, setAuth, showToast }) {
       page(isAdmin || isSMM, 'seo', 'SEO Monitor', Cpu, getTabBadgeCount('seo', tabCounts.seo), tabCounts.seo ? `${tabCounts.seo} audit(s) due` : undefined),
       page(isAdmin || isSMM, 'ads', 'Ads Monitor', Megaphone, getTabBadgeCount('ads', tabCounts.ads), tabCounts.ads ? `${tabCounts.ads} ads action(s) waiting` : undefined),
       page(isAdmin || isSMM, 'outbound', 'Outbound', Send),
+    ] },
+    { group: 'Do by hand', items: [
+      page(isAdmin, 'sitechanges', 'Site changes', Wrench, getTabBadgeCount('sitechanges', tabCounts.sitechanges), tabCounts.sitechanges ? `${tabCounts.sitechanges} site change(s) to do by hand` : undefined),
       page(canManual, 'manual', 'Manual tasks', ClipboardList, getTabBadgeCount('manual', tabCounts.manual), tabCounts.manual ? `${tabCounts.manual} manual task(s) open` : undefined),
     ] },
     { group: 'Content', items: [
@@ -1018,7 +1022,12 @@ export default function Dashboard({ auth, setAuth, showToast }) {
           />
         )}
 
-        {/* MANUAL TASKS TAB */}
+        {/* DO BY HAND: SITE CHANGES */}
+        {activeTab === 'sitechanges' && isAdmin && (
+          <SiteChangesTab showToast={showToast} />
+        )}
+
+        {/* DO BY HAND: MANUAL TASKS */}
         {activeTab === 'manual' && canManual && (
           <ManualTasksTab clients={activeClients} showToast={showToast} isAdmin={isAdmin} />
         )}

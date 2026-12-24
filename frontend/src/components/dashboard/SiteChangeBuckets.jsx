@@ -80,8 +80,9 @@ function Item({ item, busy, act, showToast }) {
   );
 }
 
-function Bucket({ bucket, clientId, clientName, busy, act, showToast }) {
-  const [open, setOpen] = useState(false);
+/** Also the Site changes page's website list (SiteChangesTab), which starts open. */
+export function Bucket({ bucket, clientId, clientName, busy, act, showToast, startOpen = false }) {
+  const [open, setOpen] = useState(startOpen);
   const n = bucket.items.length;
   const key = `${bucket.key}-${clientId}`;
   const disabled = busy === key;
