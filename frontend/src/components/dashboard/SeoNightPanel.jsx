@@ -40,7 +40,8 @@ export default function SeoNightPanel({ showToast, clientId, clientName, onSelec
     id: c.client_id, name: c.client_name,
     ready: (c.batch?.status === 'ready' || c.retryable) ? c.fixes.filter(f => f.status === 'ready_to_deploy').length : 0,
   })).filter(c => c.ready), [report]);
-  const needsYou = (report?.clients || []).reduce((n, c) => n + c.needs_007.length, 0);
+  // The link opens the page on the selected client, so count that client's.
+  const needsYou = (report?.clients || []).filter(c => !clientId || String(c.client_id) === String(clientId)).reduce((n, c) => n + c.needs_007.length, 0);
 
   if (!report) return selector;
   const t = report.totals;
@@ -147,7 +148,7 @@ export default function SeoNightPanel({ showToast, clientId, clientName, onSelec
 
       {needsYou > 0 && onOpenSiteChanges && (
         <button type="button" className="btn btn-secondary" style={{ marginBottom: '10px' }} onClick={() => onOpenSiteChanges(clientId)}>
-          {needsYou} site changes need your OK: open Site changes →
+          {needsYou} site change{needsYou === 1 ? '' : 's'} need{needsYou === 1 ? 's' : ''} your OK: open Site changes →
         </button>
       )}
 
