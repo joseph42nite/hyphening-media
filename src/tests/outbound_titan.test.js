@@ -232,6 +232,11 @@ describe('replies, bounces and unsubscribes go through the events path', () => {
     titan.applyInbound(c, mb, { messageId: '<r2@acme.test>', fromAddress: row(id).contact_email.toUpperCase(), subject: 'question', text: 'Price?' }, WED_11);
     expect(row(id).status).toBe('replied');
   });
+  it('shows only their own words, not the email they answered', async () => {
+    const { c, mb, id, msgId } = await sent();
+    titan.applyInbound(c, mb, { messageId: '<own@acme.test>', fromAddress: row(id).contact_email, inReplyTo: msgId, text: "I'm interested\n\nOn Dec 24 2026, at 8:19 pm, Asha <a@x.test> wrote:\n> Hi Ravi" }, WED_11);
+    expect(row(id).reply_note).toBe("I'm interested");
+  });
   it('an "unsubscribe" reply unsubscribes', async () => {
     const { c, mb, id, msgId } = await sent();
     titan.applyInbound(c, mb, { messageId: '<r3@acme.test>', fromAddress: row(id).contact_email, inReplyTo: msgId, text: 'Unsubscribe please' }, WED_11);

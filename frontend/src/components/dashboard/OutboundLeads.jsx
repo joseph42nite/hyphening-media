@@ -34,6 +34,20 @@ const day = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-IN', { day:
 const HOW = { phone: 'phone call', video: 'video call', visit: 'visit' };
 const meetingTime = (at) => `${new Date(at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} IST`;
 const text = { margin: '0 0 8px', fontSize: '0.85rem', overflowWrap: 'anywhere' };
+const emailBox = { border: '1px solid var(--border-color)', borderRadius: '8px', padding: '12px 16px', marginBottom: '8px' };
+
+const Section = ({ title, children }) => (
+  <section style={{ marginTop: '20px' }}>
+    <h4 style={{ ...muted, margin: '0 0 8px', fontWeight: 700, textTransform: 'none' }}>{title}</h4>
+    {children}
+  </section>
+);
+const Fact = ({ name, children }) => (
+  <>
+    <dt style={{ color: 'var(--text-muted)' }}>{name}</dt>
+    <dd style={{ margin: 0, overflowWrap: 'anywhere' }}>{children}</dd>
+  </>
+);
 
 function LeadRow({ lead, open, apollo, onToggle, onDecide, onFollowUp, onSave, onEvent, meetingPeople, isAdmin }) {
   const [seq, setSeq] = useState(lead.sequence);
@@ -48,6 +62,35 @@ function LeadRow({ lead, open, apollo, onToggle, onDecide, onFollowUp, onSave, o
   const banned = lead.phrase_hits || [];
   const problem = banned.length ? 'Banned phrase' : lead.email_status === 'invalid' ? 'Email does not work' : lead.email_status === 'risky' ? 'Risky email' : null;
   const edit = (i, k, v) => setSeq(seq.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  const deciding = lead.status === 'to_approve';
+  const reading = deciding || lead.status === 'approved'; // the drafts are what matters until they go out
+  const status = lead.status.replace(/_/g, ' ');
+  const place = [lead.city, lead.country, lead.tier && `tier ${lead.tier}`].filter(Boolean).join(' · ');
+  const actions = isAdmin && !deciding && lead.status !== 'rejected' && (
+    <Section title="Next step">
+      {!CLOSED.includes(lead.status) && (
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          {(!lead.follow_up_status || (buys && !LOOKING.includes(lead.phone_status))) && (
+            <>
+              <button className="btn btn-secondary" style={btn} onClick={() => onFollowUp(lead, buys)}><Phone size={14} /> {buys ? `Get phone${lead.follow_up_status ? '' : ' and follow up'}` : 'Follow up by phone'}</button>
+              {buys && <span style={muted}>up to 9 Apollo credits</span>}
+            </>
+          )}
+          {lead.follow_up_status === 'open' && <button className="btn btn-secondary" style={btn} onClick={() => onFollowUp(lead, false, true)}><CheckCircle size={14} /> Mark called</button>}
+        </div>
+      )}
+      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '10px' }}>
+        <select className="form-control" aria-label="What happened" style={{ width: 'auto' }} value={eventType} onChange={e => setEventType(e.target.value)}>
+          {Object.entries(EVENT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+        {eventType !== 'meeting_booked' && <><input className="form-control" aria-label="Note" style={{ flex: '1 1 200px', width: 'auto' }} placeholder="What they said, or a note" value={detail} onChange={e => setDetail(e.target.value)} />
+        <button className="btn btn-secondary" style={btn} onClick={() => onEvent(lead, eventType, detail).then(ok => ok && setDetail(''))}>Record</button></>}
+      </div>
+      {eventType === 'meeting_booked' && (
+        <OutboundMeetingForm lead={lead} people={meetingPeople} onSave={(...a) => onEvent(...a).then(ok => { if (ok) setEventType('reply'); return ok; })} />
+      )}
+    </Section>
+  );
   return (
     <div style={line}>
       <button type="button" aria-expanded={open} onClick={onToggle} style={{ all: 'unset', cursor: 'pointer', boxSizing: 'border-box', width: '100%', ...row }}>
@@ -62,35 +105,49 @@ function LeadRow({ lead, open, apollo, onToggle, onDecide, onFollowUp, onSave, o
         </span>
       </button>
       {open && (
-        <div style={{ marginTop: '14px' }}>
-          <p style={text}><strong>Email:</strong> {lead.contact_email} <span style={muted}>({emailCheck(lead)})</span></p>
-          {(lead.phone || lead.phone_status) && (
-            <p style={text}><strong>Phone:</strong> {lead.phone ? <a href={`tel:${lead.phone.replace(/[^\d+]/g, '')}`}>{lead.phone}</a> : LOOKING.includes(lead.phone_status) ? 'being looked up on the Mac' : lead.phone_status === 'none' ? 'Apollo has none' : 'lookup failed'}
-              {lead.phone_note && <span style={{ ...muted, color: lead.phone ? TONE.warn : muted.color }}> {lead.phone_note}</span>}</p>
+        <div style={{ maxWidth: '760px', paddingBottom: '8px' }}>
+          {lead.reply_note && (
+            <Section title="Their reply">
+              <blockquote style={{ margin: 0, padding: '12px 16px', borderLeft: `3px solid ${TONE.ok}`, borderRadius: '0 8px 8px 0', background: 'rgba(74, 222, 128, 0.07)', fontSize: '1rem', lineHeight: 1.6, whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{lead.reply_note}</blockquote>
+            </Section>
           )}
-          {lead.follow_up_status && <p style={text}><strong>Follow-up:</strong> {lead.follow_up_status === 'in_leads' ? 'in the Leads section' : lead.follow_up_status === 'done' ? 'called' : `call on ${day(lead.follow_up_date)}`}</p>}
-          {lead.meeting && <p style={text}><strong>Meeting:</strong> {[meetingTime(lead.meeting.at), HOW[lead.meeting.how], lead.meeting.place, lead.meeting.phone].filter(Boolean).join(' · ')}</p>}
-          {lead.why_prospect && <p style={text}><strong>Why them:</strong> {lead.why_prospect}</p>}
-          {lead.signal && <p style={text}><strong>Why now:</strong> {lead.signal}</p>}
-          {lead.reply_note && <p style={{ ...text, whiteSpace: 'pre-line' }}><strong>Their reply:</strong> {lead.reply_note}</p>}
-          <p style={{ ...text, ...muted }}>
-            {[lead.status.replace(/_/g, ' '), lead.tier && `tier ${lead.tier}`, lead.city, lead.country, lead.last_event_at && `last activity ${when(lead.last_event_at)}`].filter(Boolean).join(' · ')}
-            {lead.source_urls.map((u, i) => <React.Fragment key={u}> · <a href={u} target="_blank" rel="noreferrer noopener">source {i + 1}</a></React.Fragment>)}
-          </p>
-          {banned.length > 0 && <p style={{ ...text, color: TONE.bad }}>This client never says {banned.map(b => `"${b}"`).join(', ')}. Reword it, then approve.</p>}
-          {seq.map((s, i) => (
-            <div key={i} style={{ margin: '14px 0' }}>
-              <div style={{ ...muted, marginBottom: '4px' }}>Email {i + 1}, day {s.day}</div>
-              {editable ? (
-                <>
-                  <input className="form-control" aria-label={`Email ${i + 1} subject`} style={{ marginBottom: '6px' }} value={s.subject} onChange={e => edit(i, 'subject', e.target.value)} />
-                  <textarea className="form-control" aria-label={`Email ${i + 1} text`} rows="6" value={s.body} onChange={e => edit(i, 'body', e.target.value)} />
-                </>
-              ) : (
-                <div style={{ whiteSpace: 'pre-wrap', fontSize: '0.85rem', overflowWrap: 'anywhere' }}><strong>{s.subject}</strong>{'\n'}{s.body}</div>
+          {actions}
+          <Section title="Details">
+            <dl style={{ display: 'grid', gridTemplateColumns: 'minmax(84px, max-content) minmax(0, 1fr)', gap: '8px 16px', margin: 0, fontSize: '0.9rem', lineHeight: 1.5 }}>
+              <Fact name="Email">{lead.contact_email} <span style={muted}>({emailCheck(lead)})</span></Fact>
+              {(lead.phone || lead.phone_status) && (
+                <Fact name="Phone">{lead.phone ? <a href={`tel:${lead.phone.replace(/[^\d+]/g, '')}`}>{lead.phone}</a> : LOOKING.includes(lead.phone_status) ? 'being looked up on the Mac' : lead.phone_status === 'none' ? 'Apollo has none' : 'lookup failed'}
+                  {lead.phone_note && <span style={{ ...muted, color: lead.phone ? TONE.warn : muted.color }}> {lead.phone_note}</span>}</Fact>
               )}
-            </div>
-          ))}
+              {lead.follow_up_status && <Fact name="Follow-up">{lead.follow_up_status === 'in_leads' ? 'in the Leads section' : lead.follow_up_status === 'done' ? 'called' : `call on ${day(lead.follow_up_date)}`}</Fact>}
+              {lead.meeting && <Fact name="Meeting">{[meetingTime(lead.meeting.at), HOW[lead.meeting.how], lead.meeting.place, lead.meeting.phone].filter(Boolean).join(' · ')}</Fact>}
+              {lead.why_prospect && <Fact name="Why them">{lead.why_prospect}</Fact>}
+              {lead.signal && <Fact name="Why now">{lead.signal}</Fact>}
+              <Fact name="Status">{status.charAt(0).toUpperCase() + status.slice(1)}{lead.last_event_at && <span style={muted}> · last activity {when(lead.last_event_at)}</span>}</Fact>
+              {place && <Fact name="Where">{place}</Fact>}
+              {lead.source_urls.length > 0 && <Fact name="Sources">{lead.source_urls.map((u, i) => <React.Fragment key={u}>{i > 0 && ' · '}<a href={u} target="_blank" rel="noreferrer noopener">source {i + 1}</a></React.Fragment>)}</Fact>}
+            </dl>
+          </Section>
+          {banned.length > 0 && <p style={{ ...text, color: TONE.bad }}>This client never says {banned.map(b => `"${b}"`).join(', ')}. Reword it, then approve.</p>}
+          {seq.length > 0 && (
+            <Section title={reading ? 'Emails' : `Emails (${seq.length})`}>
+              {seq.map((s, i) => (editable ? (
+                <div key={i} style={emailBox}>
+                  <div style={{ ...muted, marginBottom: '6px' }}>Email {i + 1} · day {s.day}</div>
+                  <input className="form-control" aria-label={`Email ${i + 1} subject`} style={{ marginBottom: '6px' }} value={s.subject} onChange={e => edit(i, 'subject', e.target.value)} />
+                  <textarea className="form-control" aria-label={`Email ${i + 1} text`} rows="8" style={{ lineHeight: 1.6 }} value={s.body} onChange={e => edit(i, 'body', e.target.value)} />
+                </div>
+              ) : (
+                <details key={i} style={emailBox} open={reading}>
+                  <summary style={{ cursor: 'pointer', overflowWrap: 'anywhere' }}>
+                    <strong style={{ fontSize: '0.9rem' }}>{s.subject}</strong>
+                    <span style={muted}> · email {i + 1}, day {s.day}{i < (lead.send_step || 0) ? ' · sent' : ''}</span>
+                  </summary>
+                  <div style={{ marginTop: '10px', whiteSpace: 'pre-wrap', fontSize: '0.9rem', lineHeight: 1.6, overflowWrap: 'anywhere' }}>{s.body}</div>
+                </details>
+              )))}
+            </Section>
+          )}
           {editable && (
             <label style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', fontSize: '0.85rem', margin: '4px 0 12px' }}>
               <input type="checkbox" checked={followUp} onChange={e => setFollowUp(e.target.checked)} />
@@ -104,26 +161,6 @@ function LeadRow({ lead, open, apollo, onToggle, onDecide, onFollowUp, onSave, o
               <button className="btn btn-secondary" style={btn} onClick={() => onDecide(lead, 'reject')}><XCircle size={14} /> Reject</button>
               {edited && <button className="btn btn-secondary" style={btn} onClick={() => onSave(lead, seq)}>Save edits</button>}
             </div>
-          )}
-          {isAdmin && lead.status !== 'to_approve' && !CLOSED.includes(lead.status) && (
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '10px' }}>
-              {(!lead.follow_up_status || (buys && !LOOKING.includes(lead.phone_status))) && (
-                <button className="btn btn-secondary" style={btn} onClick={() => onFollowUp(lead, buys)}><Phone size={14} /> {buys ? `Get phone${lead.follow_up_status ? '' : ' and follow up'} (up to 9 credits)` : 'Follow up by phone'}</button>
-              )}
-              {lead.follow_up_status === 'open' && <button className="btn btn-secondary" style={btn} onClick={() => onFollowUp(lead, false, true)}><CheckCircle size={14} /> Mark called</button>}
-            </div>
-          )}
-          {isAdmin && !['to_approve', 'rejected'].includes(lead.status) && (
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '10px' }}>
-              <select className="form-control" aria-label="What happened" style={{ width: 'auto' }} value={eventType} onChange={e => setEventType(e.target.value)}>
-                {Object.entries(EVENT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-              </select>
-              {eventType !== 'meeting_booked' && <><input className="form-control" aria-label="Note" style={{ flex: '1 1 200px', width: 'auto' }} placeholder="What they said, or a note" value={detail} onChange={e => setDetail(e.target.value)} />
-              <button className="btn btn-secondary" style={btn} onClick={() => onEvent(lead, eventType, detail).then(ok => ok && setDetail(''))}>Record</button></>}
-            </div>
-          )}
-          {isAdmin && eventType === 'meeting_booked' && !['to_approve', 'rejected'].includes(lead.status) && (
-            <OutboundMeetingForm lead={lead} people={meetingPeople} onSave={(...a) => onEvent(...a).then(ok => { if (ok) setEventType('reply'); return ok; })} />
           )}
         </div>
       )}
