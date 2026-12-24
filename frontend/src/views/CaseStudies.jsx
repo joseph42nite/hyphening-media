@@ -10,6 +10,7 @@ import { usePageData } from '../lib/pageData.js';
 import { caseStudyByline, caseStudySchema } from '../data/blogAuthors.js';
 import { formatDate } from '../formatDate.js';
 import { replaceTables } from '../lib/markdownTable.js';
+import { articleBody } from '../lib/articleBody.js';
 
 const API_BASE = import.meta.env.VITE_API_URL || '';
 
@@ -34,7 +35,7 @@ function renderMarkdown(md) {
     .replace(/^#### (.+)$/gm, '<h4 class="blog-h4">$1</h4>')
     .replace(/^### (.+)$/gm, '<h3 class="blog-h3">$1</h3>')
     .replace(/^## (.+)$/gm, '<h2 class="blog-h2">$1</h2>')
-    .replace(/^# (.+)$/gm, '<h1 class="blog-h1">$1</h1>')
+    .replace(/^# (.+)$/gm, '<h2 class="blog-h2">$1</h2>')
     .replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>')
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(/\*(.+?)\*/g, '<em>$1</em>')
@@ -438,7 +439,7 @@ function CaseStudyDetail() {
 
           <div
             className="blog-article-prose"
-            dangerouslySetInnerHTML={{ __html: renderMarkdown(post.content) }}
+            dangerouslySetInnerHTML={{ __html: renderMarkdown(articleBody(post.content, post.title)) }}
           />
 
           {galleryImages.length > 0 && (
