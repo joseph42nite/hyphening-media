@@ -242,9 +242,9 @@ function CapabilityDetail({ slug }) {
             <div className="capability-sec-heading">
               <span className="capability-sec-k">
                 <Cpu size={15} style={{ verticalAlign: 'middle', marginRight: '6px', color: '#e0231c' }} />
-                TOOLING & INFRASTRUCTURE
+                TOOLS
               </span>
-              <h2 className="capability-sec-title">Production Stack</h2>
+              <h2 className="capability-sec-title">What do we work with?</h2>
             </div>
 
             <div className="capability-stack-pills">
@@ -261,9 +261,9 @@ function CapabilityDetail({ slug }) {
             <div className="capability-sec-heading">
               <span className="capability-sec-k">
                 <Sparkles size={15} style={{ verticalAlign: 'middle', marginRight: '6px', color: '#e0231c' }} />
-                DEEP DIVE
+                OUR APPROACH
               </span>
-              <h2 className="capability-sec-title">The Hyphening Standard</h2>
+              <h2 className="capability-sec-title">How we think about it</h2>
             </div>
 
             <div
@@ -314,10 +314,10 @@ function CapabilityDetail({ slug }) {
           {/* Bottom Partnership Box */}
           <div className="capability-cta-box">
             <div className="capability-cta-content">
-              <span className="capability-cta-badge">INTEGRATE THIS DISCIPLINE</span>
-              <h3 className="capability-cta-title">Ready to deploy {pillar.title} into your growth engine?</h3>
+              <span className="capability-cta-badge">WORK WITH US</span>
+              <h3 className="capability-cta-title">Want to talk about {pillar.title}?</h3>
               <p className="capability-cta-desc">
-                Partner with Hyphening Media for full-spectrum execution with zero overhead. Let's discuss your targets.
+                Tell us the number you want to move and we'll reply within 24 hours.
               </p>
             </div>
             <a
@@ -400,7 +400,7 @@ function CapabilitiesListing() {
     <div className="landing-root blog-root">
       <SEOHead
         title="Nine Pillars of Growth — Hyphening Media Capabilities"
-        description="Nine core disciplines engineered for full-spectrum execution, viral distribution, and real enterprise ROI — from cinema production to custom software."
+        description="Nine services for D2C, B2B, F&B and healthcare brands: content, video, social media, web, apps, analytics, campaigns, branding and PR, from one Bengaluru team."
         canonicalUrl="https://hypheningmedia.com/capabilities"
       />
 
@@ -418,7 +418,7 @@ function CapabilitiesListing() {
             Our <span className="blog-title-accent">Capabilities</span>
           </h1>
           <p className="blog-hero-desc">
-            Nine core disciplines engineered for full-spectrum execution, viral distribution, and real enterprise ROI — from cinema production to custom software.
+            Nine services for D2C, B2B, F&B and healthcare brands: content, video, social media, web, apps, analytics, campaigns, branding and PR, from one Bengaluru team.
           </p>
         </div>
       </header>
@@ -433,10 +433,10 @@ function CapabilitiesListing() {
         {/* Global CTA Section */}
         <div className="capabilities-bottom-cta">
           <div className="capabilities-bottom-cta-inner">
-            <span className="capability-cta-badge">ARCHITECT YOUR ENGINE</span>
-            <h2>Execute across all nine pillars seamlessly.</h2>
+            <span className="capability-cta-badge">WORK WITH US</span>
+            <h2>Take one service, or have one team run them all.</h2>
             <p>
-              Whether you need end-to-end management or surgical execution in a single discipline, our team delivers predictable, high-impact growth.
+              Tell us what you want marketing to deliver. We'll suggest where to start and what to leave out.
             </p>
             <div style={{ marginTop: '24px' }}>
               <a href="/#eternity" className="capability-cta-btn">

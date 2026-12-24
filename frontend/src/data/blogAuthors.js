@@ -84,6 +84,35 @@ export function articleSchema(post) {
   };
 }
 
+// Case studies are signed with a first name in the dashboard. Full names and
+// roles match the team section on the homepage (server.js).
+const CASE_STUDY_AUTHORS = {
+  joseph: { name: 'Joseph George', jobTitle: 'CEO' },
+  deepanjan: { name: 'Deepanjan Sarkar', jobTitle: 'COO' },
+};
+
+const caseStudyAuthor = (writtenBy) => CASE_STUDY_AUTHORS[String(writtenBy || '').trim().toLowerCase()];
+
+export function caseStudyByline(writtenBy) {
+  const known = caseStudyAuthor(writtenBy);
+  return known ? { name: known.name, role: `${known.jobTitle} · Hyphening Media` } : authorByline(writtenBy);
+}
+
+export function caseStudySchema(study) {
+  const known = caseStudyAuthor(study.written_by);
+  const url = `${SITE}/case-studies/${study.slug}`;
+  const schema = {
+    ...articleSchema({ ...study, excerpt: study.summary, author: known?.name || study.written_by }),
+    '@type': 'Article',
+    mainEntityOfPage: { '@type': 'WebPage', '@id': url },
+    url,
+  };
+  if (known) schema.author = { ...schema.author, jobTitle: known.jobTitle };
+  if (schema.image?.startsWith('/')) schema.image = `${SITE}${schema.image}`;
+  if (study.client_name) schema.about = { '@type': 'Organization', name: study.client_name };
+  return schema;
+}
+
 // Visible "Updated" date only when it differs from the publish day.
 export function wasUpdated(post) {
   const p = toIso(post.published_at);
