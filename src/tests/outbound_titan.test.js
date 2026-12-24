@@ -312,12 +312,21 @@ describe('mailboxes', () => {
     expect(a.from).toContain('Omkar R');
     expect(a.text).toMatch(/\n\nOmkar R, Sales lead\n[^\n]+\nMumbai 400001/);
     expect(a.text).not.toContain('Shared');
-    expect(titan.buildEmail(c, l, box(second.id), 1).text).toContain(`\n\nEugene F\n${db.prepare('SELECT name FROM crm_clients WHERE id = ?').get(c).name}\nMumbai`);
+    expect(titan.buildEmail(c, l, box(second.id), 1).text).toContain(`\n\nEugene F\n${db.prepare('SELECT name FROM crm_clients WHERE id = ?').get(c).name} · mainco.test\nMumbai`);
     titan.saveMailbox(c, { is_active: 0 }, mb);
     expect(box(mb).from_title).toBe('Sales lead');
     titan.saveMailbox(c, { from_title: '' }, mb);
     expect(box(mb).from_title).toBeNull();
     expect(ob.emailFooter(ob.getOutboundSettings(c))).toContain('Shared Name, Shared Role');
+  });
+  it('shows the website next to the company as plain words, and leaves it out when none is saved', () => {
+    const { c } = setup();
+    db.prepare("UPDATE crm_clients SET name = 'X Ltd', website_url = 'https://www.xltd.test/' WHERE id = ?").run(c);
+    const footer = ob.emailFooter(ob.getOutboundSettings(c), { name: 'Asha' });
+    expect(footer).toContain('Asha\nX Ltd · xltd.test\nMumbai 400001');
+    expect(titan.emailHtml('Hi', footer)).not.toContain('<a ');
+    db.prepare('UPDATE crm_clients SET website_url = NULL WHERE id = ?').run(c);
+    expect(ob.emailFooter(ob.getOutboundSettings(c), { name: 'Asha' })).toContain('Asha\nX Ltd\nMumbai');
   });
   it('works with any provider and never connects without TLS', () => {
     const { c, mb } = setup();

@@ -557,7 +557,9 @@ export function listEvents(clientId, limit = 50) {
  * for another sending tool) it is the name and role from Outbound setup.
  */
 export function emailFooter(settings, sender = { name: settings.sender_name, title: settings.sender_title }) {
-  const company = settings.client_id ? db.prepare('SELECT name FROM crm_clients WHERE id = ?').get(settings.client_id)?.name : null;
+  const client = settings.client_id ? db.prepare('SELECT name, website_url FROM crm_clients WHERE id = ?').get(settings.client_id) : null;
+  // The website is plain words, not a link: the first email carries no links.
+  const company = [client?.name, normDomain(client?.website_url)].filter(Boolean).join(' · ');
   return [sender.name && `${sender.name}${sender.title ? `, ${sender.title}` : ''}`,
     company, settings.postal_address, settings.opt_out_text || 'Not relevant? Reply "unsubscribe" and I won\'t email again.'].filter(Boolean).join('\n');
 }
