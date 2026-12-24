@@ -45,6 +45,7 @@ import * as coverQueue from './lib/coverQueue.mjs';
 import { loadManifest } from './lib/deployManifest.mjs';
 import { readRepoPosts } from './lib/repoBlog.mjs';
 import { writerBriefSection, tabooHits, tabooBlockers } from './lib/writerBrief.mjs';
+import { countLongDashes, fixLongDashes, fixLongDashesDeep } from './lib/longDashes.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..');
@@ -145,7 +146,7 @@ function buildPrompt(job, livePosts) {
     '1. `blog-cannibalization`-style check: compare the topic with the live posts below; if it overlaps one, take a clearly different angle and say which in evidence.',
     '2. `blog-brief`: real WebSearch, then WebFetch the top 3-5 ranking pages (headings, length, gaps) and People Also Ask.',
     '3. `blog-outline`: link 2-4 of the LIVE posts below and one service/treatment page on the client\'s site. Write these internal links as root-relative paths (`/blog/some-post`), not full URLs.',
-    `4. \`blog-write\` in the voice above, answer-first, about 1,000-1,500 words${p.blog_languages?.length > 1 ? ', in English (translations are separate)' : ''}.`,
+    `4. \`blog-write\` in the voice above, answer-first, about 1,000-1,500 words${p.blog_languages?.length > 1 ? ', in English (translations are separate)' : ''}. Never use a long dash (—), in the post or in meta.json: use a comma, a colon or a full stop.`,
     '5. `blog-factcheck`: every statistic and factual claim has a real source you opened, cited INLINE where the claim is, as a Markdown link (`[Source name](https://...)`). Prefer primary and official sources; use at least 3. No invented numbers, quotes, credentials or first-hand experience.',
     healthcare ? `6. Healthcare compliance: read "${path.join(VAULT, 'Shared/Healthcare Advertising Compliance.md')}" and follow it. No health, efficacy or before/after claims without a source. No guarantees.` : '6. (General client: no compliance step beyond honesty.)',
     '7. `blog-seo-check`: title, meta title (60 chars max), meta description (155 chars max), one H1, logical H2s, slug, alt text.',
@@ -273,6 +274,11 @@ async function runJob(job) {
     } catch {
       return fail(`the run did not write post.md and meta.json. Last output: ${res.out.trim().slice(-300)}`);
     }
+    // Fixed here rather than trusted to the prompt, before anything is scored.
+    const dashes = countLongDashes(body) + countLongDashes(JSON.stringify(meta));
+    body = fixLongDashes(body);
+    meta = fixLongDashesDeep(meta);
+    if (dashes) await log(job.run_id, `Took out ${dashes} long dash${dashes === 1 ? '' : 'es'}.`);
     if (!meta.title || body.trim().length < 1500) return fail('post.md is missing or too short');
 
     const blockers = Array.isArray(meta.blockers) ? meta.blockers.filter(Boolean).map(String) : [];

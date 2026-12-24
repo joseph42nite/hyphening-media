@@ -11,6 +11,7 @@ import { caseStudyByline, caseStudySchema } from '../data/blogAuthors.js';
 import { formatDate } from '../formatDate.js';
 import { replaceTables } from '../lib/markdownTable.js';
 import { articleBody } from '../lib/articleBody.js';
+import { siteTitle } from '../lib/siteTitle.js';
 
 const API_BASE = import.meta.env.VITE_API_URL || '';
 
@@ -199,8 +200,8 @@ function CaseStudiesListing() {
   return (
     <div className="landing-root blog-root">
       <SEOHead
-        title="Case Studies — Hyphening Media | Client Results"
-        description="Real client results from Hyphening Media — brand growth, content engines, and measurable performance gains."
+        title="Case Studies and Client Results | Hyphening Media"
+        description="Real client results from Hyphening Media: brand growth, content engines, and measurable performance gains."
         canonicalUrl="https://hypheningmedia.com/case-studies"
       />
 
@@ -374,7 +375,7 @@ function CaseStudyDetail() {
   return (
     <div className="landing-root blog-root blog-article-root">
       <SEOHead
-        title={`${post.title} — Hyphening Media Case Study`}
+        title={siteTitle(post.title, ' Case Study')}
         description={post.summary || ''}
         canonicalUrl={`https://hypheningmedia.com/case-studies/${post.slug}`}
         ogImage={post.cover_image_url}
