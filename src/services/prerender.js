@@ -18,6 +18,7 @@
 import db from '../../database.js';
 import { PILLARS_LIST, PILLARS_BY_SLUG } from '../../frontend/src/data/pillarsData.js';
 import { tableHtml } from '../../frontend/src/lib/markdownTable.js';
+import { articleBody } from '../../frontend/src/lib/articleBody.js';
 import { CAPABILITIES_UPDATED } from '../../frontend/src/data/capabilityContent.js';
 import { articleSchema, authorByline, caseStudyByline, caseStudySchema, wasUpdated } from '../../frontend/src/data/blogAuthors.js';
 
@@ -107,7 +108,7 @@ function blogPost(slug) {
 <p>By ${escapeHtml(authorByline(p.author).name)}${p.category ? ` · ${escapeHtml(p.category)}` : ''}`
     + `${published ? ` · Published <time datetime="${published}">${published}</time>` : ''}`
     + `${wasUpdated(p) ? ` · Updated <time datetime="${updated}">${updated}</time>` : ''}</p>
-${p.excerpt ? `<p><strong>${escapeHtml(p.excerpt)}</strong></p>\n` : ''}${markdownToHtml(p.content)}
+${p.excerpt ? `<p><strong>${escapeHtml(p.excerpt)}</strong></p>\n` : ''}${markdownToHtml(articleBody(p.content, p.title))}
 </article>
 <p><a href="/blog">More articles from Hyphening Media</a></p>`);
 }
@@ -137,7 +138,7 @@ function caseStudy(slug) {
 <p>By ${escapeHtml(caseStudyByline(c.written_by).name)}`
     + `${published ? ` · Published <time datetime="${published}">${published}</time>` : ''}`
     + `${wasUpdated(c) ? ` · Updated <time datetime="${updated}">${updated}</time>` : ''}</p>
-${c.client_name ? `<p>Client: ${escapeHtml(c.client_name)}</p>\n` : ''}${c.summary ? `<p><strong>${escapeHtml(c.summary)}</strong></p>\n` : ''}${markdownToHtml(c.content)}
+${c.client_name ? `<p>Client: ${escapeHtml(c.client_name)}</p>\n` : ''}${c.summary ? `<p><strong>${escapeHtml(c.summary)}</strong></p>\n` : ''}${markdownToHtml(articleBody(c.content, c.title))}
 </article>
 <p><a href="/case-studies">All case studies</a></p>`);
 }
