@@ -1300,7 +1300,7 @@ router.get('/:token/outbound-setup', portalAuth, (req, res) => {
     res.json({
       settings: getOutboundSettings(req.portalClient.id), website_url: req.portalClient.website_url,
       do_not_contact: { count: entries.length, customers: entries.filter((e) => e.reason === 'customer').length },
-      options: { mailbox_providers: MAILBOX_PROVIDERS, sending_tools: SENDING_TOOLS, booking_methods: BOOKING_METHODS, data_sources: DATA_SOURCES, default_excluded: DEFAULT_EXCLUDED },
+      options: { mailbox_providers: MAILBOX_PROVIDERS, sending_tools: SENDING_TOOLS, booking_methods: BOOKING_METHODS, data_sources: DATA_SOURCES.filter((d) => d !== 'apollo'), default_excluded: DEFAULT_EXCLUDED },
     });
   } catch (err) {
     console.error('[PORTAL] Get outbound setup error:', err.message);
@@ -1311,7 +1311,13 @@ router.get('/:token/outbound-setup', portalAuth, (req, res) => {
 router.put('/:token/outbound-setup', portalAuth, (req, res) => {
   try {
     if (!outboundOn(req, res)) return;
-    const r = saveOutboundSettings(req.portalClient.id, req.body || {}, 'client portal');
+    // Apollo spends the agency's credits, so the client's form can't switch it on or off or change its search.
+    const { apollo_titles: _t, apollo_keywords: _k, apollo_locations: _l, apollo_credit_limit: _c, named_only: _n, ...input } = req.body || {};
+    if (input.data_sources !== undefined) {
+      const keep = getOutboundSettings(req.portalClient.id).data_sources.includes('apollo') ? ['apollo'] : [];
+      input.data_sources = [...[].concat(input.data_sources).filter((d) => d !== 'apollo'), ...keep];
+    }
+    const r = saveOutboundSettings(req.portalClient.id, input, 'client portal');
     if (r.status !== 200) return res.status(r.status).json({ error: r.error });
     logAction({ action: 'outbound_settings_save', entityType: 'outbound_settings', entityId: req.portalClient.id, diff: { keys: Object.keys(req.body || {}), by: 'client portal' }, ip: req.ip });
     res.json({ success: true, settings: r.settings });

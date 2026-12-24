@@ -40,6 +40,7 @@ import csvExportRoutes from './src/routes/csvExport.js';
 import marketingRoutes from './src/routes/marketing.js';
 import portalRoutes from './src/routes/portal.js';
 import webhookRoutes from './src/routes/webhooks.js';
+import { pageDataScript } from './src/services/publicContent.js';
 import blogRoutes from './src/routes/blog.js';
 import caseStudiesRoutes from './src/routes/caseStudies.js';
 import integrationsRoutes from './src/routes/integrations.js';
@@ -70,7 +71,7 @@ import { DUPLICATE_POST_REDIRECTS } from './src/data/blogDuplicateRedirects.js';
 import { initScheduler } from './src/services/scheduler.js';
 import { attachMacConnector } from './src/services/macConnector.js';
 import { PILLARS_BY_SLUG } from './frontend/src/data/pillarsData.js';
-import { prerenderPath, isKnownPath, NOT_FOUND_HTML, blogPostJsonLd, injectSocialMeta, videoJsonLd } from './src/services/prerender.js';
+import { prerenderPath, isKnownPath, NOT_FOUND_HTML, articleJsonLd, injectSocialMeta, videoJsonLd } from './src/services/prerender.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -749,9 +750,12 @@ if (IS_PROD || fs.existsSync(frontendPath)) {
         if (crawlerHtml) updatedHtml = updatedHtml.replace(/<div id="root">[\s\S]*?<\/main>/, () => `<div id="root">\n      ${crawlerHtml}`);
         const capabilityLd = capabilityJsonLd(cleanPath, canonicalUrl);
         if (capabilityLd) updatedHtml = updatedHtml.replace('</head>', `  ${capabilityLd}\n</head>`);
-        // Article/Person JSON-LD for blog posts (recs 1970, 1971).
-        const articleJsonLd = blogPostJsonLd(cleanPath);
-        if (articleJsonLd) updatedHtml = updatedHtml.replace('</head>', `  ${articleJsonLd}\n</head>`);
+        // Article/Person JSON-LD for blog posts and case studies (recs 1970, 1971).
+        const articleLd = articleJsonLd(cleanPath);
+        if (articleLd) updatedHtml = updatedHtml.replace('</head>', () => `  ${articleLd}\n</head>`);
+        // The article itself, so the page needs no API call to render.
+        const pageData = pageDataScript(cleanPath);
+        if (pageData) updatedHtml = updatedHtml.replace('</body>', () => `  ${pageData}\n</body>`);
       }
       const videoLd = onAdminHost ? '' : videoJsonLd(cleanPath);
       if (videoLd) updatedHtml = updatedHtml.replace('</head>', () => `  ${videoLd}\n</head>`);

@@ -5,7 +5,7 @@
 // both read the same words. Only add claims or numbers we can back up.
 
 // Bump when the copy on the capability pages changes.
-export const CAPABILITIES_UPDATED = '2026-12-21';
+export const CAPABILITIES_UPDATED = '2026-12-24';
 
 const DENTALCHEMY = '/case-studies/how-we-competed-with-large-corporate-chains-on-google-ads-the-dentalchemy-case-study';
 const DR_DIVYA = '/case-studies/how-dr-divya-sharma-became-chatgpts-top-answer-for-best-dermatologist-in-whitefield';
@@ -95,6 +95,7 @@ export const CAPABILITY_CONTENT = {
     ],
     caseStudy: { href: DENTALCHEMY, label: 'DentAlchemy case study', text: 'For a single-branch dental clinic, we replaced a slow landing page with mobile-first pages and gave every form fill a fixed place to land.' },
     related: [
+      ['D2C marketing agency in Bengaluru', '/landing-pages/d2c-marketing-agency-bengaluru'],
       ['Shopify or a custom website: how D2C brands should decide', '/blog/shopify-vs-custom-website-how-d2c-brands-should-decide'],
       ['What to fix on a landing page before spending more on ads', '/blog/d2c-landing-page-optimization-fix-before-spending-more-on-ads'],
     ],
@@ -152,6 +153,7 @@ export const CAPABILITY_CONTENT = {
     ],
     caseStudy: { href: DENTALCHEMY, label: 'DentAlchemy case study', text: 'A single dental clinic was competing with national chains on Google Ads. We rebuilt tracking, made mobile-first landing pages and split the account into 9+ ad sets, each aimed at one type of search.' },
     related: [
+      ['D2C marketing agency in Bengaluru', '/landing-pages/d2c-marketing-agency-bengaluru'],
       ['Meta ads creative testing: a framework for D2C brands', '/blog/meta-ads-creative-testing-framework-d2c-brands'],
       ['Conversion campaigns or reach: what performance should mean', '/blog/conversion-optimized-campaigns-vs-reach-what-performance-should-actually-mean'],
     ],

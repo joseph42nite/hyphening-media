@@ -15,6 +15,9 @@ const PROVIDER = { godaddy: 'GoDaddy', titan: 'Titan', google: 'Google Workspace
 const TOOL = { manual: 'None yet (export a list and send by hand)', titan: 'Ops Center (automatic): sends from your own mailboxes and reads replies', instantly: 'Instantly', smartlead: 'Smartlead', other: 'Other' };
 const BOOKING = { own_tool: 'Our own booking tool', booking_link: 'A booking link', reply_only: 'They reply, we arrange it' };
 const SOURCE = { directories: 'Industry directories and associations', dataforseo: 'Business listings (DataForSEO)', apollo: 'Apollo', manual: 'A list we provide' };
+// Places can have a comma in them ("Bengaluru, India"), so these go one per line.
+const asText = (s) => ({ ...s, sending_domains: lines(s.sending_domains), target_countries: lines(s.target_countries), excluded_countries: lines(s.excluded_countries),
+  apollo_titles: lines(s.apollo_titles), apollo_keywords: lines(s.apollo_keywords), apollo_locations: (s.apollo_locations || []).join('\n') });
 const lines = (a) => (Array.isArray(a) ? a.join(', ') : a || '');
 
 export default function OutboundSetupForm({ settingsPath, customersPath, variant = 'portal', showToast = () => {} }) {
@@ -38,8 +41,7 @@ export default function OutboundSetupForm({ settingsPath, customersPath, variant
   const load = useCallback(async () => {
     const d = await call(settingsPath);
     setData(d);
-    const s = d.settings;
-    setForm({ ...s, sending_domains: lines(s.sending_domains), target_countries: lines(s.target_countries), excluded_countries: lines(s.excluded_countries) });
+    setForm(asText(d.settings));
   }, [call, settingsPath]);
   useEffect(() => { load().catch(err => showToast(err.message, 'error')); }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -47,8 +49,7 @@ export default function OutboundSetupForm({ settingsPath, customersPath, variant
     setBusy('save');
     try {
       const d = await call(settingsPath, { method: 'PUT', body: JSON.stringify(form) });
-      const s = d.settings;
-      setForm({ ...s, sending_domains: lines(s.sending_domains), target_countries: lines(s.target_countries), excluded_countries: lines(s.excluded_countries) });
+      setForm(asText(d.settings));
       showToast('Outbound setup saved', 'success');
     } catch (err) { showToast(err.message, 'error'); } finally { setBusy(null); }
   };
@@ -70,6 +71,7 @@ export default function OutboundSetupForm({ settingsPath, customersPath, variant
   const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' };
   const dnc = data?.do_not_contact;
   const opt = data.options;
+  const apollo = (form.data_sources || []).includes('apollo');
 
   return (
     <div className={ui.card} style={{ padding: portal ? '24px' : '0', display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: portal ? 0 : '16px' }}>
@@ -150,7 +152,7 @@ export default function OutboundSetupForm({ settingsPath, customersPath, variant
 
       <div style={grid}>
         <div><label style={label}>Postal address for the footer</label><textarea className={ui.input} rows="2" style={{ width: '100%' }} {...f('postal_address')} /><span style={hint}>Required in commercial email in many countries.</span></div>
-        <div><label style={label}>Opt-out line (optional)</label><textarea className={ui.input} rows="2" style={{ width: '100%' }} placeholder={'Not relevant? Reply "no" and I won\'t email again.'} {...f('opt_out_text')} /></div>
+        <div><label style={label}>Opt-out line (optional)</label><textarea className={ui.input} rows="2" style={{ width: '100%' }} placeholder={'Not relevant? Reply "unsubscribe" and I won\'t email again.'} {...f('opt_out_text')} /></div>
       </div>
 
       <div>
@@ -167,10 +169,34 @@ export default function OutboundSetupForm({ settingsPath, customersPath, variant
         <textarea className={ui.input} rows="2" style={{ width: '100%' }} placeholder="Associations, directories, trade shows or lists worth mining" {...f('lead_source_notes')} />
       </div>
 
+      {!portal && apollo && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '14px', border: '1px solid var(--border-color)', borderRadius: '8px' }}>
+          <div>
+            <strong style={{ fontSize: '0.85rem' }}>Apollo search</strong>
+            <span style={hint}>Find prospects gets named people from Apollo instead of searching the web. Searching is free; each work email costs 1 credit.</span>
+          </div>
+          <div style={grid}>
+            <div><label style={label} htmlFor="ob-ap-titles">Job titles</label><textarea id="ob-ap-titles" className={ui.input} rows="3" style={{ width: '100%' }} placeholder="Owner, Managing director, Air freight manager" {...f('apollo_titles')} /><span style={hint}>Separate with commas.</span></div>
+            <div><label style={label} htmlFor="ob-ap-keywords">Keywords</label><textarea id="ob-ap-keywords" className={ui.input} rows="3" style={{ width: '100%' }} placeholder="air freight, freight forwarding" {...f('apollo_keywords')} /><span style={hint}>What the company does. Up to 8, separated with commas; each is searched on its own.</span></div>
+          </div>
+          <div style={grid}>
+            <div><label style={label} htmlFor="ob-ap-locations">Company locations (optional)</label><textarea id="ob-ap-locations" className={ui.input} rows="2" style={{ width: '100%' }} placeholder={'Bengaluru, India\nMumbai, India'} {...f('apollo_locations')} /><span style={hint}>One per line. Empty: the countries to target.</span></div>
+            <div><label style={label} htmlFor="ob-ap-credits">Most email credits per run</label><input id="ob-ap-credits" type="number" min="1" max="50" className={ui.input} style={{ width: '100%' }} {...f('apollo_credit_limit')} /><span style={hint}>Phone numbers are extra: up to 9 credits each, only for leads you choose to follow up, at most 5 per run.</span></div>
+          </div>
+        </div>
+      )}
+
       {!portal && (
-        <div style={{ maxWidth: '240px' }}>
-          <label style={label}>New prospects per run</label>
-          <input type="number" min="1" max="50" className={ui.input} style={{ width: '100%' }} {...f('weekly_new_prospects')} />
+        <div style={grid}>
+          <div>
+            <label style={label} htmlFor="ob-per-run">New prospects per run</label>
+            <input id="ob-per-run" type="number" min="1" max="50" className={ui.input} style={{ width: '100%' }} {...f('weekly_new_prospects')} />
+            {apollo && <span style={hint}>With Apollo on, a run stops at the lower of this and the email credits.</span>}
+          </div>
+          <label style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', fontSize: '0.8rem', paddingTop: '20px' }}>
+            <input type="checkbox" checked={!!form.named_only} onChange={e => setForm({ ...form, named_only: e.target.checked })} />
+            <span><b>Named contacts only</b><span style={hint}>Skips info@, sales@ and leads with no person's name, from Find prospects and imported sheets.</span></span>
+          </label>
         </div>
       )}
 
