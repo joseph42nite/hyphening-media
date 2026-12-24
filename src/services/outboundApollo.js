@@ -35,6 +35,10 @@ function brandOf(domain) {
 }
 const sameCompany = (a, b) => a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`) || (!!brandOf(a) && brandOf(a) === brandOf(b));
 
+/** Websites and mail domains of the companies that are already this client's leads. */
+const leadDomains = (clientId) => [...new Set(db.prepare('SELECT domain, contact_email FROM outbound_leads WHERE client_id = ?').all(clientId)
+  .flatMap((l) => [normDomain(l.domain), normDomain(l.contact_email)]).filter((d) => d && !FREE_MAIL.test(d)))];
+
 /** Why someone Apollo returned can't be a lead, or null. */
 export function personProblem(clientId, p, settings = getOutboundSettings(clientId)) {
   const email = normEmail(p.email);
@@ -49,6 +53,8 @@ export function personProblem(clientId, p, settings = getOutboundSettings(client
   const where = country(p.country);
   if (where && settings.excluded_countries.some((c) => country(c) === where)) return `excluded country (${p.country})`;
   if (where && settings.target_countries.length && !settings.target_countries.some((c) => country(c) === where)) return `outside the target countries (${p.country})`;
+  const known = leadDomains(clientId);
+  if (known.includes(mail) || known.includes(site)) return 'company already a lead';
   return contactBlock(clientId, email, site || mail);
 }
 
@@ -66,6 +72,7 @@ export function apolloJob(clientId, wanted) {
     want: Math.min(wanted, s.apollo_credit_limit),
     seen_ids: db.prepare("SELECT apollo_id FROM outbound_apollo_people WHERE client_id = ? AND (status != 'not_fit' OR created_at > datetime('now', ?))").all(clientId, `-${NOT_FIT_DAYS} days`).map((r) => r.apollo_id),
     known_companies: db.prepare('SELECT DISTINCT company FROM outbound_leads WHERE client_id = ?').all(clientId).map((r) => r.company),
+    known_domains: leadDomains(clientId),
     ready: readyPeople(clientId).map(forWorker),
   };
 }

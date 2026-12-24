@@ -5,6 +5,7 @@ import db from '../../database.js';
 import * as ob from '../services/coldOutbound.js';
 import * as growth from '../services/growth.js';
 import { approveLead, finishFollowUp, startFollowUp, PHONES_PER_RUN } from '../services/outboundFollowUps.js';
+import { personProblem } from '../services/outboundApollo.js';
 import { importLeads, _setResolver } from '../services/outboundImport.js';
 import { saveBrain } from '../services/clientBrain.js';
 import { executeEvent } from '../routes/webhooks.js';
@@ -25,7 +26,8 @@ function fakeApollo(people, { phones = {} } = {}) {
     const route = u.pathname.replace('/api/v1', '');
     calls.push({ route, method: opts.method, query: u.searchParams, body: opts.body ? JSON.parse(opts.body) : null, headers: opts.headers });
     if (route === '/mixed_people/api_search') {
-      return json(200, { people: people.map((p) => ({ id: p.id, first_name: p.name.split(' ')[0], title: p.title, organization: { name: p.company } })) });
+      const at = u.searchParams.getAll('q_organization_domains_list[]');
+      return json(200, { people: people.filter((p) => !at.length || at.includes(p.domain)).map((p) => ({ id: p.id, first_name: p.name.split(' ')[0], title: p.title, organization: { name: p.company } })) });
     }
     if (route === '/people/bulk_match') {
       const ids = calls.at(-1).body.details.map((d) => d.id);
@@ -103,7 +105,7 @@ describe('a prospects run through Apollo', () => {
     const a = fakeApollo(people);
     const r = await run(f16s, 'outbound_prospects', a, fakeClaude({ pick: (c) => c.company !== 'Pet Shop' }));
     expect(r).toMatchObject({ status: 'done', error: null });
-    const search = a.calls.find((c) => c.route === '/mixed_people/api_search').query;
+    const search = a.calls.findLast((c) => c.route === '/mixed_people/api_search').query;
     expect(search.getAll('contact_email_status[]')).toEqual(['verified']);
     expect(search.getAll('organization_locations[]')).toEqual(['Bengaluru, India', 'United Arab Emirates']);
     const paid = a.calls.filter((c) => c.route === '/people/bulk_match');
@@ -126,6 +128,20 @@ describe('a prospects run through Apollo', () => {
     expect(b.calls).toHaveLength(0);
     expect(r2.result.apollo).toMatchObject({ credits: 0, carried: 3 });
     expect(ob.listLeads(f16s)).toHaveLength(4);
+  });
+
+  it('leaves out companies that are already leads before paying, whatever name Apollo has for them', async () => {
+    const same = person(20, { company: 'CARGO ONE AIR AGENCIES PRIVATE LIMITED', domain: 'cargo1.example', email: 'veena@cargo1.example' });
+    const colleague = person(21, { company: same.company, domain: undefined, email: 'raj@cargo1.example' });
+    const a = fakeApollo([same, colleague]);
+    const r = await run(f16s, 'outbound_prospects', a);
+    expect(r).toMatchObject({ status: 'done', error: null });
+    const asked = a.calls[0].query;
+    expect(asked.getAll('q_organization_domains_list[]')).toContain('cargo1.example');
+    expect(asked.getAll('person_titles[]')).toEqual(['Owner', 'Director']);
+    expect(a.count('/people/bulk_match')).toBe(0);
+    // Should one still get through, the server turns it down before anything is written.
+    expect(personProblem(f16s, { ...same, email_status: 'verified', country: 'India' })).toBe('company already a lead');
   });
 
   it('refuses an address Apollo did not return, whatever the model writes', async () => {
