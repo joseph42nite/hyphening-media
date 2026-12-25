@@ -82,6 +82,23 @@ export const portalLimiter = rateLimit({
 });
 
 /**
+ * Portal PIN limiter: 10 wrong PINs per 15 minutes, per portal and IP.
+ * A PIN can be four digits, so portalLimiter alone would let someone with the
+ * link try them all. Only wrong PINs (401) count. Needs req.params.token, so
+ * it goes on the route, not on router.use().
+ */
+export const portalPinLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  requestWasSuccessful: (req, res) => res.statusCode !== 401,
+  keyGenerator: (req) => `${req.params.token}|${req.ip}`,
+  message: { error: 'Too many wrong PINs. Please try again in 15 minutes.' },
+});
+
+/**
  * Public lead form limiter: 5 submissions per hour per IP.
  * A real visitor sends one enquiry; anything past a handful is a bot or a loop.
  * Only POSTs count, so fetching the form token never uses up the allowance.
