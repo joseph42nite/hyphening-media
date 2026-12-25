@@ -388,7 +388,7 @@ async function deployLocked(job, { repo, manifest, health, net, log, finish, mar
     if (back.code !== 0) return finish('deploy_failed', { error: `${why}. ROLLBACK PUSH FAILED (${tail(back.err, 200)}): the site may be broken, check it now.` });
     const undo = upload.files ? { files: upload.files, note: `${(await git(wt, ['rev-parse', 'HEAD'])).slice(0, 8)} ROLLED BACK night SEO fixes (deploy worker; ${why.slice(0, 120)}): ${upload.files.join(', ')}` } : {};
     step = await deployStep(manifest, wt, log, net, undo);
-    checked = step.ok ? await health(manifest.health_check) : { ok: false, error: step.error };
+    checked = step.ok ? await health(manifest.health_check, { rolledBack: true }) : { ok: false, error: step.error };
     if (!checked.ok) return finish('deploy_failed', { error: `${why}. ROLLBACK DEPLOYED BUT THE SITE IS STILL FAILING (${checked.error}): check it now.` });
     log('rolled back; health check passed');
     return finish('rolled_back', { error: why, live_commit: await git(wt, ['rev-parse', 'HEAD']) });
