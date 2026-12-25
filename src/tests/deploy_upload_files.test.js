@@ -14,6 +14,7 @@ import { validateManifest } from '../../scripts/lib/deployManifest.mjs';
 import { run } from '../../scripts/lib/proc.mjs';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'deploy-upload-'));
+process.env.TMPDIR = tmp; // its own deploy lock, not the real one
 process.env.VAULT_DIR = path.join(tmp, 'vault');
 
 const sh = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
