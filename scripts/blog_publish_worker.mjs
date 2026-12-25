@@ -96,12 +96,16 @@ export async function publishOne(job, { hookFn = hook, deploy = deployBatch, hea
   };
   await deploy(
     { batch_id: job.run_id, client: { name: job.client.name, repo_path: repo }, commits: [{ commit_sha: commit, rec_id: job.run_id, metric: 'blog post' }], branch, base_commit: base },
-    { hookFn: relay, health: (urls) => health([...urls, added.url]) },
+    {
+      hookFn: relay,
+      // After a rollback a new post's page is gone, as it should be; a refreshed one is still there.
+      health: (urls, { rolledBack = false } = {}) => health(rolledBack && !job.refresh_slug ? urls : [...urls, added.url]),
+    },
   );
 
   if (result?.status === 'live') return report('live', { published_url: added.url, commit: result.live_commit || commit, log: result.log });
   return report('failed', {
-    error: blogWording(result?.error) || `deploy ${result?.status || 'did not report'}`,
+    error: (result?.status === 'rolled_back' && `${result.error}. The post was taken back out and the site is working. Press Retry publish to try again.`) || blogWording(result?.error) || `deploy ${result?.status || 'did not report'}`,
     log: result?.log,
   });
 }
