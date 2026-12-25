@@ -227,13 +227,15 @@ const parseList = (s) => { try { const v = JSON.parse(s || '[]'); return Array.i
 
 /**
  * What the monitor's line says about a plugin, or null when there is nothing
- * to do or see: up to date, waiting for Q's review, or a release that breaks us.
+ * to do or see: up to date, or a release Q says breaks us. 'review' is a newer
+ * release Q has not reviewed: the monitor says so, Today does not list it.
  */
-function stateOf({ behind, blocker, latest, live, last }) {
+function stateOf({ behind, blocker, reviewed, latest, live, last }) {
   if (live) return 'updating';
   if (!behind) return null;
   if (last?.status === 'branch_ready' && last.target_version === latest) return 'branch_ready';
   if (['failed', 'rolled_back'].includes(last?.status)) return 'failed';
+  if (!reviewed) return 'review';
   return blocker ? null : 'approve';
 }
 
@@ -254,7 +256,7 @@ function shape(row) {
     not_installed: !isVendored(row.plugin) && !row.installed_version && !!row.status_reported_at,
     review_current: reviewCurrent(row),
     blocker,
-    state: stateOf({ behind: isBehind(row), blocker, latest, live, last }),
+    state: stateOf({ behind: isBehind(row), blocker, reviewed: reviewCurrent(row), latest, live, last }),
     live_job: live,
     last_job: last,
   };

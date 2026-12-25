@@ -68,9 +68,13 @@ describe('what shows, and where', () => {
     expect([at('seo'), at('blog'), at('outbound')]).toEqual([['claude-seo'], ['claude-blog'], ['marketing-skills']]);
   });
 
-  it('shows only what can be approved, is running or failed, and hides it once updated', () => {
+  it('shows what can be approved, waits for Q, is running or failed, and hides it once updated', () => {
     set({ installed: '1.0.0', latest: '2.0.0', reviewed: null, verdict: null });
-    expect(now()).toBe(null); // waiting for Q
+    expect(now()).toBe('review');
+    expect(today().count).toBe(0); // nothing to approve yet
+    set({ installed: '1.0.0', latest: '2.0.1', reviewed: '2.0.0', verdict: 'safe' });
+    expect(now()).toBe('review'); // a release that came out after the review
+    expect(today().count).toBe(0);
     set({ installed: '1.0.0', latest: '2.0.0', reviewed: '2.0.0', verdict: 'breaks' });
     expect(now()).toBe(null);
     expect(today().count).toBe(0);

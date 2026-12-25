@@ -5,9 +5,10 @@ import { api, muted } from './blogMonitorShared.js';
  * Updates to the open-source plugins a monitor runs on, one line each:
  * claude-seo in the SEO Monitor, claude-blog in the Blog Monitor,
  * marketing-skills in Outbound, paid-ads in the Ads Monitor. A line shows only
- * while there is something to approve, an update is running, or the last one
- * failed (`state`, src/services/plugins.js); an up-to-date plugin, or one
- * waiting for Q's review, shows nothing. The Today page lists the ones to approve.
+ * while there is something to approve, an update is running, the last one
+ * failed, or a newer release waits for Q's review, which has no button yet
+ * (`state`, src/services/plugins.js); an up-to-date plugin, or a release Q says
+ * breaks us, shows nothing. The Today page lists the ones to approve.
  *
  * The Mac's plugin_update_worker does the update, checks our skills are still
  * there, rebuilds, runs one smoke check, and rolls back on any failure.
@@ -99,10 +100,11 @@ export default function PluginVersionsPanel({ monitor, showToast, isAdmin = true
             <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 12px', fontSize: '0.85rem' }}>
               <span><strong>{nameOf(p)}</strong> {p.installed_label || '?'} → {p.latest_label}</span>
               {p.review_current && v && <span style={tag(v.color)}>Q: {v.text}</span>}
+              {!p.review_current && !p.live_job && p.state !== 'branch_ready' && <span style={muted}>Waiting for Q&apos;s review, Mondays 9:00 AM</span>}
               {j && <span style={tag(j.color)}>{j.text}</span>}
               {p.live_job?.status === 'queued' && waiting && <span style={muted}>{waiting}</span>}
               <span style={{ display: 'flex', gap: '6px', marginLeft: 'auto' }}>
-                <button type="button" style={btn(false)} aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : p.plugin)}>{isOpen ? 'Hide details' : 'Details'}</button>
+                {p.state !== 'review' && <button type="button" style={btn(false)} aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : p.plugin)}>{isOpen ? 'Hide details' : 'Details'}</button>}
                 {isAdmin && p.live_job?.status === 'queued' && <button type="button" style={btn(false)} onClick={() => cancel(p.live_job)}>Cancel</button>}
                 {isAdmin && !p.blocker && p.state !== 'branch_ready' && (
                   <button type="button" style={btn(true, busy === p.plugin)} disabled={busy === p.plugin}
