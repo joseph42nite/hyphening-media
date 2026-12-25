@@ -9,6 +9,8 @@
  *   3. Score in code (scoreKeyword) and list the keepers in the Blog Monitor.
  *   4. 007 approves one → it becomes a blog topic (approveKeyword). A client
  *      with keywords_auto_approve = N gets its N best approved each month.
+ *      Every step runs once per target country (crm_clients.blog_countries); a
+ *      keyword found in several belongs to the one it scores best in.
  *   5. Next month's refresh records the client's new position for every
  *      keyword, approved ones included, so a post's keyword shows if it moved.
  *
@@ -18,8 +20,7 @@
 import db from '../../database.js';
 import * as gsc from './searchConsoleClient.js';
 import { dfs, hasLogin } from '../../scripts/lib/dataforseo.mjs';
-
-const INDIA = { location_code: 2356, language_code: 'en' };
+import { COUNTRIES, clientCountries, countryName } from '../../scripts/lib/countries.mjs';
 
 // The rules. Kept as plain numbers so they are easy to argue with.
 export const MIN_VOLUME = 20;        // monthly searches
@@ -83,17 +84,32 @@ function fromDfs(item) {
   };
 }
 
-/**
- * One client's refresh. Returns { added, updated, cost, notes }.
- * `sources` exists so tests can stand in for the APIs.
- */
-export async function refreshKeywords(clientId, { sources = defaultSources, now = new Date() } = {}) {
-  const client = db.prepare('SELECT id, name, gsc_property, brand_niche_keywords FROM crm_clients WHERE id = ?').get(clientId);
-  if (!client) throw new Error(`Client ${clientId} not found`);
+/** Seeds for one country: "freight software India" says nothing about searches in Dubai. */
+export function seedsFor(seeds, country) {
+  const others = Object.entries(COUNTRIES).filter(([code]) => code !== country).flatMap(([, c]) => [c.name.toLowerCase(), ...(c.aka || [])]);
+  return seeds.filter((s) => !others.some((name) => ` ${s} `.includes(` ${name} `)));
+}
 
+/** Best of each country in turn, so a big country's searches don't crowd out the others. Rows come sorted by score. */
+export function shareOut(rows, max) {
+  const groups = [...rows.reduce((m, r) => m.set(r.country, [...(m.get(r.country) || []), r]), new Map()).values()];
+  const out = [];
+  for (let i = 0; out.length < max && groups.some((g) => i < g.length); i++) {
+    for (const g of groups) if (i < g.length && out.length < max) out.push(g[i]);
+  }
+  return out;
+}
+
+/**
+ * Everything found for one country: { found: Map(keyword → fields), cost, notes }.
+ * `existing` is the client's saved keywords, `onlyCountry` false when it targets several.
+ */
+async function collect(client, country, { sources, now, existing, onlyCountry }) {
   const notes = [];
   const found = new Map(); // keyword → merged fields
   const merge = (k, fields) => found.set(k, { ...(found.get(k) || { keyword: k }), ...fields });
+  const { location, gsc: gscCountry } = COUNTRIES[country];
+  const place = { location_code: location, language_code: 'en' };
   let cost = 0;
 
   // 1. Search Console: where the client stands for every search it shows up for.
@@ -101,7 +117,7 @@ export async function refreshKeywords(clientId, { sources = defaultSources, now 
     notes.push('Search Console not connected, so no near misses or positions.');
   } else {
     try {
-      for (const q of await sources.gsc.getQueries(client.gsc_property, last90Days(now))) {
+      for (const q of await sources.gsc.getQueries(client.gsc_property, { ...last90Days(now), ...(onlyCountry ? {} : { country: gscCountry }) })) {
         merge(norm(q.query), { position: round1(q.position), impressions: q.impressions, source: 'search_console' });
       }
     } catch (err) {
@@ -110,96 +126,143 @@ export async function refreshKeywords(clientId, { sources = defaultSources, now 
   }
 
   // 2. DataForSEO: volume, difficulty and intent, plus ideas from the seeds.
-  let seeds = nicheKeywords(client.brand_niche_keywords);
-  if (!seeds.length) {
+  const niche = nicheKeywords(client.brand_niche_keywords);
+  let seeds = seedsFor(niche, country);
+  if (!niche.length) {
     seeds = [...found.values()].filter(k => k.position != null && k.position <= NEAR_MISS.to)
       .sort((a, b) => (b.impressions ?? 0) - (a.impressions ?? 0)).slice(0, AUTO_SEEDS).map(k => k.keyword);
     if (seeds.length) notes.push('No niche keywords in onboarding, so the top Search Console searches were used as seeds.');
   }
   if (!sources.hasLogin()) {
     notes.push('DataForSEO login missing, so no search volumes or ideas.');
-  } else {
-    const nearMisses = [...found.values()]
-      .filter(k => k.position >= NEAR_MISS.from && k.position <= NEAR_MISS.to && k.impressions >= NEAR_MISS.minImpressions)
-      .map(k => k.keyword);
-    // Approved keywords are re-checked too, so their numbers stay current.
-    const approved = db.prepare("SELECT keyword FROM seo_keywords WHERE client_id = ? AND status = 'approved'").all(clientId).map(r => r.keyword);
-    // Keywords the night sort took from audit findings ("write about X") get
-    // their numbers here, then pass or leave by the same rules as any idea.
-    const fromAudits = db.prepare("SELECT keyword FROM seo_keywords WHERE client_id = ? AND status = 'candidate' AND source = 'audit'").all(clientId).map(r => r.keyword);
-    const toCheck = [...new Set([...nearMisses, ...approved, ...fromAudits])].slice(0, 700);
-    try {
-      if (toCheck.length) {
-        const r = await sources.dfs('dataforseo_labs/google/keyword_overview/live', { ...INDIA, keywords: toCheck });
-        cost += r.cost;
-        for (const item of r.items) { const k = fromDfs(item); merge(k.keyword, k); }
-      }
-      if (seeds.length) {
-        // Ask only for ideas that pass the rules, in DataForSEO's relevance order;
-        // otherwise typos and big generic terms fill the limit.
-        const r = await sources.dfs('dataforseo_labs/google/keyword_ideas/live', {
-          ...INDIA, keywords: seeds.slice(0, 20), limit: IDEAS_LIMIT,
-          filters: [['keyword_properties.keyword_difficulty', '<=', MAX_DIFFICULTY], 'and', ['keyword_info.search_volume', '>=', MIN_VOLUME]],
-        });
-        cost += r.cost;
-        for (const item of r.items) {
-          const k = fromDfs(item);
-          merge(k.keyword, { ...k, source: found.get(k.keyword)?.source || 'ideas' });
-        }
-      } else {
-        notes.push('No niche keywords in onboarding and no Search Console searches, so no new ideas.');
-      }
-    } catch (err) {
-      notes.push(`DataForSEO failed: ${err.message}`);
-    }
+    return { found, cost, notes };
   }
+  const nearMisses = [...found.values()]
+    .filter(k => k.position >= NEAR_MISS.from && k.position <= NEAR_MISS.to && k.impressions >= NEAR_MISS.minImpressions)
+    .map(k => k.keyword);
+  // Approved keywords are re-checked too, so their numbers stay current.
+  const approved = existing.filter(r => r.status === 'approved' && r.country === country).map(r => r.keyword);
+  // Keywords the night sort took from audit findings ("write about X") get
+  // their numbers here, then pass or leave by the same rules as any idea.
+  const fromAudits = existing.filter(r => r.status === 'candidate' && r.source === 'audit').map(r => r.keyword);
+  const toCheck = [...new Set([...nearMisses, ...approved, ...fromAudits])].slice(0, 700);
+  try {
+    if (toCheck.length) {
+      const r = await sources.dfs('dataforseo_labs/google/keyword_overview/live', { ...place, keywords: toCheck });
+      cost += r.cost;
+      for (const item of r.items) { const k = fromDfs(item); merge(k.keyword, k); }
+    }
+    if (seeds.length) {
+      // Ask only for ideas that pass the rules, in DataForSEO's relevance order;
+      // otherwise typos and big generic terms fill the limit.
+      const r = await sources.dfs('dataforseo_labs/google/keyword_ideas/live', {
+        ...place, keywords: seeds.slice(0, 20), limit: IDEAS_LIMIT,
+        filters: [['keyword_properties.keyword_difficulty', '<=', MAX_DIFFICULTY], 'and', ['keyword_info.search_volume', '>=', MIN_VOLUME]],
+      });
+      cost += r.cost;
+      for (const item of r.items) {
+        const k = fromDfs(item);
+        merge(k.keyword, { ...k, source: found.get(k.keyword)?.source || 'ideas' });
+      }
+    } else {
+      notes.push(niche.length ? 'Every niche keyword names another country, so no new ideas.' : 'No niche keywords in onboarding and no Search Console searches, so no new ideas.');
+    }
+  } catch (err) {
+    notes.push(`DataForSEO failed: ${err.message}`);
+  }
+  return { found, cost, notes };
+}
+
+/** `fields` over `row`, except where a field came back empty. */
+const fill = (row, fields) => ({ ...row, ...Object.fromEntries(Object.entries(fields || {}).filter(([, v]) => v != null)) });
+
+/**
+ * One client's refresh. Returns { added, updated, cost, notes }.
+ * `sources` exists so tests can stand in for the APIs.
+ */
+export async function refreshKeywords(clientId, { sources = defaultSources, now = new Date() } = {}) {
+  const client = db.prepare('SELECT id, name, gsc_property, brand_niche_keywords, blog_countries FROM crm_clients WHERE id = ?').get(clientId);
+  if (!client) throw new Error(`Client ${clientId} not found`);
+
+  const countries = clientCountries(client.blog_countries);
+  const onlyCountry = countries.length === 1;
+  const saved = db.prepare('SELECT * FROM seo_keywords WHERE client_id = ?').all(clientId);
+  const byCountry = new Map();
+  const noted = new Map(); // note → countries it is about
+  let cost = 0;
+  for (const country of countries) {
+    const r = await collect(client, country, { sources, now, existing: saved, onlyCountry });
+    byCountry.set(country, r.found);
+    cost += r.cost;
+    for (const n of r.notes) noted.set(n, [...(noted.get(n) || []), country]);
+  }
+  // A note about every country is said once, without naming them.
+  const notes = [...noted].map(([n, list]) => (list.length === countries.length ? n : `${list.map(countryName).join(', ')}: ${n}`));
+
+  /** The country a keyword is worth most in: { country, k, keep, score }. */
+  const bestOf = (keyword, row = null) => {
+    let best = null;
+    for (const country of countries) {
+      const k = byCountry.get(country).get(keyword);
+      if (!k && row?.country !== country) continue;
+      const s = scoreKeyword(row?.country === country ? fill(row, k) : k);
+      if (!best || (s.keep && !best.keep) || (s.keep === best.keep && (s.score ?? 0) > (best.score ?? 0))) best = { country, k: k || {}, ...s };
+    }
+    return best;
+  };
 
   // 3. Score and save.
-  const existing = new Map(db.prepare('SELECT * FROM seo_keywords WHERE client_id = ?').all(clientId).map(r => [r.keyword, r]));
   const topics = new Set(db.prepare("SELECT target_keyword FROM blog_topics WHERE client_id = ? AND status <> 'skipped' AND target_keyword IS NOT NULL")
     .all(clientId).map(r => norm(r.target_keyword)));
 
+  // Another country's numbers replace the old ones; the same country's empty ones don't.
   const update = db.prepare(`
     UPDATE seo_keywords SET
-      search_volume = COALESCE(@search_volume, search_volume), difficulty = COALESCE(@difficulty, difficulty),
+      search_volume = CASE WHEN country = @country THEN COALESCE(@search_volume, search_volume) ELSE @search_volume END,
+      difficulty = CASE WHEN country = @country THEN COALESCE(@difficulty, difficulty) ELSE @difficulty END,
       intent = COALESCE(@intent, intent), impressions = @impressions,
-      prev_position = position, position = @position, score = @score, checked_at = datetime('now')
+      prev_position = CASE WHEN country = @country THEN position END, position = @position,
+      score = @score, country = @country, checked_at = datetime('now')
     WHERE id = @id
   `);
   const insert = db.prepare(`
-    INSERT INTO seo_keywords (client_id, keyword, source, search_volume, difficulty, intent, impressions, position, score)
-    VALUES (@client_id, @keyword, @source, @search_volume, @difficulty, @intent, @impressions, @position, @score)
+    INSERT INTO seo_keywords (client_id, keyword, country, source, search_volume, difficulty, intent, impressions, position, score)
+    VALUES (@client_id, @keyword, @country, @source, @search_volume, @difficulty, @intent, @impressions, @position, @score)
   `);
   const removeStale = db.prepare("DELETE FROM seo_keywords WHERE id = ? AND status = 'candidate'");
+  const numbers = (k) => ({
+    search_volume: k.search_volume ?? null, difficulty: k.difficulty ?? null, intent: k.intent ?? null,
+    impressions: k.impressions ?? null, position: k.position ?? null,
+  });
 
-  const fresh = [];
   const result = db.transaction(() => {
+    // Read again: a keyword may have been decided or added while the APIs answered.
+    const existing = new Map(db.prepare('SELECT * FROM seo_keywords WHERE client_id = ?').all(clientId).map(r => [r.keyword, r]));
     let updated = 0;
     for (const [keyword, row] of existing) {
-      const k = { ...found.get(keyword) };
-      const { keep, score } = scoreKeyword({ ...row, ...k });
+      if (row.status !== 'candidate') {
+        // Its post is written for its country, so it never moves. A country no longer targeted wasn't checked.
+        if (!byCountry.has(row.country)) continue;
+        const k = byCountry.get(row.country).get(keyword) || {};
+        update.run({ id: row.id, country: row.country, ...numbers(k), score: scoreKeyword(fill(row, k)).score ?? null });
+        updated++;
+        continue;
+      }
+      const best = bestOf(keyword, row);
       // A candidate that no longer passes the rules leaves the list.
-      if (row.status === 'candidate' && !keep) { removeStale.run(row.id); continue; }
-      update.run({
-        id: row.id, search_volume: k.search_volume ?? null, difficulty: k.difficulty ?? null, intent: k.intent ?? null,
-        impressions: k.impressions ?? null, position: k.position ?? null, score: score ?? null,
-      });
+      if (!best?.keep) { removeStale.run(row.id); continue; }
+      update.run({ id: row.id, country: best.country, ...numbers(best.k), score: best.score });
       updated++;
     }
-    for (const k of found.values()) {
-      if (existing.has(k.keyword) || topics.has(k.keyword)) continue;
-      const { keep, score } = scoreKeyword(k);
-      if (keep) fresh.push({ ...k, score });
+    const fresh = [];
+    for (const keyword of new Set([...byCountry.values()].flatMap((found) => [...found.keys()]))) {
+      if (existing.has(keyword) || topics.has(keyword)) continue;
+      const best = bestOf(keyword);
+      if (best.keep) fresh.push({ keyword, country: best.country, source: best.k.source || 'ideas', ...numbers(best.k), score: best.score });
     }
     fresh.sort((a, b) => b.score - a.score);
-    const added = fresh.slice(0, MAX_NEW_PER_REFRESH);
-    for (const k of added) {
-      insert.run({
-        client_id: clientId, keyword: k.keyword, source: k.source || 'ideas',
-        search_volume: k.search_volume ?? null, difficulty: k.difficulty ?? null, intent: k.intent ?? null,
-        impressions: k.impressions ?? null, position: k.position ?? null, score: k.score,
-      });
-    }
+    const added = shareOut(fresh, MAX_NEW_PER_REFRESH);
+    for (const k of added) insert.run({ client_id: clientId, ...k });
     return { added: added.length, updated };
   })();
 
@@ -210,7 +273,7 @@ export async function refreshKeywords(clientId, { sources = defaultSources, now 
 export function autoApprove(clientId) {
   const n = db.prepare('SELECT keywords_auto_approve FROM crm_clients WHERE id = ?').get(clientId)?.keywords_auto_approve || 0;
   if (n <= 0) return 0;
-  const best = db.prepare("SELECT id FROM seo_keywords WHERE client_id = ? AND status = 'candidate' ORDER BY score DESC LIMIT ?").all(clientId, n);
+  const best = shareOut(db.prepare("SELECT id, country FROM seo_keywords WHERE client_id = ? AND status = 'candidate' ORDER BY score DESC").all(clientId), n);
   for (const k of best) approveKeyword(k.id, 'auto');
   return best.length;
 }
@@ -239,7 +302,7 @@ export function approveKeyword(id, by) {
   if (!k) throw new Error('Keyword not found');
   if (k.status !== 'candidate') throw new Error(`Keyword is already ${k.status}`);
   const facts = [
-    k.search_volume != null ? `${k.search_volume} searches/month in India` : null,
+    k.search_volume != null ? `${k.search_volume} searches/month in ${countryName(k.country)}` : null,
     k.difficulty != null ? `difficulty ${k.difficulty}/100` : null,
     k.intent ? `${k.intent} intent` : null,
     k.position != null ? `client ranks #${k.position} today` : null,
@@ -247,9 +310,9 @@ export function approveKeyword(id, by) {
   return db.transaction(() => {
     db.prepare("UPDATE seo_keywords SET status = 'approved', decided_by = ?, decided_at = datetime('now') WHERE id = ?").run(by, id);
     return db.prepare(`
-      INSERT INTO blog_topics (client_id, topic, target_keyword, notes, created_by, keyword_id)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).run(k.client_id, k.keyword, k.keyword, `Write for the search "${k.keyword}" (${facts}).`, by, id).lastInsertRowid;
+      INSERT INTO blog_topics (client_id, topic, target_keyword, notes, created_by, keyword_id, country)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(k.client_id, k.keyword, k.keyword, `Write for the search "${k.keyword}" (${facts}).`, by, id, k.country).lastInsertRowid;
   })();
 }
 

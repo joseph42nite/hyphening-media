@@ -19,6 +19,7 @@ import { buildBlogConfig, QUALITY_BAR } from './blogPipeline.js';
 import { markdownToHtml } from './markdown.js';
 import { logAction } from './auditLogger.js';
 import { pushRunSignal } from './macConnector.js';
+import { clientCountries, countryName, isCountry } from '../../scripts/lib/countries.mjs';
 import { refreshOf, refreshJob, refreshDone, requeueRefresh } from './blogRefresh.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -40,6 +41,12 @@ export function getRunRow(id) {
   return db.prepare('SELECT * FROM blog_agent_runs WHERE id = ?').get(id);
 }
 
+/** The country a topic's post is for, by name; null when the client has only one. */
+function topicCountryName(topic, setting) {
+  const list = clientCountries(setting);
+  return topic && list.length > 1 ? countryName(topic.country || list[0]) : null;
+}
+
 /** A run as the API returns it: JSON columns parsed, client name attached. */
 export function serializeRun(run) {
   if (!run) return null;
@@ -48,10 +55,11 @@ export function serializeRun(run) {
     try { out[f] = run[f] ? JSON.parse(run[f]) : (f === 'evidence' ? {} : []); } catch { out[f] = []; }
   }
   try { out.schema_json = run.schema_json ? JSON.parse(run.schema_json) : null; } catch { /* keep the string */ }
-  const client = db.prepare('SELECT name, blog_publish_target, blog_publish_mode, blog_review_required, blog_audio_enabled FROM crm_clients WHERE id = ?').get(run.client_id);
+  const client = db.prepare('SELECT name, blog_publish_target, blog_publish_mode, blog_review_required, blog_audio_enabled, blog_countries FROM crm_clients WHERE id = ?').get(run.client_id);
   delete out.refresh_json;
   out.refresh = refreshOf(run);
   out.client_name = client?.name;
+  out.country_name = topicCountryName(run.topic_id ? db.prepare('SELECT country FROM blog_topics WHERE id = ?').get(run.topic_id) : null, client?.blog_countries);
   out.audio_expected = !!client?.blog_audio_enabled;
   out.publish_target = client?.blog_publish_target;
   out.publish_mode = client?.blog_publish_mode;
@@ -67,7 +75,7 @@ export function serializeRun(run) {
 export function blogOutlook() {
   const placeholders = LIVE_STATUSES.map(() => '?').join(',');
   const clients = db.prepare(`
-    SELECT id, name, blog_posts_per_month, blog_audio_enabled FROM crm_clients
+    SELECT id, name, blog_posts_per_month, blog_audio_enabled, blog_countries FROM crm_clients
     WHERE is_active = 1 AND blog_enabled = 1 ORDER BY name
   `).all();
   const auto = getMode('blog') === 'auto';
@@ -82,7 +90,7 @@ export function blogOutlook() {
          OR (client_id = ? AND status IN (${placeholders}) AND ${CREATED_TODAY_IST}))
     `).get(c.id, c.id, ...LIVE_STATUSES).n;
     const planned = db.prepare(`
-      SELECT id, topic, target_keyword, planned_for FROM blog_topics WHERE client_id = ? AND status = 'planned'
+      SELECT id, topic, target_keyword, planned_for, country FROM blog_topics WHERE client_id = ? AND status = 'planned'
       ORDER BY planned_for IS NULL, planned_for, id
     `).all(c.id);
     let blocked = null;
@@ -93,7 +101,7 @@ export function blogOutlook() {
     else if (!auto) blocked = 'Blog is on Manual';
     return {
       client_id: c.id, client_name: c.name, posts_per_month: c.blog_posts_per_month, used_this_month: used,
-      audio: !!c.blog_audio_enabled, next_topic: planned[0] || null, planned_count: planned.length,
+      audio: !!c.blog_audio_enabled, next_topic: planned[0] ? { ...planned[0], country_name: topicCountryName(planned[0], c.blog_countries) } : null, planned_count: planned.length,
       tonight: blocked === null, blocked,
     };
   });
@@ -282,17 +290,18 @@ export function attachBlogCover(payload) {
   return { success: true, summary: `Cover stored for blog run #${run.id}`, data: { cover_image_url: url } };
 }
 
-/** Bots load a calendar: [{ topic, target_keyword?, planned_for?, notes? }]. */
+/** Bots load a calendar: [{ topic, target_keyword?, planned_for?, notes?, country? }]. */
 export function addBlogTopics(clientId, topics, createdBy = 'agent') {
   const client = db.prepare('SELECT id FROM crm_clients WHERE id = ?').get(clientId);
   if (!client) return { error: 'Client not found' };
   if (!Array.isArray(topics) || topics.length === 0) return { error: 'topics must be a non-empty array' };
   if (topics.length > 60) return { error: 'at most 60 topics at a time' };
-  const insert = db.prepare('INSERT INTO blog_topics (client_id, topic, target_keyword, notes, planned_for, created_by) VALUES (?, ?, ?, ?, ?, ?)');
+  const insert = db.prepare('INSERT INTO blog_topics (client_id, topic, target_keyword, notes, planned_for, created_by, country) VALUES (?, ?, ?, ?, ?, ?, ?)');
   const ids = db.transaction(() => topics.map((t) => {
     if (!t?.topic || typeof t.topic !== 'string') throw new Error('every topic needs a "topic" string');
+    if (t.country && !isCountry(t.country)) throw new Error(`"${t.country}" is not a country we can research`);
     const planned = t.planned_for && /^\d{4}-\d{2}-\d{2}$/.test(t.planned_for) ? t.planned_for : null;
-    return insert.run(clientId, t.topic.trim().slice(0, 300), t.target_keyword || null, t.notes || null, planned, createdBy).lastInsertRowid;
+    return insert.run(clientId, t.topic.trim().slice(0, 300), t.target_keyword || null, t.notes || null, planned, createdBy, t.country || null).lastInsertRowid;
   }))();
   return { ids };
 }

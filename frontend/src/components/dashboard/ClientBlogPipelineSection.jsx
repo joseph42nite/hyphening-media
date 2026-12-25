@@ -17,7 +17,7 @@ import { API_BASE } from '../../api.js';
  * kind / endpoint / last 4 characters, and offers Replace, Remove and Test.
  */
 const EMPTY_PIPELINE = {
-  blog_publish_target: 'handoff', repo_path: '', blog_site_url: '', blog_languages: 'en',
+  blog_publish_target: 'handoff', repo_path: '', blog_site_url: '', blog_languages: 'en', blog_countries: ['IN'],
   blog_audio_enabled: false, blog_review_required: 'none', blog_compliance_profile: 'general',
   blog_author_name: '', blog_reviewer_name: '', blog_posts_per_month: 0, blog_publish_mode: 'approve_batch',
   blog_cover_style: '', blog_writer_brief: '',
@@ -41,11 +41,21 @@ const languagesToText = (json) => {
   }
 };
 
+const countriesOf = (json) => {
+  try {
+    const arr = JSON.parse(json || '[]');
+    return Array.isArray(arr) && arr.length ? arr : ['IN'];
+  } catch {
+    return ['IN'];
+  }
+};
+
 const h4Style = { margin: '20px 0 8px', borderBottom: '1px solid var(--border-color)', paddingBottom: '4px' };
 const hintStyle = { fontWeight: 400, color: 'var(--text-muted)' };
 
 export default function ClientBlogPipelineSection({ client, showToast }) {
   const [form, setForm] = useState(EMPTY_PIPELINE);
+  const [countryOptions, setCountryOptions] = useState([]);
   const [prefs, setPrefs] = useState({});
   const [credential, setCredential] = useState({ set: false });
   const [credForm, setCredForm] = useState(EMPTY_CREDENTIAL);
@@ -62,6 +72,7 @@ export default function ClientBlogPipelineSection({ client, showToast }) {
           repo_path: data.repo_path || '',
           blog_site_url: data.blog_site_url || '',
           blog_languages: languagesToText(data.blog_languages),
+          blog_countries: countriesOf(data.blog_countries),
           blog_audio_enabled: !!data.blog_audio_enabled,
           blog_review_required: data.blog_review_required || 'none',
           blog_compliance_profile: data.blog_compliance_profile || 'general',
@@ -72,6 +83,7 @@ export default function ClientBlogPipelineSection({ client, showToast }) {
           blog_cover_style: data.blog_cover_style || '',
           blog_writer_brief: data.blog_writer_brief || '',
         });
+        setCountryOptions(data.country_options || []);
         setPrefs({
           reviewer: data.blog_pref_reviewer_name, avoid: data.blog_pref_topics_avoid,
           requests: data.blog_pref_requests, updated_at: data.blog_prefs_updated_at,
@@ -82,6 +94,9 @@ export default function ClientBlogPipelineSection({ client, showToast }) {
   }, [client.id]);
 
   const set = (field) => (e) => setForm({ ...form, [field]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+
+  const countryName = (code) => countryOptions.find(c => c.code === code)?.name || code;
+  const setCountries = (list) => setForm({ ...form, blog_countries: list });
 
   const savePipeline = async () => {
     setSaving(true);
@@ -94,7 +109,7 @@ export default function ClientBlogPipelineSection({ client, showToast }) {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to save blog pipeline');
-      setForm(f => ({ ...f, blog_languages: languagesToText(data.blog_languages) }));
+      setForm(f => ({ ...f, blog_languages: languagesToText(data.blog_languages), blog_countries: countriesOf(data.blog_countries) }));
       showToast('Saved', 'success');
     } catch (err) {
       showToast(err.message, 'error');
@@ -197,6 +212,24 @@ export default function ClientBlogPipelineSection({ client, showToast }) {
           <select className="form-control" value={form.blog_publish_mode} onChange={set('blog_publish_mode')}>
             <option value="approve_batch">Morning batch (Approve all)</option>
             <option value="approve_each">One by one</option>
+          </select>
+        </div>
+      </div>
+      <div className="form-group" style={{ marginBottom: '12px' }}>
+        <label className="form-label" htmlFor="blog-add-country">Target countries <span style={hintStyle}>— keywords are checked in each one every month, and each post is written for one. The first is the main one.</span></label>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          {form.blog_countries.map((code) => (
+            <span key={code} style={{ display: 'inline-flex', gap: '6px', alignItems: 'center', padding: '4px 10px', border: '1px solid var(--border-color)', borderRadius: '999px', fontSize: '0.85rem' }}>
+              {countryName(code)}
+              {form.blog_countries.length > 1 && (
+                <button type="button" aria-label={`Remove ${countryName(code)}`} onClick={() => setCountries(form.blog_countries.filter(c => c !== code))}
+                  style={{ all: 'unset', cursor: 'pointer', color: 'var(--text-muted)', padding: '0 2px' }}>×</button>
+              )}
+            </span>
+          ))}
+          <select id="blog-add-country" className="form-control" style={{ width: 'auto' }} value="" onChange={e => e.target.value && setCountries([...form.blog_countries, e.target.value])}>
+            <option value="">Add a country</option>
+            {countryOptions.filter(c => !form.blog_countries.includes(c.code)).map(c => <option key={c.code} value={c.code}>{c.name}</option>)}
           </select>
         </div>
       </div>
