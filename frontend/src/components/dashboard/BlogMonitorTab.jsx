@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { CheckCircle, RefreshCw } from 'lucide-react';
+import PluginVersionsPanel from './PluginVersionsPanel.jsx';
 import FleetModeToggle from './FleetModeToggle.jsx';
 import BlogRunRow from './BlogRunRow.jsx';
 import BlogRunDrawer from './BlogRunDrawer.jsx';
@@ -163,6 +164,8 @@ export default function BlogMonitorTab({ showToast, focus }) {
           confirmText="Turn the Blog fleet to AUTO? Leiter's 01:00 routine will then queue one post per client with Blog on each night, and refresh one post that is losing traffic. Everything still waits here for your approval."
         />
       </div>
+
+      <PluginVersionsPanel monitor="blog" showToast={showToast} />
 
       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '12px' }}>
         <button type="button" style={chip(clientFilter == null)} onClick={() => setClientFilter(null)}>All</button>

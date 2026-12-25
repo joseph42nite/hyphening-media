@@ -4,6 +4,7 @@ import path from 'path';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'fs';
 import db from '../../database.js';
 import * as p from '../services/plugins.js';
+import { todayFor } from '../services/today.js';
 import pluginRouter from '../routes/plugins.js';
 import { executeEvent } from '../routes/webhooks.js';
 import { lostPieces, lastJson, latestRelease, skillNames, clearSetupLeftovers, setupKB, latestCommit, vendoredInstalled, copyUpstream, pinUpstream, updatePlugin, vitestVerdict } from '../../scripts/plugin_update_worker.mjs';
@@ -55,6 +56,45 @@ describe('the paid-ads rename', () => {
   });
 });
 
+describe('what shows, and where', () => {
+  const plugin = 'claude-blog';
+  const set = (v) => db.prepare('UPDATE plugin_status SET installed_version = ?, latest_version = ?, reviewed_version = ?, review_verdict = ? WHERE plugin = ?').run(v.installed, v.latest, v.reviewed, v.verdict, plugin);
+  const job = (status, target = '2.0.0') => db.prepare("INSERT INTO plugin_updates (plugin, from_version, target_version, status, requested_by) VALUES (?, '1.0.0', ?, ?, 'jo@test')").run(plugin, target, status);
+  const now = () => p.listPlugins({ monitor: 'blog' }).plugins[0].state;
+  const today = () => todayFor(admin).sections.find((s) => s.key === 'plugin_updates');
+
+  it('puts each plugin in its own monitor', () => {
+    const at = (monitor) => p.listPlugins({ monitor }).plugins.map((x) => x.plugin);
+    expect([at('seo'), at('blog'), at('outbound')]).toEqual([['claude-seo'], ['claude-blog'], ['marketing-skills']]);
+  });
+
+  it('shows only what can be approved, is running or failed, and hides it once updated', () => {
+    set({ installed: '1.0.0', latest: '2.0.0', reviewed: null, verdict: null });
+    expect(now()).toBe(null); // waiting for Q
+    set({ installed: '1.0.0', latest: '2.0.0', reviewed: '2.0.0', verdict: 'breaks' });
+    expect(now()).toBe(null);
+    expect(today().count).toBe(0);
+
+    set({ installed: '1.0.0', latest: '2.0.0', reviewed: '2.0.0', verdict: 'safe' });
+    expect(now()).toBe('approve');
+    expect(today()).toMatchObject({ count: 1, page: 'blogmonitor', items: [{ page: 'blogmonitor', go: { item: 'plugin-claude-blog' }, label: 'claude-blog 1.0.0 → 2.0.0', detail: 'Q: safe' }] });
+
+    job('queued');
+    expect(now()).toBe('updating');
+    expect(today().count).toBe(0);
+    db.prepare("UPDATE plugin_updates SET status = 'rolled_back' WHERE plugin = ?").run(plugin);
+    expect(now()).toBe('failed');
+    expect(today().items[0].detail).toBe('Q: safe · the last try failed');
+
+    job('updated');
+    set({ installed: '2.0.0', latest: '2.0.0', reviewed: '2.0.0', verdict: 'safe' });
+    expect(now()).toBe(null);
+    expect(today().count).toBe(0);
+    db.prepare('DELETE FROM plugin_updates').run();
+    set({ installed: null, latest: null, reviewed: null, verdict: null });
+  });
+});
+
 describe('from report to update', () => {
   let jobId;
 
@@ -78,7 +118,7 @@ describe('from report to update', () => {
   });
 
   it('tracks marketing-skills before it is installed, and never offers to update it', () => {
-    const ms = p.listPlugins({ monitor: 'seo' }).plugins.find(x => x.plugin === 'marketing-skills');
+    const ms = p.listPlugins({ monitor: 'outbound' }).plugins.find(x => x.plugin === 'marketing-skills');
     expect(ms.repo).toBe('coreyhaines31/marketingskills');
     expect(ms.not_installed).toBe(true);
     expect(ms.behind).toBe(false);

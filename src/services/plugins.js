@@ -5,7 +5,7 @@
  *
  *   Mac plugin_update_worker → report_plugin_status (installed + latest, hourly)
  *   Q's weekly routine       → report_plugin_review  (safe / test first / wait / breaks)
- *   SEO or Ads Monitor       → Update & test → requestPluginUpdate() → queued
+ *   Today, then its monitor  → Update & test → requestPluginUpdate() → queued
  *   Mac plugin_update_worker → claim_plugin_updates → update, check skills,
  *                              rebuild, smoke check → finish_plugin_update
  *                              (updated, or rolled_back to the old version)
@@ -38,7 +38,7 @@ export const PLUGINS = {
     install_id: 'claude-blog@agricidaniel-blog',
     marketplace: 'agricidaniel-blog',
     label: 'Blog drafts',
-    monitors: ['seo'],
+    monitors: ['blog'],
   },
   // 3.0.0 renamed the plugin to paid-ads. The key stays claude-ads: it is the
   // plugin_status primary key, and the repo and marketplace kept the old name.
@@ -58,7 +58,7 @@ export const PLUGINS = {
     install_id: 'marketing-skills@marketingskills',
     marketplace: 'marketingskills',
     label: 'Marketing skills',
-    monitors: ['seo'],
+    monitors: ['outbound'],
   },
   // Vendored, not installed: see the note at the top and plugins/instagram-agent/README.md.
   'instagram-agent': {
@@ -225,10 +225,24 @@ function minutesSince(t) {
 
 const parseList = (s) => { try { const v = JSON.parse(s || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
 
+/**
+ * What the monitor's line says about a plugin, or null when there is nothing
+ * to do or see: up to date, waiting for Q's review, or a release that breaks us.
+ */
+function stateOf({ behind, blocker, latest, live, last }) {
+  if (live) return 'updating';
+  if (!behind) return null;
+  if (last?.status === 'branch_ready' && last.target_version === latest) return 'branch_ready';
+  if (['failed', 'rolled_back'].includes(last?.status)) return 'failed';
+  return blocker ? null : 'approve';
+}
+
 function shape(row) {
   const jobs = db.prepare('SELECT * FROM plugin_updates WHERE plugin = ? ORDER BY id DESC LIMIT 5').all(row.plugin);
   const live = jobs.find((j) => j.status === 'queued' || j.status === 'running') || null;
-  const statusAge = minutesSince(row.status_reported_at);
+  const last = jobs.find((j) => j !== live) || null;
+  const blocker = updateBlocker(row, live);
+  const latest = isVendored(row.plugin) ? short(row.latest_sha) : row.latest_version;
   return {
     ...row,
     ...PLUGINS[row.plugin],
@@ -239,14 +253,17 @@ function shape(row) {
     // The Mac has reported, and Claude Code has no install of it.
     not_installed: !isVendored(row.plugin) && !row.installed_version && !!row.status_reported_at,
     review_current: reviewCurrent(row),
-    status_stale: statusAge == null || statusAge > STATUS_STALE_MINUTES * 3,
-    blocker: updateBlocker(row, live),
+    blocker,
+    state: stateOf({ behind: isBehind(row), blocker, latest, live, last }),
     live_job: live,
-    last_job: jobs.find((j) => j !== live) || null,
+    last_job: last,
   };
 }
 
-/** Every plugin, or the ones a monitor ('seo' | 'ads' | 'reels') shows. */
+/** The monitor pages plugins show in. */
+export const MONITORS = [...new Set(Object.values(PLUGINS).flatMap((p) => p.monitors))];
+
+/** Every plugin, or the ones a monitor (MONITORS) shows. */
 export function listPlugins({ monitor } = {}) {
   const rows = db.prepare('SELECT * FROM plugin_status ORDER BY plugin').all()
     .filter((r) => isPlugin(r.plugin) && (!monitor || PLUGINS[r.plugin].monitors.includes(monitor)));
@@ -255,6 +272,11 @@ export function listPlugins({ monitor } = {}) {
     hold: inNightHold() ? `Updates wait until ${NIGHT_HOLD_IST.end} IST while the night runs` : null,
     busy: busyRuns(),
   };
+}
+
+/** Updates the admin can approve now, for the Today page. A failed one can be tried again. */
+export function updatesToApprove() {
+  return listPlugins().plugins.filter((p) => !p.blocker && ['approve', 'failed'].includes(p.state));
 }
 
 // ------------------------------------------------------------ operator
