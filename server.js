@@ -68,6 +68,7 @@ import publicInvoiceRoutes from './src/routes/publicInvoices.js';
 import { DUPLICATE_POST_REDIRECTS } from './src/data/blogDuplicateRedirects.js';
 
 // Import services
+import { broadcastEvent, staffEvents } from './src/services/eventStream.js';
 import { initScheduler } from './src/services/scheduler.js';
 import { attachMacConnector } from './src/services/macConnector.js';
 import { PILLARS_BY_SLUG } from './frontend/src/data/pillarsData.js';
@@ -273,44 +274,10 @@ if (!IS_PROD) {
 // SSE SUPPORT — Server-Sent Events for live dashboard updates
 // ============================================================
 
-const sseClients = new Set();
-
-// Send SSE keep-alive ping comment every 15 seconds to prevent HTTP/2 proxy (Caddy/Nginx) timeouts
-setInterval(() => {
-  for (const client of sseClients) {
-    try {
-      client.write(': keep-alive ping\n\n');
-    } catch (e) {
-      sseClients.delete(client);
-    }
-  }
-}, 15000);
-
-app.get('/api/events', (req, res) => {
-  res.writeHead(200, {
-    'Content-Type': 'text/event-stream',
-    'Cache-Control': 'no-cache, no-transform',
-    'Connection': 'keep-alive',
-    'X-Accel-Buffering': 'no',
-  });
-
-  res.write('data: {"type":"connected"}\n\n');
-
-  sseClients.add(res);
-  req.on('close', () => sseClients.delete(res));
-});
-
-/**
- * Broadcast an event to all connected SSE clients.
- * @param {string} eventType - e.g. 'task_updated', 'content_approved'
- * @param {Object} data - The event payload
- */
-export function broadcastEvent(eventType, data) {
-  const message = `event: ${eventType}\ndata: ${JSON.stringify(data)}\n\n`;
-  for (const client of sseClients) {
-    client.write(message);
-  }
-}
+// Who may see what: src/services/eventStream.js. Routes and services import
+// broadcastEvent from here.
+app.get('/api/events', ...staffEvents);
+export { broadcastEvent };
 
 // ============================================================
 // ROUTE MOUNTS

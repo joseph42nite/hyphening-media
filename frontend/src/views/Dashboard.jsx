@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { API_BASE, authFetch } from '../api.js';
+import { API_BASE, authFetch, openEventStream } from '../api.js';
 import {
   Folder, Calendar, Shield, FileSpreadsheet,
   MessageSquare, FileText, Bell, BellOff, Cpu, Megaphone, UserPlus, Award, ClipboardCheck,
@@ -458,115 +458,112 @@ export default function Dashboard({ auth, setAuth, showToast }) {
   useEffect(() => {
     if (!auth) return;
 
-    const es = new EventSource(`${API_BASE}/api/events`, { withCredentials: true });
-    es.onopen = () => setSseConnected(true);
-    es.onerror = () => setSseConnected(false);
-    
-    es.addEventListener('task_updated', (e) => {
-      const data = JSON.parse(e.data);
-      showToast(`Task "${data.title}" updated to ${data.status}`, 'info');
-      fetchTasks();
-    });
+    const stream = openEventStream('/api/events', {
+      task_updated: (e) => {
+        const data = JSON.parse(e.data);
+        showToast(`Task "${data.title}" updated to ${data.status}`, 'info');
+        fetchTasks();
+      },
 
-    es.addEventListener('content_approved', () => {
-      showToast(`Content approved by client!`, 'success');
-      if (selectedClientForReportsRef.current) {
-        fetchMarketingData(selectedClientForReportsRef.current.id);
-      }
-      fetchCalendarMarketingContent();
-    });
-
-    es.addEventListener('script_updated', () => {
-      if (selectedScriptClientRef.current) {
-        fetchMarketingData(selectedScriptClientRef.current.id);
-      }
-      fetchTabCounts();
-    });
-
-    es.addEventListener('client_feedback', (e) => {
-      const data = JSON.parse(e.data);
-      showToast(`New client request: "${data.message}"`, 'warning');
-    });
-
-    es.addEventListener('chat_message', (e) => {
-      const data = JSON.parse(e.data);
-      
-      // Map child client_id to parent client_id if applicable
-      const targetClient = (clientsRef.current || []).find(c => c.id === data.client_id);
-      const effectiveClientId = (targetClient && targetClient.parent_id) ? targetClient.parent_id : data.client_id;
-
-      // Do not notify if the message is from ourselves
-      if (auth && data.message.sender_id === auth.id) {
-        if (selectedChatClientRef.current && selectedChatClientRef.current.id === effectiveClientId) {
-          setChatMessages(prev => [...prev, data.message]);
+      content_approved: () => {
+        showToast(`Content approved by client!`, 'success');
+        if (selectedClientForReportsRef.current) {
+          fetchMarketingData(selectedClientForReportsRef.current.id);
         }
+        fetchCalendarMarketingContent();
+      },
+
+      script_updated: () => {
+        if (selectedScriptClientRef.current) {
+          fetchMarketingData(selectedScriptClientRef.current.id);
+        }
+        fetchTabCounts();
+      },
+
+      client_feedback: (e) => {
+        const data = JSON.parse(e.data);
+        showToast(`New client request: "${data.message}"`, 'warning');
+      },
+
+      chat_message: (e) => {
+        const data = JSON.parse(e.data);
+
+        // Map child client_id to parent client_id if applicable
+        const targetClient = (clientsRef.current || []).find(c => c.id === data.client_id);
+        const effectiveClientId = (targetClient && targetClient.parent_id) ? targetClient.parent_id : data.client_id;
+
+        // Do not notify if the message is from ourselves
+        if (auth && data.message.sender_id === auth.id) {
+          if (selectedChatClientRef.current && selectedChatClientRef.current.id === effectiveClientId) {
+            setChatMessages(prev => [...prev, data.message]);
+          }
+          // Move to the top of recency list
+          setClientRecencyOrder(prev => {
+            const filtered = prev.filter(id => id !== effectiveClientId);
+            return [effectiveClientId, ...filtered];
+          });
+          return;
+        }
+
         // Move to the top of recency list
         setClientRecencyOrder(prev => {
           const filtered = prev.filter(id => id !== effectiveClientId);
           return [effectiveClientId, ...filtered];
         });
-        return;
-      }
 
-      // Move to the top of recency list
-      setClientRecencyOrder(prev => {
-        const filtered = prev.filter(id => id !== effectiveClientId);
-        return [effectiveClientId, ...filtered];
-      });
-
-      // Increment unseen count if chat is not active
-      const isChatActive = activeTabRef.current === 'client-workspaces' && 
-                           selectedChatClientRef.current && 
-                           selectedChatClientRef.current.id === effectiveClientId;
-      if (!isChatActive) {
-        setUnseenCounts(prev => ({
-          ...prev,
-          [effectiveClientId]: (prev[effectiveClientId] || 0) + 1
-        }));
-      }
-
-      // Check if the current user was mentioned in the message text
-      const isMentioned = auth && 
-        data.message.message && 
-        new RegExp(`@${auth.name}\\b`, 'i').test(data.message.message);
-
-      // Play chime sound (with different tone for mentions)
-      playNotificationSound(false, isMentioned);
-
-      // Find client names
-      const client = (clientsRef.current || []).find(c => c.id === effectiveClientId);
-      const clientName = client ? client.name : 'Client';
-      
-      const sourceClient = (clientsRef.current || []).find(c => c.id === data.client_id);
-      const sourceClientName = sourceClient ? sourceClient.name : clientName;
-
-      // Send system browser notification
-      const notificationTitle = isMentioned 
-        ? `🔔 Mentioned in ${clientName} chat` 
-        : `New message in ${clientName} chat`;
-      const notificationBody = isMentioned
-        ? `You were mentioned by ${data.message.sender_name} for ${sourceClientName}: "${data.message.message}"`
-        : `${data.message.sender_name} (${sourceClientName}): "${data.message.message}"`;
-      triggerSystemNotification(notificationTitle, notificationBody);
-
-      if (selectedChatClientRef.current && selectedChatClientRef.current.id === effectiveClientId) {
-        setChatMessages(prev => [...prev, data.message]);
-        if (isMentioned) {
-          showToast(`🔔 ${data.message.sender_name} mentioned you in active chat!`, 'warning');
-        } else {
-          showToast(`New message from ${data.message.sender_name} in active chat`, 'info');
+        // Increment unseen count if chat is not active
+        const isChatActive = activeTabRef.current === 'client-workspaces' && 
+                             selectedChatClientRef.current && 
+                             selectedChatClientRef.current.id === effectiveClientId;
+        if (!isChatActive) {
+          setUnseenCounts(prev => ({
+            ...prev,
+            [effectiveClientId]: (prev[effectiveClientId] || 0) + 1
+          }));
         }
-      } else {
-        if (isMentioned) {
-          showToast(`🔔 Mentioned by ${data.message.sender_name} in ${clientName} chat!`, 'warning');
+
+        // Check if the current user was mentioned in the message text
+        const isMentioned = auth && 
+          data.message.message && 
+          new RegExp(`@${auth.name}\\b`, 'i').test(data.message.message);
+
+        // Play chime sound (with different tone for mentions)
+        playNotificationSound(false, isMentioned);
+
+        // Find client names
+        const client = (clientsRef.current || []).find(c => c.id === effectiveClientId);
+        const clientName = client ? client.name : 'Client';
+
+        const sourceClient = (clientsRef.current || []).find(c => c.id === data.client_id);
+        const sourceClientName = sourceClient ? sourceClient.name : clientName;
+
+        // Send system browser notification
+        const notificationTitle = isMentioned 
+          ? `🔔 Mentioned in ${clientName} chat` 
+          : `New message in ${clientName} chat`;
+        const notificationBody = isMentioned
+          ? `You were mentioned by ${data.message.sender_name} for ${sourceClientName}: "${data.message.message}"`
+          : `${data.message.sender_name} (${sourceClientName}): "${data.message.message}"`;
+        triggerSystemNotification(notificationTitle, notificationBody);
+
+        if (selectedChatClientRef.current && selectedChatClientRef.current.id === effectiveClientId) {
+          setChatMessages(prev => [...prev, data.message]);
+          if (isMentioned) {
+            showToast(`🔔 ${data.message.sender_name} mentioned you in active chat!`, 'warning');
+          } else {
+            showToast(`New message from ${data.message.sender_name} in active chat`, 'info');
+          }
         } else {
-          showToast(`New message in ${clientName} chat: "${data.message.message.substring(0, 30)}..."`, 'info');
+          if (isMentioned) {
+            showToast(`🔔 Mentioned by ${data.message.sender_name} in ${clientName} chat!`, 'warning');
+          } else {
+            showToast(`New message in ${clientName} chat: "${data.message.message.substring(0, 30)}..."`, 'info');
+          }
         }
-      }
+      },
+    }, { onStatus: setSseConnected });
 
-    });
-
-    return () => es.close();
+    return () => stream.close();
   }, [auth]);
 
   // Hook to fetch calendar marketing content

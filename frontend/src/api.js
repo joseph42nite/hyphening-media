@@ -72,3 +72,53 @@ export const authFetch = async (url, options = {}) => {
   return res;
 };
 
+/**
+ * Live updates (EventSource) that survive a login running out.
+ *
+ * After a dropped connection the browser reconnects by itself, but it gives up
+ * for good when the server answers with an error: a 401 once the 15-minute
+ * login has expired, or a 502 during a deploy. This renews the login and opens
+ * a new connection, waiting longer each time (2 seconds up to a minute).
+ *
+ * events: { event_name: handler }
+ * onStatus(connected): optional.
+ * renew(): runs before each new attempt; the portal passes its own PIN check.
+ * Returns { close }.
+ */
+export const openEventStream = (path, events, { onStatus, renew = refreshSession } = {}) => {
+  let source;
+  let timer;
+  let closed = false;
+  let attempts = 0;
+  let mayRenew = true;
+
+  const connect = () => {
+    if (closed) return;
+    source = new EventSource(`${API_BASE}${path}`, { withCredentials: true });
+    source.onopen = () => {
+      attempts = 0;
+      mayRenew = true;
+      onStatus?.(true);
+    };
+    source.onerror = () => {
+      onStatus?.(false);
+      if (closed || source.readyState !== EventSource.CLOSED) return; // the browser is retrying
+      timer = setTimeout(async () => {
+        // A refused renewal is not repeated: a used refresh token sent twice
+        // signs the person out everywhere (see refreshSession).
+        if (mayRenew) mayRenew = await renew().catch(() => true);
+        connect();
+      }, Math.min(2000 * 2 ** attempts++, 60_000));
+    };
+    for (const [name, handler] of Object.entries(events)) source.addEventListener(name, handler);
+  };
+
+  connect();
+  return {
+    close: () => {
+      closed = true;
+      clearTimeout(timer);
+      source.close();
+    },
+  };
+};

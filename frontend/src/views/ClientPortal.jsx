@@ -6,7 +6,7 @@ import {
   Clock, Sparkles, Receipt
 } from 'lucide-react';
 
-import { API_BASE } from '../api.js';
+import { API_BASE, openEventStream } from '../api.js';
 import logoImg from '../assets/logo.png';
 import SEOHead from '../components/SEOHead.jsx';
 import PortalBlogReviews from '../components/PortalBlogReviews.jsx';
@@ -1442,29 +1442,24 @@ export default function ClientPortal({ showToast }) {
   useEffect(() => {
     if (!isVerified) return;
 
-    const es = new EventSource(`${API_BASE}/api/events`, { withCredentials: true });
-    
-    es.addEventListener('task_updated', () => {
-      fetchData();
-    });
-
-    es.addEventListener('content_approved', () => {
-      checkPortalAuth();
-      fetchData();
-    });
-
-    es.addEventListener('client_feedback', () => {
-      checkPortalAuth();
-      fetchData();
-    });
-
-    es.addEventListener('script_updated', () => {
-      fetchData();
-    });
-
-    return () => {
-      es.close();
+    // Runs when the live connection is refused: ask for the PIN if it ran out.
+    const recheckPin = async () => {
+      const res = await fetch(`${API_BASE}/api/portal/${token}/overview`, { credentials: 'include', cache: 'no-store' });
+      if (res.status === 401 && (await res.json()).requires_pin) {
+        setPinRequired(true);
+        setIsVerified(false); // also closes this connection
+      }
+      return true;
     };
+
+    const stream = openEventStream(`/api/portal/${token}/events`, {
+      task_updated: () => fetchData(),
+      content_approved: () => { checkPortalAuth(); fetchData(); },
+      client_feedback: () => { checkPortalAuth(); fetchData(); },
+      script_updated: () => fetchData(),
+    }, { renew: recheckPin });
+
+    return () => stream.close();
   }, [isVerified, token]);
 
   const checkPortalAuth = async (overrideMonth = selectedPortalMonth) => {

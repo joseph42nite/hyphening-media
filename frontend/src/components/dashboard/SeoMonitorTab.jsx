@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Play, Terminal, AlertTriangle, Loader2, ChevronUp, ChevronDown, XCircle, Users, Check, X } from 'lucide-react';
-import { API_BASE } from '../../api.js';
+import { API_BASE, openEventStream } from '../../api.js';
 import SeoNightPanel from './SeoNightPanel.jsx';
 import ScoreTrend from './ScoreTrend.jsx';
 import { gapDay, gapSummary } from './outreachShared.js';
@@ -666,94 +666,93 @@ export default function SeoMonitorTab({ clients, showToast, onOpenSiteChanges })
 
   // Set up SSE EventSource for real-time console log streaming
   useEffect(() => {
-    const eventSource = new EventSource(`${API_BASE}/api/events`, { withCredentials: true });
-
-    eventSource.addEventListener('seo_agent_log', (e) => {
-      const data = JSON.parse(e.data);
-      if (!selectedClientId || String(data.clientId) === String(selectedClientId)) {
-        setConsoleLogs(prev => [...prev, { type: 'seo_agent_log', data, runId: data.runId, timestamp: new Date() }]);
-      }
-    });
-
     const handleWebhookEvent = (e) => {
       const data = JSON.parse(e.data);
       setConsoleLogs(prev => [...prev, { type: 'agent_webhook', data, timestamp: new Date() }]);
     };
-    eventSource.addEventListener('agent_webhook', handleWebhookEvent);
 
-    eventSource.addEventListener('seo_agent_status', (e) => {
-      const data = JSON.parse(e.data);
-      const inFlight = IN_FLIGHT_STATUSES.includes(data.status);
+    const stream = openEventStream('/api/events', {
+      seo_agent_log: (e) => {
+        const data = JSON.parse(e.data);
+        if (!selectedClientId || String(data.clientId) === String(selectedClientId)) {
+          setConsoleLogs(prev => [...prev, { type: 'seo_agent_log', data, runId: data.runId, timestamp: new Date() }]);
+        }
+      },
 
-      // Run metadata is tracked for every client, not just the selected one,
-      // so the queue panel and terminal tabs stay honest when you switch tabs.
-      if (data.runId) {
-        setRunMeta(prev => ({
-          ...prev,
-          [data.runId]: {
-            ...prev[data.runId],
-            id: data.runId,
-            clientId: data.clientId,
-            agentType: data.agentType,
-            status: data.status,
-            startedAt: prev[data.runId]?.startedAt || new Date().toISOString()
-          }
-        }));
-      }
-      fetchQueue();
+      agent_webhook: handleWebhookEvent,
 
-      if (String(data.clientId) === String(selectedClientId)) {
-        setActiveRuns(prev => {
-          const next = { ...prev };
-          if (inFlight) {
-            next[data.agentType] = {
+      seo_agent_status: (e) => {
+        const data = JSON.parse(e.data);
+        const inFlight = IN_FLIGHT_STATUSES.includes(data.status);
+
+        // Run metadata is tracked for every client, not just the selected one,
+        // so the queue panel and terminal tabs stay honest when you switch tabs.
+        if (data.runId) {
+          setRunMeta(prev => ({
+            ...prev,
+            [data.runId]: {
+              ...prev[data.runId],
               id: data.runId,
+              clientId: data.clientId,
+              agentType: data.agentType,
               status: data.status,
-              startedAt: next[data.agentType]?.startedAt || new Date().toISOString()
-            };
-          } else {
-            delete next[data.agentType];
-          }
-          return next;
-        });
+              startedAt: prev[data.runId]?.startedAt || new Date().toISOString()
+            }
+          }));
+        }
+        fetchQueue();
 
-        if (!inFlight) {
-          setPendingApprovals(prev => {
+        if (String(data.clientId) === String(selectedClientId)) {
+          setActiveRuns(prev => {
             const next = { ...prev };
-            delete next[data.agentType];
+            if (inFlight) {
+              next[data.agentType] = {
+                id: data.runId,
+                status: data.status,
+                startedAt: next[data.agentType]?.startedAt || new Date().toISOString()
+              };
+            } else {
+              delete next[data.agentType];
+            }
             return next;
           });
+
+          if (!inFlight) {
+            setPendingApprovals(prev => {
+              const next = { ...prev };
+              delete next[data.agentType];
+              return next;
+            });
+          }
+
+            setConsoleLogs(prev => [...prev, { type: 'seo_agent_status', data, runId: data.runId, timestamp: new Date() }]);
+
+          if (data.status === 'completed' || data.status === 'failed' || data.status === 'timed_out') {
+            showToast(`Agent '${data.agentType}' audit ${data.status.replace('_', ' ')}!`, data.status === 'completed' ? 'success' : 'error');
+            // Refresh dashboard scores
+            fetchClientData(selectedClientId);
+          }
         }
+      },
 
-          setConsoleLogs(prev => [...prev, { type: 'seo_agent_status', data, runId: data.runId, timestamp: new Date() }]);
-
-        if (data.status === 'completed' || data.status === 'failed' || data.status === 'timed_out') {
-          showToast(`Agent '${data.agentType}' audit ${data.status.replace('_', ' ')}!`, data.status === 'completed' ? 'success' : 'error');
-          // Refresh dashboard scores
-          fetchClientData(selectedClientId);
-        }
-      }
-    });
-
-    eventSource.addEventListener('pending_action_created', (e) => {
-      const data = JSON.parse(e.data);
-      showToast(`New trigger approval request queued for ${data.agentType}!`, 'info');
-      fetchClientData(selectedClientId);
-    });
-
-    eventSource.addEventListener('seo_audit_created', (e) => {
-      const data = JSON.parse(e.data);
-      if (String(data.clientId) === String(selectedClientId)) {
-        showToast('New SEO audit received, refreshing list...', 'info');
+      pending_action_created: (e) => {
+        const data = JSON.parse(e.data);
+        showToast(`New trigger approval request queued for ${data.agentType}!`, 'info');
         fetchClientData(selectedClientId);
-        // A gap report changes the competitors' "gap checked" line.
-        fetchCompetitors(selectedClientId);
-      }
+      },
+
+      seo_audit_created: (e) => {
+        const data = JSON.parse(e.data);
+        if (String(data.clientId) === String(selectedClientId)) {
+          showToast('New SEO audit received, refreshing list...', 'info');
+          fetchClientData(selectedClientId);
+          // A gap report changes the competitors' "gap checked" line.
+          fetchCompetitors(selectedClientId);
+        }
+      },
     });
 
-    return () => {
-      eventSource.close();
-    };
+    return () => stream.close();
   }, [selectedClientId]);
 
   // Auto-scroll terminal drawer to bottom

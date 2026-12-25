@@ -6,8 +6,10 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import db from '../../database.js';
-import { portalLimiter } from '../middleware/rateLimit.js';
+import { portalLimiter, portalPinLimiter } from '../middleware/rateLimit.js';
+import { PIN_SESSION_MS, pinCookieName, pinCookieValue, verifyPinCookie } from '../services/portalPin.js';
 import { logAction } from '../services/auditLogger.js';
+import { openPortalStream } from '../services/eventStream.js';
 import { syncContentToKanbanTask } from '../services/kanbanSync.js';
 import { getConnectUrl, getClientConnectedAccounts } from '../services/composioService.js';
 import { syncPostComments, replyToComment } from '../services/commentSync.js';
@@ -29,43 +31,41 @@ const router = Router();
 // Apply portal rate limiter
 router.use(portalLimiter);
 
+/** The open portal this link belongs to, or undefined. */
+const findPortal = (token) => db.prepare(
+  'SELECT * FROM crm_clients WHERE portal_token = ? AND portal_enabled = 1 AND is_active = 1'
+).get(token);
+
+/** False when a PIN is set and this browser has no valid cookie for it. */
+const pinEntered = (client, req) =>
+  !client.portal_pin || verifyPinCookie(client, req.cookies?.[pinCookieName(client.portal_token)]);
+
+/**
+ * Whose task a rejected post was. Read it before syncContentToKanbanTask, which
+ * deletes the task. The live stream needs it to tell the right video editor.
+ */
+const linkedTaskOwner = (contentId) => db.prepare(`
+  SELECT k.assigned_to, k.task_type FROM kanban_tasks k
+  JOIN marketing_content_tracker t ON t.kanban_task_id = k.id
+  WHERE t.id = ?
+`).get(contentId);
+
 /**
  * Portal authentication middleware.
- * Validates token and optional PIN.
+ * Validates the token and, if a PIN is set, the signed cookie from verify-pin.
  */
 function portalAuth(req, res, next) {
   const { token } = req.params;
 
-  const client = db.prepare(
-    'SELECT * FROM crm_clients WHERE portal_token = ? AND portal_enabled = 1 AND is_active = 1'
-  ).get(token);
+  const client = findPortal(token);
 
   if (!client) {
     return res.status(404).json({ error: 'Not found' });
   }
 
-  // If PIN is set, check session or require PIN
-  if (client.portal_pin) {
-    const sessionPin = req.cookies?.[`portal_pin_${token}`];
-    if (!sessionPin || sessionPin !== 'verified') {
-      // Check if PIN is provided in body (for initial auth)
-      const { pin } = req.body || {};
-      if (!pin) {
-        return res.status(401).json({ error: 'PIN required', requires_pin: true });
-      }
-
-      const valid = bcrypt.compareSync(pin, client.portal_pin);
-      if (!valid) {
-        return res.status(401).json({ error: 'Invalid PIN' });
-      }
-
-      // Set session cookie for PIN verification
-      res.cookie(`portal_pin_${token}`, 'verified', {
-        httpOnly: true,
-        maxAge: 24 * 60 * 60 * 1000, // 24 hours
-        sameSite: 'strict',
-      });
-    }
+  // A PIN is only ever entered through verify-pin, which limits wrong guesses.
+  if (!pinEntered(client, req)) {
+    return res.status(401).json({ error: 'PIN required', requires_pin: true });
   }
 
   // Update last accessed
@@ -80,12 +80,12 @@ function portalAuth(req, res, next) {
  * POST /api/portal/:token/verify-pin
  * Verify PIN for portal access.
  */
-router.post('/:token/verify-pin', (req, res) => {
+router.post('/:token/verify-pin', portalPinLimiter, (req, res) => {
   const { token } = req.params;
-  const { pin } = req.body;
+  const { pin } = req.body || {};
 
   const client = db.prepare(
-    'SELECT id, name, portal_pin, portal_enabled FROM crm_clients WHERE portal_token = ? AND portal_enabled = 1'
+    'SELECT id, name, portal_token, portal_pin, portal_enabled FROM crm_clients WHERE portal_token = ? AND portal_enabled = 1'
   ).get(token);
 
   if (!client) return res.status(404).json({ error: 'Not found' });
@@ -96,16 +96,29 @@ router.post('/:token/verify-pin', (req, res) => {
 
   if (!pin) return res.status(400).json({ error: 'PIN is required' });
 
-  const valid = bcrypt.compareSync(pin, client.portal_pin);
+  const valid = bcrypt.compareSync(String(pin), client.portal_pin);
   if (!valid) return res.status(401).json({ error: 'Invalid PIN' });
 
-  res.cookie(`portal_pin_${token}`, 'verified', {
+  res.cookie(pinCookieName(token), pinCookieValue(client), {
     httpOnly: true,
-    maxAge: 24 * 60 * 60 * 1000,
+    secure: process.env.NODE_ENV === 'production',
+    maxAge: PIN_SESSION_MS,
     sameSite: 'strict',
   });
 
   res.json({ verified: true, client_name: client.name });
+});
+
+/**
+ * GET /api/portal/:token/events
+ * Live updates for this portal: what kind of thing changed, never its contents.
+ */
+router.get('/:token/events', portalAuth, (req, res) => {
+  const { id, portal_token: token } = req.portalClient;
+  openPortalStream(res, id, () => {
+    const client = findPortal(token);
+    return !!client && pinEntered(client, req);
+  });
 });
 
 /**
@@ -1003,6 +1016,7 @@ router.post('/:token/content-plan/script/:scriptId/reject', portalAuth, (req, re
       WHERE r.script_id = ? AND t.client_id = ?
     `).get(req.params.scriptId, req.portalClient.id);
 
+    const taskOwner = relation && linkedTaskOwner(relation.id);
     if (relation) {
       db.prepare(`
         UPDATE marketing_content_tracker 
@@ -1025,7 +1039,7 @@ router.post('/:token/content-plan/script/:scriptId/reject', portalAuth, (req, re
 
     import('../../server.js').then(({ broadcastEvent }) => {
       broadcastEvent('client_feedback', { client_id: req.portalClient.id, message: `Revision requested on script "${script.title}": ${comment}` });
-      broadcastEvent('task_updated', { title: script.title, status: 'todo' });
+      broadcastEvent('task_updated', { ...taskOwner, client_id: req.portalClient.id, title: script.title, status: 'todo' });
       broadcastEvent('script_updated', { client_id: req.portalClient.id, script_id: parseInt(req.params.scriptId) });
     }).catch(e => console.error('[SSE] Broadcast error:', e));
 
@@ -1091,6 +1105,7 @@ router.post('/:token/content-plan/:contentId/reject', portalAuth, (req, res) => 
 
     if (!content) return res.status(404).json({ error: 'Content not found or not pending approval' });
 
+    const taskOwner = linkedTaskOwner(content.id);
     db.prepare(`
       UPDATE marketing_content_tracker 
       SET client_approved = 0, status = 'Client Rejected', client_comments = ?, updated_at = ?
@@ -1112,7 +1127,7 @@ router.post('/:token/content-plan/:contentId/reject', portalAuth, (req, res) => 
 
     import('../../server.js').then(({ broadcastEvent }) => {
       broadcastEvent('client_feedback', { client_id: req.portalClient.id, message: `Revision requested on "${content.title}": ${comment}` });
-      broadcastEvent('task_updated', { title: content.title, status: 'todo' });
+      broadcastEvent('task_updated', { ...taskOwner, client_id: req.portalClient.id, title: content.title, status: 'todo' });
     }).catch(e => console.error('[SSE] Broadcast error:', e));
 
     res.json({ message: 'Changes requested', status: 'Client Rejected' });
