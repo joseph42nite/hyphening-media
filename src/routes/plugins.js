@@ -1,5 +1,5 @@
 /**
- * The plugin versions panel in the SEO and Ads Monitors, mounted at
+ * The plugin update lines in the monitors, mounted at
  * /api/plugins. Logic lives in src/services/plugins.js.
  */
 
@@ -7,15 +7,15 @@ import { Router } from 'express';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { logAction } from '../services/auditLogger.js';
 import { pushRunSignal } from '../services/macConnector.js';
-import { listPlugins, requestPluginUpdate, cancelPluginUpdate, inNightHold, NIGHT_HOLD_IST } from '../services/plugins.js';
+import { listPlugins, requestPluginUpdate, cancelPluginUpdate, inNightHold, MONITORS, NIGHT_HOLD_IST } from '../services/plugins.js';
 
 const router = Router();
 router.use(authenticate);
 
-/** GET /api/plugins?monitor=seo|ads|reels — installed vs latest, Q's review, the last update. */
+/** GET /api/plugins?monitor=seo|blog|outbound|ads|reels — installed vs latest, Q's review, the last update. */
 router.get('/', authorize('admin', 'api_readonly'), (req, res) => {
   try {
-    const monitor = ['seo', 'ads', 'reels'].includes(req.query.monitor) ? req.query.monitor : undefined;
+    const monitor = MONITORS.includes(req.query.monitor) ? req.query.monitor : undefined;
     res.json(listPlugins({ monitor }));
   } catch (err) {
     console.error('[PLUGINS] List error:', err);

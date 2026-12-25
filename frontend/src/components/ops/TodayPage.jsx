@@ -74,7 +74,9 @@ export default function TodayPage({ auth, today, onOpen, pageName }) {
   const cardGo = (s) => {
     const ids = new Set(s.items.map(it => it.go?.client_id));
     const only = s.more === 0 && ids.size === 1 && !ids.has(undefined) ? { client_id: [...ids][0] } : {};
-    return { ...s.go, ...only };
+    // Rows on different pages: the card opens its first row.
+    const first = s.items[0]?.page ? s.items[0].go : {};
+    return { ...s.go, ...only, ...first };
   };
 
   const firstName = (auth?.name || '').split(' ')[0];
@@ -151,7 +153,7 @@ export default function TodayPage({ auth, today, onOpen, pageName }) {
                   {s.items.map(it => (
                     <li key={it.id} className="today-row">
                       <div className="today-row-main">
-                        <button type="button" className="today-row-open" onClick={() => onOpen(s.page, { ...s.go, ...it.go })}>
+                        <button type="button" className="today-row-open" onClick={() => onOpen(it.page || s.page, { ...s.go, ...it.go })}>
                           <span className="today-row-label" title={it.label}>{it.label}</span>
                           {it.detail && <span className="today-row-detail" title={it.detail}>{it.detail}</span>}
                         </button>

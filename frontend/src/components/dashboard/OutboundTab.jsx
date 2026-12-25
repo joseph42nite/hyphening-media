@@ -6,6 +6,7 @@ import OutboundMailboxCard from './OutboundMailboxCard.jsx';
 import OutboundContextCard from './OutboundContextCard.jsx';
 import OutboundTasksCard from './OutboundTasksCard.jsx';
 import OutboundRunRow from './OutboundRunRow.jsx';
+import PluginVersionsPanel from './PluginVersionsPanel.jsx';
 import OutboundSettings from './OutboundSettings.jsx';
 import { nextStep, growthAdvice, brokenMailboxes } from './outboundState.js';
 import { TONE, btn, row, heading, pill } from './outboundUi.jsx';
@@ -121,6 +122,8 @@ export default function OutboundTab({ auth, clients = [], showToast }) {
           <button className="btn btn-secondary" style={btn} onClick={load} aria-label="Refresh" title="Refresh"><RefreshCw size={14} /></button>
         </div>
       </div>
+
+      {isAdmin && <PluginVersionsPanel monitor="outbound" showToast={showToast} />}
 
       {blocked && <div style={card}><h3 style={heading}>Cold email is off for this client</h3><p style={{ ...muted, margin: '4px 0 0' }}>{blocked}</p></div>}
 

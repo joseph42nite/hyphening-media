@@ -17,6 +17,7 @@ import db from '../../database.js';
 import { dueAuditsByClient } from './tabNotifications.js';
 import { countManualTasks } from './manualTasks.js';
 import { failedBucket } from './siteChanges.js';
+import { updatesToApprove } from './plugins.js';
 import { money, formatDate } from './accounts/util.js';
 import { gstReturns, describeReturn } from './accounts/gst.js';
 import { statementsDue } from './accounts/statementsDue.js';
@@ -57,6 +58,10 @@ const siteRecs = (status, order) => `
     UNION ALL
     SELECT id, client_id, issue, NULL AS page_url, created_at, fix_error, 'ads' AS fleet FROM ads_recommendations WHERE status = '${status}' AND superseded_by_audit_id IS NULL
   ) x ORDER BY x.created_at ${order}`;
+
+/** The page each plugin's update line is on (its monitor in plugins.js). */
+const PLUGIN_PAGE = { seo: 'seo', blog: 'blogmonitor', outbound: 'outbound', ads: 'ads', reels: 'scripts' };
+const VERDICT = { safe: 'safe', test_first: 'test first', wait: 'wait' };
 
 const SECTIONS = [
   // ---------------------------------------------------------------- accounts
@@ -250,6 +255,19 @@ const SECTIONS = [
       (r) => ({ id: r.id, go: { client_id: r.client_id, item: `blogrun-${r.id}` }, label: `${r.client} · ${r.title || 'Untitled draft'}`, detail: r.status === 'ready' ? 'ready to approve' : 'failed to publish' }),
     ),
   },
+  {
+    // Releases Q has reviewed. Each row opens the monitor that runs on the plugin.
+    key: 'plugin_updates', title: 'Plugin updates to approve', page: 'seo', tone: 'info',
+    roles: [], // admin only
+    build: () => {
+      const items = updatesToApprove().map((p) => ({
+        id: p.plugin, page: PLUGIN_PAGE[p.monitors[0]], go: { item: `plugin-${p.plugin}` },
+        label: `${p.display_name || p.plugin} ${p.installed_label} → ${p.latest_label}`,
+        detail: `Q: ${VERDICT[p.review_verdict] || 'reviewed'}${p.state === 'failed' ? ' · the last try failed' : ''}`,
+      }));
+      return { count: items.length, items: items.slice(0, ROWS), page: items[0]?.page };
+    },
+  },
 ];
 
 /** Section keys a role sees, in page order. Admins see every section. */
@@ -260,7 +278,8 @@ export function sectionsFor(role) {
 
 /**
  * The Today page for one user: { date, role, total, sections: [{ key, title,
- * page, tone, count, more, go, items: [{ id, label, go, detail?, when?, empty_months? }] }] }.
+ * page, tone, count, more, go, items: [{ id, label, go, page?, detail?, when?, empty_months? }] }] }.
+ * A row with its own `page` opens there instead of on the section's.
  * `more` is how many rows are left out (rows can be clients, so not always count minus rows).
  * empty_months is what the "No transactions" button on a bank statement row sends.
  */
@@ -270,8 +289,8 @@ export function todayFor(user, { today = localToday() } = {}) {
   for (const s of SECTIONS) {
     if (!keys.has(s.key)) continue;
     try {
-      const { count, items, tone, more = count - items.length } = s.build({ today, user });
-      const page = typeof s.page === 'function' ? s.page(user) : s.page;
+      const { count, items, tone, more = count - items.length, page: rowsPage } = s.build({ today, user });
+      const page = rowsPage || (typeof s.page === 'function' ? s.page(user) : s.page);
       sections.push({ key: s.key, title: s.title, page, tone: tone || s.tone, count, more, go: s.go || null, items });
     } catch (err) {
       console.error(`[TODAY] ${s.key} failed:`, err.message);
