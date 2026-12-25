@@ -24,7 +24,7 @@ class SceneErrorBoundary extends React.Component {
         <div className="shader-frame">
           <iframe
             src="/landing-pages/kage.html?v=ing-media-21"
-            title="Hyphening Media — Where craft scales into performance"
+            title="Hyphening Media: Where craft scales into performance"
             style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0 }}
           />
         </div>

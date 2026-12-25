@@ -4,10 +4,14 @@ import { ArrowRight, ArrowLeft, Clock, Calendar, Tag, Search, Sparkles, Share2, 
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import SEOHead from '../components/SEOHead';
+import ArticleUnavailable from '../components/ArticleUnavailable';
+import { usePageData } from '../lib/pageData.js';
 import logoImg from '../assets/logo.png';
 import { articleSchema, authorByline, wasUpdated } from '../data/blogAuthors';
 import { formatDate } from '../formatDate.js';
 import { replaceTables } from '../lib/markdownTable.js';
+import { articleBody } from '../lib/articleBody.js';
+import { siteTitle } from '../lib/siteTitle.js';
 
 const API_BASE = import.meta.env.VITE_API_URL || '';
 
@@ -31,7 +35,8 @@ function renderMarkdown(md) {
     .replace(/^#### (.+)$/gm, '<h4 class="blog-h4">$1</h4>')
     .replace(/^### (.+)$/gm, '<h3 class="blog-h3">$1</h3>')
     .replace(/^## (.+)$/gm, '<h2 class="blog-h2">$1</h2>')
-    .replace(/^# (.+)$/gm, '<h1 class="blog-h1">$1</h1>')
+    // The page title is the only <h1>
+    .replace(/^# (.+)$/gm, '<h2 class="blog-h2">$1</h2>')
     // Bold & Italic
     .replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>')
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
@@ -157,7 +162,7 @@ function BlogListing() {
   return (
     <div className="landing-root blog-root">
       <SEOHead 
-        title="Journal & Insights — Hyphening Media | Marketing & Creative Operations"
+        title="Journal & Insights | Hyphening Media"
         description="Expert insights on social media marketing, content strategy, video production, and high-performance brand growth from Hyphening Media."
         canonicalUrl="https://hypheningmedia.com/blog"
       />
@@ -437,37 +442,12 @@ function AudioPlayerCard({ src }) {
 
 function BlogArticle() {
   const { slug } = useParams();
-  const navigate = useNavigate();
-  const [post, setPost] = useState(null);
-  const [related, setRelated] = useState([]);
-  const [linkedPosts, setLinkedPosts] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { status, payload, retry } = usePageData('blog', slug);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    fetchPost();
     window.scrollTo(0, 0);
   }, [slug]);
-
-  const fetchPost = async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(`${API_BASE}/api/blog/${slug}`);
-      if (!res.ok) {
-        navigate('/blog');
-        return;
-      }
-      const data = await res.json();
-      setPost(data.post);
-      setRelated(data.related || []);
-      setLinkedPosts(data.linked_posts || []);
-    } catch (err) {
-      console.error('Failed to fetch blog post:', err);
-      navigate('/blog');
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleShare = () => {
     if (navigator.clipboard) {
@@ -507,7 +487,7 @@ function BlogArticle() {
     };
   }, []);
 
-  if (loading) {
+  if (status === 'loading') {
     return (
       <div className="landing-root blog-root">
         <Navbar />
@@ -519,7 +499,19 @@ function BlogArticle() {
     );
   }
 
-  if (!post) return null;
+  if (status !== 'ready') {
+    return (
+      <ArticleUnavailable
+        missing={status === 'missing'}
+        noun="article"
+        listHref="/blog"
+        listLabel="All articles"
+        onRetry={retry}
+      />
+    );
+  }
+
+  const { post, related = [], linked_posts: linkedPosts = [] } = payload;
 
   const readTime = post.read_time || Math.max(1, Math.round((post.content || '').split(/\s+/).length / 200));
 
@@ -534,7 +526,7 @@ function BlogArticle() {
     <div className="landing-root blog-root blog-article-root">
       {/* SEO Meta */}
       <SEOHead 
-        title={`${post.meta_title || post.title} — Hyphening Media`}
+        title={siteTitle(post.meta_title || post.title)}
         description={post.meta_description || post.excerpt || ''}
         keywords={post.meta_keywords}
         canonicalUrl={`https://hypheningmedia.com/blog/${post.slug}`}
@@ -647,7 +639,7 @@ function BlogArticle() {
           {/* Article Markdown Content Body */}
           <div
             className="blog-article-prose"
-            dangerouslySetInnerHTML={{ __html: renderMarkdown(post.content) }}
+            dangerouslySetInnerHTML={{ __html: renderMarkdown(articleBody(post.content, post.title)) }}
           />
 
           {/* Tags Section */}

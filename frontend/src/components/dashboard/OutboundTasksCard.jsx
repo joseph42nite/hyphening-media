@@ -14,7 +14,7 @@ const GROUPS = [
   { kind: 'reply', title: 'Reply drafts', where: 'Copy, check and send it yourself.' },
   { kind: 'ask_client', title: 'Ask the client', where: 'Also in Manual tasks.' },
   { kind: 'by_hand', title: 'Do by hand', where: 'Also in Manual tasks.' },
-  { kind: 'site_change', title: 'Website changes', where: 'Also in SEO Monitor → Site changes → You do by hand.' },
+  { kind: 'site_change', title: 'Website changes', where: 'Also in Do by hand → Site changes.' },
 ];
 const COLOR = { high: '#f87171', medium: '#facc15', low: '#60a5fa' };
 const small = { padding: '2px 8px', fontSize: '0.75rem' };

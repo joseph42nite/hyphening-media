@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import db from '../../database.js';
 import {
-  scoreKeyword, refreshKeywords, approveKeyword, rejectKeyword, autoApprove, nicheKeywords, MIN_VOLUME, MAX_DIFFICULTY,
+  scoreKeyword, refreshKeywords, approveKeyword, rejectKeyword, autoApprove, nicheKeywords, seedsFor, shareOut, MIN_VOLUME, MAX_DIFFICULTY,
 } from '../services/keywordPlan.js';
 import { handleAddBlogTopics } from '../webhooks/agentPipelines.js';
 
@@ -183,5 +183,86 @@ describe('approving', () => {
     const r = handleAddBlogTopics({ client_id: makeClient(), topics: [{ topic: 'Made up' }] });
     expect(r.success).toBe(false);
     expect(r.summary).toMatch(/approved keywords/);
+  });
+});
+
+describe('target countries', () => {
+  const LOC = { IN: 2356, AE: 2784, SG: 2702 };
+  const target = (id, codes) => db.prepare('UPDATE crm_clients SET blog_countries = ? WHERE id = ?').run(JSON.stringify(codes), id);
+  // ideas: { AE: [...] }, queries: { are: [...] }
+  const perCountry = ({ ideas = {}, queries = {}, overview = {} }) => {
+    const calls = [];
+    const codeOf = (task) => Object.keys(LOC).find(c => LOC[c] === task.location_code);
+    return {
+      calls,
+      hasLogin: () => true,
+      gsc: { getQueries: async (_p, opts) => { calls.push({ gsc: opts.country }); return queries[opts.country] || []; } },
+      dfs: async (path, task) => {
+        calls.push({ path, country: codeOf(task), keywords: task.keywords });
+        return { items: (path.includes('overview') ? overview : ideas)[codeOf(task)] || [], cost: 0.01 };
+      },
+    };
+  };
+
+  it('an India-only client asks exactly what it did before', async () => {
+    const id = makeClient();
+    const s = perCountry({});
+    await refreshKeywords(id, { sources: s });
+    expect(s.calls[0]).toEqual({ gsc: undefined });
+    expect(s.calls.slice(1).map(c => c.country)).toEqual(['IN']);
+  });
+
+  it('checks each country and files a shared keyword once, where it scores best', async () => {
+    const id = makeClient({ seeds: ['freight software', 'freight software india'] });
+    target(id, ['IN', 'AE']);
+    const s = perCountry({
+      queries: { are: [{ query: 'uae e-invoicing freight', clicks: 0, impressions: 60, position: 9 }] },
+      ideas: {
+        IN: [item('freight software', 500, 10, 'commercial'), item('awb tool', 30, 10, 'commercial')],
+        AE: [item('freight software', 50, 10, 'commercial'), item('awb tool', 90, 10, 'commercial'), item('dubai cargo software', 40, 5, 'commercial')],
+      },
+    });
+    const r = await refreshKeywords(id, { sources: s });
+    expect(r).toMatchObject({ added: 4, notes: [] });
+    expect(s.calls.filter(c => 'gsc' in c).map(c => c.gsc)).toEqual(['ind', 'are']);
+    // "... india" is no seed for the UAE.
+    expect(s.calls.find(c => c.country === 'AE' && c.path.includes('ideas')).keywords).toEqual(['freight software']);
+    expect(Object.fromEntries(rows(id).map(k => [k.keyword, `${k.country} ${k.search_volume}`]))).toEqual({
+      'freight software': 'IN 500', 'awb tool': 'AE 90', 'dubai cargo software': 'AE 40', 'uae e-invoicing freight': 'AE null',
+    });
+  });
+
+  it('moves a candidate to a better country but never an approved keyword', async () => {
+    const id = makeClient();
+    target(id, ['IN', 'AE']);
+    const add = db.prepare("INSERT INTO seo_keywords (client_id, keyword, source, search_volume, difficulty, intent, position, status) VALUES (?, ?, 'ideas', 30, 25, 'commercial', 8, ?)");
+    add.run(id, 'cand', 'candidate'); add.run(id, 'done', 'approved');
+    await refreshKeywords(id, { sources: perCountry({ ideas: { AE: [item('cand', 200, 5, 'commercial'), item('done', 200, 5, 'commercial')] } }) });
+    const by = Object.fromEntries(rows(id).map(k => [k.keyword, k]));
+    expect(by.cand).toMatchObject({ country: 'AE', search_volume: 200, difficulty: 5, prev_position: null });
+    expect(by.done).toMatchObject({ country: 'IN', search_volume: 30, prev_position: 8 });
+  });
+
+  it('names the country a problem is about', async () => {
+    const id = makeClient({ seeds: ['cargo india'] });
+    target(id, ['IN', 'SG']);
+    const r = await refreshKeywords(id, { sources: perCountry({}) });
+    expect(r.notes).toEqual(['Singapore: Every niche keyword names another country, so no new ideas.']);
+  });
+
+  it('shares the list and the auto-approvals between countries', () => {
+    const list = [['IN', 9], ['IN', 8], ['IN', 7], ['AE', 2]].map(([country, score]) => ({ country, score }));
+    expect(shareOut(list, 3).map(k => k.country)).toEqual(['IN', 'AE', 'IN']);
+    expect(shareOut(list, 40)).toHaveLength(4);
+    expect(seedsFor(['cargo singapore', 'cargo dubai', 'cargo'], 'AE')).toEqual(['cargo dubai', 'cargo']);
+    expect(seedsFor(['cargo dubai', 'cargo'], 'IN')).toEqual(['cargo']);
+
+    const id = makeClient();
+    db.prepare('UPDATE crm_clients SET keywords_auto_approve = 2 WHERE id = ?').run(id);
+    const add = db.prepare("INSERT INTO seo_keywords (client_id, keyword, source, score, country) VALUES (?, ?, 'ideas', ?, ?)");
+    add.run(id, 'a', 90, 'IN'); add.run(id, 'b', 80, 'IN'); add.run(id, 'c', 5, 'AE');
+    autoApprove(id);
+    expect(db.prepare('SELECT target_keyword AS k, country FROM blog_topics WHERE client_id = ? ORDER BY id').all(id)).toEqual([{ k: 'a', country: 'IN' }, { k: 'c', country: 'AE' }]);
+    expect(db.prepare("SELECT notes FROM blog_topics WHERE client_id = ? AND target_keyword = 'c'").get(id).notes).not.toMatch(/India/);
   });
 });

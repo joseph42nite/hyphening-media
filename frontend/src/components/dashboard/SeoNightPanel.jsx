@@ -1,16 +1,16 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import FleetModeToggle from './FleetModeToggle.jsx';
 import SiteChangesPanel, { BUSY } from './SiteChangesPanel.jsx';
-import SiteChangeBuckets from './SiteChangeBuckets.jsx';
 import PluginVersionsPanel from './PluginVersionsPanel.jsx';
 import { api, card, muted } from './blogMonitorShared.js';
 
 /**
  * The SEO Monitor's night section. Above the client dropdown: the fleet
  * toggle, the totals, and a "waiting" line naming each client with fixes to
- * deploy or items that need you (click one to select it). Below the dropdown
- * (`selector`): Site changes for the selected client — SEO and ads fixes in
- * one queue with one Deploy (SiteChangesPanel, also in the Ads Monitor).
+ * deploy (click one to select it). Below the dropdown (`selector`): the
+ * selected client's fixes, SEO and ads in one queue with one Deploy
+ * (SiteChangesPanel, also in the Ads Monitor). What needs a person is on the
+ * Site changes page (SiteChangesTab).
  * Server side: src/routes/seoNight.js.
  */
 const chip = (active) => ({
@@ -19,7 +19,7 @@ const chip = (active) => ({
   background: active ? 'var(--accent-glow)' : 'transparent', color: 'var(--text-primary)',
 });
 
-export default function SeoNightPanel({ showToast, clientId, clientName, onSelectClient, selector }) {
+export default function SeoNightPanel({ showToast, clientId, clientName, onSelectClient, onOpenSiteChanges, selector }) {
   const [report, setReport] = useState(null);
 
   const load = useCallback(() => {
@@ -39,8 +39,9 @@ export default function SeoNightPanel({ showToast, clientId, clientName, onSelec
   const waiting = useMemo(() => (report?.clients || []).map(c => ({
     id: c.client_id, name: c.client_name,
     ready: (c.batch?.status === 'ready' || c.retryable) ? c.fixes.filter(f => f.status === 'ready_to_deploy').length : 0,
-    needs: c.needs_007.length,
-  })).filter(c => c.ready || c.needs), [report]);
+  })).filter(c => c.ready), [report]);
+  // The link opens the page on the selected client, so count that client's.
+  const needsYou = (report?.clients || []).filter(c => !clientId || String(c.client_id) === String(clientId)).reduce((n, c) => n + c.needs_007.length, 0);
 
   if (!report) return selector;
   const t = report.totals;
@@ -140,10 +141,15 @@ export default function SeoNightPanel({ showToast, clientId, clientName, onSelec
               title={`Select ${c.name}`}>
               {c.name}
               {c.ready > 0 && <span style={{ color: '#4ade80' }}> · {c.ready} to deploy</span>}
-              {c.needs > 0 && <span style={{ color: '#facc15' }}> · {c.needs} need you</span>}
             </button>
           ))}
         </div>
+      )}
+
+      {needsYou > 0 && onOpenSiteChanges && (
+        <button type="button" className="btn btn-secondary" style={{ marginBottom: '10px' }} onClick={() => onOpenSiteChanges(clientId)}>
+          {needsYou} site change{needsYou === 1 ? '' : 's'} need{needsYou === 1 ? 's' : ''} your OK: open Site changes →
+        </button>
       )}
 
       <PluginVersionsPanel monitor="seo" showToast={showToast} />
@@ -151,7 +157,6 @@ export default function SeoNightPanel({ showToast, clientId, clientName, onSelec
       {selector}
 
       <SiteChangesPanel showToast={showToast} clientId={clientId} clientName={clientName} report={report} onChange={load} />
-      <SiteChangeBuckets showToast={showToast} clientId={clientId} clientName={clientName} onChange={load} />
     </div>
   );
 }

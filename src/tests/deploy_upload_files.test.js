@@ -14,6 +14,7 @@ import { validateManifest } from '../../scripts/lib/deployManifest.mjs';
 import { run } from '../../scripts/lib/proc.mjs';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'deploy-upload-'));
+process.env.TMPDIR = tmp; // its own deploy lock, not the real one
 process.env.VAULT_DIR = path.join(tmp, 'vault');
 
 const sh = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -106,6 +107,8 @@ describe('ssh_upload_files manifest', () => {
     const args = deployWorker.uploadArgs(deploy, '/wt', '/tmp/list');
     expect(args).toEqual(expect.arrayContaining(['--inplace', '--checksum', '--files-from=/tmp/list']));
     expect(args.some((a) => a.startsWith('--delete'))).toBe(false);
+    // Dates can't be set in a folder another account owns: it fails the whole upload.
+    expect(args.filter((a) => /^-[a-z]*[ta]/.test(a) || a === '--times')).toEqual([]);
     expect(args.slice(-2)).toEqual(['/wt/', `${ALIAS}:${server}/`]);
   });
 });

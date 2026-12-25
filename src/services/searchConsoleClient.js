@@ -50,10 +50,25 @@ export async function getTotals(property, { since, until }) {
   return { clicks: r.clicks ?? 0, impressions: r.impressions ?? 0, position: r.position ?? null };
 }
 
-/** One row per search query: { query, clicks, impressions, position }. */
-export async function getQueries(property, { since, until, limit = 1000 }) {
+/** One row per search query: { query, clicks, impressions, position }. `country` (e.g. 'are') counts searches made there only. */
+export async function getQueries(property, { since, until, limit = 1000, country = null }) {
   const rows = await searchAnalytics(property, {
     startDate: since, endDate: until, dimensions: ['query'], rowLimit: limit, dataState: 'final',
+    ...(country ? { dimensionFilterGroups: [{ filters: [{ dimension: 'country', operator: 'equals', expression: country }] }] } : {}),
   });
   return rows.map(r => ({ query: r.keys[0], clicks: r.clicks, impressions: r.impressions, position: r.position }));
+}
+
+/** One row per page: { page, clicks, impressions }. */
+export async function getPages(property, { since, until }) {
+  const limit = 25000;
+  const rows = [];
+  for (;;) {
+    const batch = await searchAnalytics(property, {
+      startDate: since, endDate: until, dimensions: ['page'], rowLimit: limit, startRow: rows.length, dataState: 'final',
+    });
+    rows.push(...batch);
+    if (batch.length < limit) break;
+  }
+  return rows.map(r => ({ page: r.keys[0], clicks: r.clicks, impressions: r.impressions }));
 }

@@ -122,7 +122,7 @@ export function unsubscribeUrl(clientId, leadId) {
   return base ? `${base}/api/outbound/unsubscribe?c=${clientId}&l=${leadId}&t=${unsubscribeToken(clientId, leadId)}` : null;
 }
 
-/** The link in the email and the List-Unsubscribe one-click both land here. */
+/** The mail app's own Unsubscribe button (List-Unsubscribe one-click) lands here. The email itself asks for a reply instead. */
 export function unsubscribeByToken(clientId, leadId, token) {
   if (!tokenSecret() || typeof token !== 'string') return { ok: false };
   const want = Buffer.from(unsubscribeToken(clientId, leadId));
@@ -246,14 +246,29 @@ export async function testMailbox(clientId, mailboxId) {
 }
 
 // ------------------------------------------------------------ the email
+const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const htmlLines = (s) => escapeHtml(s).replace(/https?:\/\/[^\s<]*[^\s<.,;:!?)]/g, (u) => `<a href="${u}" style="color:#1a56db">${u}</a>`).replace(/\n/g, '<br>');
+
+/** The email's words in Arial, kept as plain as a typed one: no images, no tracking. The footer under the sender's name is smaller. */
+export function emailHtml(body, footer) {
+  const [name, ...rest] = footer.split('\n');
+  const paras = String(body).replace(/\r\n/g, '\n').trim().split(/\n{2,}/).map((p) => `<p style="margin:0 0 14px">${htmlLines(p)}</p>`).join('\n');
+  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#222222">
+${paras}
+<p style="margin:20px 0 0">${htmlLines(name)}</p>
+<p style="margin:2px 0 0;font-size:12px;color:#666666">${htmlLines(rest.join('\n'))}</p>
+</div>`;
+}
+
 const parseSeq = (s) => { try { return JSON.parse(s || '[]'); } catch { return []; } };
 
 /**
  * The email for one step of a lead's drafted sequence: follow-ups thread as
  * replies (In-Reply-To the last one, References all), and a follow-up with no
  * subject of its own, or the same one, becomes "Re: <first subject>". The
- * body ends with Outbound's footer, the unsubscribe link, and List-Unsubscribe
- * headers.
+ * body ends with Outbound's footer, which asks for an "unsubscribe" reply; the
+ * link is only in the List-Unsubscribe headers. Sent as plain text and as the
+ * same words in HTML, so the font is ours and not the mail app's plain-text one.
  */
 export function buildEmail(clientId, lead, mailbox, step, kinds = ['sent']) {
   const seq = parseSeq(lead.sequence);
@@ -268,11 +283,12 @@ export function buildEmail(clientId, lead, mailbox, step, kinds = ['sent']) {
   const own = String(s.subject || '').trim();
   const subject = step === 1 ? own : (!own || own.replace(/^re:\s*/i, '') === first ? `Re: ${first}` : own);
   const unsub = unsubscribeUrl(clientId, lead.id);
-  const text = `${s.body}\n\n${emailFooter(settings, { name: mailbox.from_name, title: mailbox.from_title })}\nUnsubscribe in one click: ${unsub || '[set OUTBOUND_UNSUBSCRIBE_BASE_URL]'}`;
+  const footer = emailFooter(settings, { name: mailbox.from_name, title: mailbox.from_title });
+  const text = `${s.body}\n\n${footer}`;
   const headers = unsub ? { 'List-Unsubscribe': `<${unsub}>, <mailto:${mailbox.email}?subject=unsubscribe>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : {};
   const references = earlier.map(e => e.message_id);
   return {
-    from: `"${mailbox.from_name.replace(/"/g, '')}" <${mailbox.email}>`, to: lead.contact_email, subject, text, headers,
+    from: `"${mailbox.from_name.replace(/"/g, '')}" <${mailbox.email}>`, to: lead.contact_email, subject, text, html: emailHtml(s.body, footer), headers,
     messageId: `<${crypto.randomUUID()}@${normDomain(mailbox.email) || 'localhost'}>`,
     inReplyTo: references[references.length - 1] || null, references,
   };
@@ -323,7 +339,7 @@ async function sendStep(clientId, mailbox, lead, now, dryRun) {
   try {
     const t = await makeTransport(mailbox);
     const info = await t.sendMail({
-      from: email.from, to: email.to, subject: email.subject, text: email.text, messageId: email.messageId, headers: email.headers,
+      from: email.from, to: email.to, subject: email.subject, text: email.text, html: email.html, messageId: email.messageId, headers: email.headers,
       inReplyTo: email.inReplyTo || undefined, references: email.references.length ? email.references : undefined,
     });
     t.close?.();
@@ -391,7 +407,8 @@ export async function runOutboundSendTick(now = new Date()) {
 
 // ------------------------------------------------------------ replies and bounces
 const MSGID_RE = /<[^<>\s]+@[^<>\s]+>/g;
-const UNSUB_RE = /^\s*(unsubscribe|remove me|please remove|stop emailing)\b/i;
+/** Asked to stop in the first words, with or without a greeting line or a "please": the email's footer asks for exactly this reply. */
+const UNSUB_RE = /^\W*((hi|hello|hey|dear)\b[^\n]{0,60}\n\W*)?(please remove|((please|pls|plz|kindly)\W+)?(unsubscribe|remove me|take me off|stop emailing))\b/i;
 
 /** bounce (mailer-daemon / delivery report), auto_reply (out of office) or reply. Pure. */
 export function classifyInbound(msg) {
@@ -406,7 +423,7 @@ export function classifyInbound(msg) {
   }
   const auto = String(msg.autoSubmitted || '').toLowerCase();
   if ((auto && auto !== 'no') || /^(automatic reply|auto(matic)?[- ]?reply|out of (the )?office)/i.test(subject)) return { type: 'auto_reply' };
-  return { type: UNSUB_RE.test(String(msg.text || '')) ? 'unsubscribe' : 'reply' };
+  return { type: UNSUB_RE.test(ownWords(msg.text)) || /^\s*unsubscribe\s*$/i.test(subject) ? 'unsubscribe' : 'reply' };
 }
 
 /**
@@ -430,7 +447,8 @@ export function applyInbound(clientId, mailboxId, msg, now = new Date()) {
   const lead = kind.type === 'bounce' ? (byIds([...kind.ids, ...thread]) || byEmail(kind.email)) : (byIds(thread) || byEmail(msg.fromAddress));
   if (!lead) return null;
 
-  const snippet = String(msg.text || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+  // Their own words only: without the "On ... wrote:" line and the email they answered.
+  const snippet = (ownWords(msg.text) || String(msg.text || '')).replace(/\s+/g, ' ').trim().slice(0, 500);
   logMessage({ client_id: clientId, lead_id: lead.id, mailbox_id: mailboxId, direction: 'in', kind: kind.type, message_id: msg.messageId || null, subject: String(msg.subject || '').slice(0, 300), body: snippet, created_at: sqlTime(now),
     // A real reply is emailed to the team, if anyone is set to get it (outboundAlerts.js).
     ...(kind.type === 'reply' && normEmail(msg.fromAddress) && alertEmails(clientId).length

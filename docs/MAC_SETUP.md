@@ -74,7 +74,7 @@ The server's full list is in `.env.example`.
 
 **Elsewhere:**
 
-- `~/.ssh/`: `id_ed25519` (GitHub and the `hyphening` EC2 host) and `drdivya_deploy` (Dr. Divya's host), plus `~/.ssh/config` with the `hyphening` and `drdivya` host entries. Copy them from the old Mac or make new keys and add them to GitHub and both servers.
+- `~/.ssh/`: `id_ed25519` (GitHub and the `hyphening` EC2 host) and `drdivya_deploy` (Dr. Divya's host) and `f16s_new` (F16s), plus `~/.ssh/config` with the `hyphening`, `drdivya`, `f16s` and `muse` (Muse-ing) host entries. Copy them from the old Mac or make new keys and add them to GitHub and both servers.
 - `~/.hyphening-tts/fish_audio.key`
 - `gh auth login` for GitHub
 - OpenMausBot: model provider keys, webhook key, hook tokens (agent-setup leaves these out on purpose)

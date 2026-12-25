@@ -28,7 +28,7 @@ import { fileURLToPath } from 'url';
 import { hook, API } from './lib/hook.mjs';
 import { git, healthCheck } from './lib/proc.mjs';
 import { loadManifest } from './lib/deployManifest.mjs';
-import { addPostToRepo } from './lib/repoBlog.mjs';
+import { addPostToRepo, refreshPostInRepo } from './lib/repoBlog.mjs';
 import { deployBatch } from './deploy_worker.mjs';
 
 const WORKER = os.hostname();
@@ -63,7 +63,7 @@ export async function publishOne(job, { hookFn = hook, deploy = deployBatch, hea
   if (blog?.type !== 'repo_file') return report('failed', { error: `${repo}/hyphening.deploy.json has no "blog": { "type": "repo_file", ... } section` });
 
   let cover = null;
-  try { cover = await fetchCover(job.post.cover_image_url, fetchFn); } catch (err) { return report('failed', { error: err.message }); }
+  try { cover = job.refresh_slug ? null : await fetchCover(job.post.cover_image_url, fetchFn); } catch (err) { return report('failed', { error: err.message }); }
 
   const target = manifest.branch;
   const branch = `blog/run-${job.run_id}`;
@@ -75,9 +75,11 @@ export async function publishOne(job, { hookFn = hook, deploy = deployBatch, hea
   let added;
   try {
     await git(repo, ['worktree', 'add', '--quiet', '-B', branch, wt, base]);
-    added = await addPostToRepo(wt, blog, job.run_id, job.post, { cover });
+    added = job.refresh_slug
+      ? await refreshPostInRepo(wt, blog, job.run_id, job.refresh_slug, job.post)
+      : await addPostToRepo(wt, blog, job.run_id, job.post, { cover });
     await git(wt, ['add', '--', ...added.files]);
-    await git(wt, ['commit', '--quiet', '-m', `Blog: ${job.post.title}\n\nBlog run #${job.run_id}, approved in the Blog Monitor.`]);
+    await git(wt, ['commit', '--quiet', '-m', `Blog${job.refresh_slug ? ' refresh' : ''}: ${job.post.title}\n\nBlog run #${job.run_id}, approved in the Blog Monitor.`]);
     commit = await git(wt, ['rev-parse', 'HEAD']);
   } catch (err) {
     return report('failed', { error: `could not add the post to the repo: ${err.message}` });
@@ -94,12 +96,16 @@ export async function publishOne(job, { hookFn = hook, deploy = deployBatch, hea
   };
   await deploy(
     { batch_id: job.run_id, client: { name: job.client.name, repo_path: repo }, commits: [{ commit_sha: commit, rec_id: job.run_id, metric: 'blog post' }], branch, base_commit: base },
-    { hookFn: relay, health: (urls) => health([...urls, added.url]) },
+    {
+      hookFn: relay,
+      // After a rollback a new post's page is gone, as it should be; a refreshed one is still there.
+      health: (urls, { rolledBack = false } = {}) => health(rolledBack && !job.refresh_slug ? urls : [...urls, added.url]),
+    },
   );
 
   if (result?.status === 'live') return report('live', { published_url: added.url, commit: result.live_commit || commit, log: result.log });
   return report('failed', {
-    error: blogWording(result?.error) || `deploy ${result?.status || 'did not report'}`,
+    error: (result?.status === 'rolled_back' && `${result.error}. The post was taken back out and the site is working. Press Retry publish to try again.`) || blogWording(result?.error) || `deploy ${result?.status || 'did not report'}`,
     log: result?.log,
   });
 }

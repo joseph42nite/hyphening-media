@@ -36,10 +36,11 @@ const longDate = (iso) => {
 
 /**
  * What is waiting for the signed-in person today, one card per kind of work.
- * A card's button opens the page where that work is done.
+ * A card opens the page where that work is done; a row opens it on that
+ * row's client and item.
  *
  *   today     the useToday() result
- *   onOpen    (pageId) => void
+ *   onOpen    (pageId, go) => void   go: where on the page (src/services/today.js)
  *   pageName  (pageId) => label shown on the button
  */
 export default function TodayPage({ auth, today, onOpen, pageName }) {
@@ -67,6 +68,15 @@ export default function TodayPage({ auth, today, onOpen, pageName }) {
       setMarkError(err.message);
     }
     setSaving(false);
+  };
+
+  // The whole card: its one client when every row is the same one, else all of them.
+  const cardGo = (s) => {
+    const ids = new Set(s.items.map(it => it.go?.client_id));
+    const only = s.more === 0 && ids.size === 1 && !ids.has(undefined) ? { client_id: [...ids][0] } : {};
+    // Rows on different pages: the card opens its first row.
+    const first = s.items[0]?.page ? s.items[0].go : {};
+    return { ...s.go, ...only, ...first };
   };
 
   const firstName = (auth?.name || '').split(' ')[0];
@@ -132,7 +142,8 @@ export default function TodayPage({ auth, today, onOpen, pageName }) {
       ) : (
         <div className="today-grid">
           {open.map(s => (
-            <section key={s.key} className="today-card" data-tone={s.tone} aria-label={s.title}>
+            <section key={s.key} className="today-card" data-tone={s.tone} aria-label={s.title}
+              onClick={(e) => { if (!e.target.closest('button')) onOpen(s.page, cardGo(s)); }}>
               <div className="today-card-head">
                 <h2 className="today-card-title">{s.title}</h2>
                 <span className="today-count">{s.count}</span>
@@ -142,8 +153,10 @@ export default function TodayPage({ auth, today, onOpen, pageName }) {
                   {s.items.map(it => (
                     <li key={it.id} className="today-row">
                       <div className="today-row-main">
-                        <div className="today-row-label" title={it.label}>{it.label}</div>
-                        {it.detail && <div className="today-row-detail" title={it.detail}>{it.detail}</div>}
+                        <button type="button" className="today-row-open" onClick={() => onOpen(it.page || s.page, { ...s.go, ...it.go })}>
+                          <span className="today-row-label" title={it.label}>{it.label}</span>
+                          {it.detail && <span className="today-row-detail" title={it.detail}>{it.detail}</span>}
+                        </button>
                         {it.empty_months && (
                           <button type="button" className="today-row-action" onClick={() => setEmpty(it, false)} disabled={saving}
                             aria-label={`No transactions: ${it.label}, ${it.detail}`}>
@@ -156,10 +169,10 @@ export default function TodayPage({ auth, today, onOpen, pageName }) {
                   ))}
                 </ul>
               )}
-              {s.count > s.items.length && s.items.length > 0 && (
-                <div className="today-more">and {s.count - s.items.length} more</div>
+              {s.more > 0 && s.items.length > 0 && (
+                <div className="today-more">and {s.more} more</div>
               )}
-              <button type="button" className="today-open" onClick={() => onOpen(s.page)}>
+              <button type="button" className="today-open" onClick={() => onOpen(s.page, cardGo(s))}>
                 Open {pageName(s.page)} →
               </button>
             </section>

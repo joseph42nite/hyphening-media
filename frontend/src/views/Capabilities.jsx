@@ -9,6 +9,7 @@ import SEOHead from '../components/SEOHead';
 import CapabilityCard from '../components/CapabilityCard';
 import { PILLARS_LIST, PILLARS_BY_SLUG } from '../data/pillarsData';
 import { CAPABILITIES_UPDATED } from '../data/capabilityContent';
+import { siteTitle } from '../lib/siteTitle.js';
 
 export { PILLARS_LIST, PILLARS_BY_SLUG };
 
@@ -98,7 +99,7 @@ function CapabilityDetail({ slug }) {
   return (
     <div className="landing-root blog-root blog-article-root capability-page-root">
       <SEOHead
-        title={pillar.seo?.title || `${pillar.title} — Hyphening Media Capabilities`}
+        title={pillar.seo?.title || siteTitle(pillar.title, ' Capabilities')}
         description={pillar.seo?.description || pillar.summary}
         canonicalUrl={`https://hypheningmedia.com/capabilities/${pillar.slug}`}
         ogImage={pillar.image}
@@ -244,7 +245,7 @@ function CapabilityDetail({ slug }) {
                 <Cpu size={15} style={{ verticalAlign: 'middle', marginRight: '6px', color: '#e0231c' }} />
                 TOOLS
               </span>
-              <h2 className="capability-sec-title">Tools we use</h2>
+              <h2 className="capability-sec-title">What do we work with?</h2>
             </div>
 
             <div className="capability-stack-pills">
@@ -315,9 +316,9 @@ function CapabilityDetail({ slug }) {
           <div className="capability-cta-box">
             <div className="capability-cta-content">
               <span className="capability-cta-badge">WORK WITH US</span>
-              <h3 className="capability-cta-title">Want help with {pillar.title}?</h3>
+              <h3 className="capability-cta-title">Want to talk about {pillar.title}?</h3>
               <p className="capability-cta-desc">
-                Tell us the number you want to move, and we'll tell you where we would start.
+                Tell us the number you want to move and we'll reply within 24 hours.
               </p>
             </div>
             <a
@@ -399,8 +400,8 @@ function CapabilitiesListing() {
   return (
     <div className="landing-root blog-root">
       <SEOHead
-        title="Nine Pillars of Growth — Hyphening Media Capabilities"
-        description="Nine services from one team in Bengaluru: content, video, social media, websites, apps, analytics, campaigns, branding and PR."
+        title="Nine Pillars of Growth | Hyphening Media Capabilities"
+        description="Nine services for D2C, B2B, F&B and healthcare brands: content, video, social media, web, apps, analytics, campaigns, branding and PR, from one Bengaluru team."
         canonicalUrl="https://hypheningmedia.com/capabilities"
       />
 
@@ -418,7 +419,7 @@ function CapabilitiesListing() {
             Our <span className="blog-title-accent">Capabilities</span>
           </h1>
           <p className="blog-hero-desc">
-            Nine services from one team in Bengaluru: content, video, social media, websites, apps, analytics, campaigns, branding and PR.
+            Nine services for D2C, B2B, F&B and healthcare brands: content, video, social media, web, apps, analytics, campaigns, branding and PR, from one Bengaluru team.
           </p>
         </div>
       </header>
@@ -434,9 +435,9 @@ function CapabilitiesListing() {
         <div className="capabilities-bottom-cta">
           <div className="capabilities-bottom-cta-inner">
             <span className="capability-cta-badge">WORK WITH US</span>
-            <h2>Not sure where to start?</h2>
+            <h2>Take one service, or have one team run them all.</h2>
             <p>
-              You can take one service or several. Tell us the number you want to move, and we'll suggest where to begin.
+              Tell us what you want marketing to deliver. We'll suggest where to start and what to leave out.
             </p>
             <div style={{ marginTop: '24px' }}>
               <a href="/#eternity" className="capability-cta-btn">

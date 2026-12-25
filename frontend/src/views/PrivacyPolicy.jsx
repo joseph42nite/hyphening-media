@@ -10,7 +10,7 @@ export default function PrivacyPolicy() {
   return (
     <LegalPage
       title="Privacy Policy"
-      seoTitle="Privacy Policy — Hyphening Media"
+      seoTitle="Privacy Policy | Hyphening Media"
       description="How Hyphening Media (Hyphening Marketing LLP) collects, uses and protects personal data on hypheningmedia.com."
       path="/privacy-policy"
       effectiveDate="11 December 2026"

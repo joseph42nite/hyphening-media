@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { LogOut, Search } from 'lucide-react';
-import { API_BASE, authFetch } from '../api.js';
+import { API_BASE, authFetch, openEventStream } from '../api.js';
 import logoImg from '../assets/logo.png';
 
 const formatMonthLabel = (m) => {
@@ -39,14 +39,8 @@ export default function CinematographerScripts({ auth, setAuth, showToast }) {
   useEffect(() => {
     fetchScripts();
 
-    const es = new EventSource(`${API_BASE}/api/events`, { withCredentials: true });
-    es.addEventListener('script_updated', () => {
-      fetchScripts();
-    });
-
-    return () => {
-      es.close();
-    };
+    const stream = openEventStream('/api/events', { script_updated: () => fetchScripts() });
+    return () => stream.close();
   }, []);
 
   const handleLogout = async () => {

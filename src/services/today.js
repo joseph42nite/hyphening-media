@@ -5,12 +5,19 @@
  * pointing at the dashboard page (the tab id Dashboard.jsx uses) where it gets
  * done. A section reads the same tables as that page, so the two agree.
  *
+ * Each row says where it opens (`go`): the client to select and the item to
+ * show, which Dashboard.jsx (openFromToday) hands to the page. A section's own
+ * `go` is for the whole card.
+ *
  * Sections load one at a time and a failing one is left out: one broken query
  * must not blank the whole page.
  */
 
 import db from '../../database.js';
-import { outstandingCount } from './tabNotifications.js';
+import { dueAuditsByClient } from './tabNotifications.js';
+import { countManualTasks } from './manualTasks.js';
+import { failedBucket } from './siteChanges.js';
+import { updatesToApprove } from './plugins.js';
 import { money, formatDate } from './accounts/util.js';
 import { gstReturns, describeReturn } from './accounts/gst.js';
 import { statementsDue } from './accounts/statementsDue.js';
@@ -41,6 +48,21 @@ function gstDetail(r) {
 
 const due = (inv) => inv.total_paise - inv.amount_paid_paise - inv.adjusted_paise;
 
+const invoiceGo = (r) => ({ section: 'invoices', client_id: r.client_id, item: `invoice-${r.id}` });
+const siteGo = (bucket) => (r) => ({ client_id: r.client_id, bucket: typeof bucket === 'function' ? bucket(r) : bucket, item: `site-${r.fleet === 'ads' ? 'ads-' : ''}${r.id}` });
+
+/** SEO and ads findings in one state, without those a newer audit replaced (as the Site changes page has them). */
+const siteRecs = (status, order) => `
+  SELECT x.*, ${clientName} AS client FROM (
+    SELECT id, client_id, issue, page_url, created_at, fix_error, 'seo' AS fleet FROM seo_recommendations WHERE status = '${status}' AND superseded_by_audit_id IS NULL
+    UNION ALL
+    SELECT id, client_id, issue, NULL AS page_url, created_at, fix_error, 'ads' AS fleet FROM ads_recommendations WHERE status = '${status}' AND superseded_by_audit_id IS NULL
+  ) x ORDER BY x.created_at ${order}`;
+
+/** The page each plugin's update line is on (its monitor in plugins.js). */
+const PLUGIN_PAGE = { seo: 'seo', blog: 'blogmonitor', outbound: 'outbound', ads: 'ads', reels: 'scripts' };
+const VERDICT = { safe: 'safe', test_first: 'test first', wait: 'wait' };
+
 const SECTIONS = [
   // ---------------------------------------------------------------- accounts
   {
@@ -65,6 +87,7 @@ const SECTIONS = [
     // Finished months with no statement in yet, per bank account. A row clears once its statement is imported.
     key: 'bank_statements', title: 'Bank statements to upload', page: 'accounts', tone: 'warning',
     roles: [], // admin only
+    go: { section: 'money-in' },
     build: ({ today }) => {
       const runs = statementsDue(db, { today });
       return {
@@ -80,29 +103,29 @@ const SECTIONS = [
     },
   },
   {
-    key: 'overdue_invoices', title: 'Overdue invoices', page: 'accounts', tone: 'danger',
+    key: 'overdue_invoices', title: 'Overdue invoices', page: 'accounts', tone: 'danger', go: { section: 'invoices' },
     roles: [], // admin only
     build: ({ today }) => listed(
       `SELECT x.*, ${clientName} AS client FROM invoices x
        WHERE x.status IN ('sent', 'partially_paid') AND x.due_on IS NOT NULL AND x.due_on < ?
        ORDER BY x.due_on ASC, x.id ASC`,
       [today],
-      (r) => ({ id: r.id, label: `${r.client} · ${r.invoice_no || 'Invoice'}`, detail: `${money(due(r), r.currency)} due`, when: `due ${formatDate(r.due_on)}` }),
+      (r) => ({ id: r.id, go: invoiceGo(r), label: `${r.client} · ${r.invoice_no || 'Invoice'}`, detail: `${money(due(r), r.currency)} due`, when: `due ${formatDate(r.due_on)}` }),
     ),
   },
   {
-    key: 'invoices_due_today', title: 'Invoices due today', page: 'accounts', tone: 'warning',
+    key: 'invoices_due_today', title: 'Invoices due today', page: 'accounts', tone: 'warning', go: { section: 'invoices' },
     roles: [], // admin only
     build: ({ today }) => listed(
       `SELECT x.*, ${clientName} AS client FROM invoices x
        WHERE x.status IN ('sent', 'partially_paid') AND x.due_on = ?
        ORDER BY x.id ASC`,
       [today],
-      (r) => ({ id: r.id, label: `${r.client} · ${r.invoice_no || 'Invoice'}`, detail: `${money(due(r), r.currency)} due` }),
+      (r) => ({ id: r.id, go: invoiceGo(r), label: `${r.client} · ${r.invoice_no || 'Invoice'}`, detail: `${money(due(r), r.currency)} due` }),
     ),
   },
   {
-    key: 'unmatched_credits', title: 'Unmatched bank credits', page: 'accounts', tone: 'warning',
+    key: 'unmatched_credits', title: 'Unmatched bank credits', page: 'accounts', tone: 'warning', go: { section: 'money-in' },
     roles: [], // admin only
     build: () => listed(
       `SELECT x.* FROM bank_lines x WHERE x.direction = 'credit' AND x.status = 'unreconciled'
@@ -112,12 +135,12 @@ const SECTIONS = [
     ),
   },
   {
-    key: 'draft_invoices', title: 'Draft invoices to approve', page: 'accounts', tone: 'info',
+    key: 'draft_invoices', title: 'Draft invoices to approve', page: 'accounts', tone: 'info', go: { section: 'invoices' },
     roles: [], // admin only
     build: () => listed(
       `SELECT x.*, ${clientName} AS client FROM invoices x WHERE x.status = 'draft' ORDER BY x.created_at ASC, x.id ASC`,
       [],
-      (r) => ({ id: r.id, label: r.client, detail: `${money(r.total_paise, r.currency)} · ${r.description}` }),
+      (r) => ({ id: r.id, go: invoiceGo(r), label: r.client, detail: `${money(r.total_paise, r.currency)} · ${r.description}` }),
     ),
   },
 
@@ -130,7 +153,7 @@ const SECTIONS = [
        WHERE x.follow_up_date IS NOT NULL AND x.follow_up_date <= ? AND x.status NOT IN ('Converted', 'Lost')
        ORDER BY x.follow_up_date ASC, x.id ASC`,
       [today],
-      (r) => ({ id: r.id, label: [r.client_name, r.company_name].filter(Boolean).join(' · '), detail: r.status, when: r.follow_up_date < today ? `due ${formatDate(r.follow_up_date)}` : 'today' }),
+      (r) => ({ id: r.id, go: { status: r.status, search: r.client_name, item: `lead-${r.id}` }, label: [r.client_name, r.company_name].filter(Boolean).join(' · '), detail: r.status, when: r.follow_up_date < today ? `due ${formatDate(r.follow_up_date)}` : 'today' }),
     ),
   },
   {
@@ -141,7 +164,7 @@ const SECTIONS = [
        WHERE date(x.date) = ? AND COALESCE(x.status, 'Draft') != 'Posted'
        ORDER BY x.id ASC`,
       [today],
-      (r) => ({ id: r.id, label: `${r.client} · ${r.title || r.post_type || 'Post'}`, detail: [r.platform, r.status].filter(Boolean).join(' · ') }),
+      (r) => ({ id: r.id, go: { client_id: r.client_id, date: today, item: `content-${r.id}` }, label: `${r.client} · ${r.title || r.post_type || 'Post'}`, detail: [r.platform, r.status].filter(Boolean).join(' · ') }),
     ),
   },
   {
@@ -151,39 +174,32 @@ const SECTIONS = [
     build: ({ today, user }) => {
       const mine = user.role === EDITOR;
       return listed(
-        `SELECT x.*, ${clientName} AS client FROM kanban_tasks x
+        `SELECT x.*, ${clientName} AS client, (SELECT id FROM marketing_content_tracker WHERE kanban_task_id = x.id) AS content_id FROM kanban_tasks x
          WHERE x.status NOT IN ('delivered', 'cancelled') AND x.due_date IS NOT NULL AND date(x.due_date) < ?
            ${mine ? 'AND x.assigned_to = ?' : ''}
          ORDER BY x.due_date ASC, x.id ASC`,
         mine ? [today, user.id] : [today],
-        (r) => ({ id: r.id, label: `${r.client} · ${r.title}`, detail: r.status.replace('_', ' '), when: `due ${formatDate(r.due_date)}` }),
+        (r) => ({ id: r.id, go: { client_id: r.client_id, date: String(r.due_date).slice(0, 10), item: r.content_id ? `content-${r.content_id}` : `task-${r.id}` }, label: `${r.client} · ${r.title}`, detail: r.status.replace('_', ' '), when: `due ${formatDate(r.due_date)}` }),
       );
     },
   },
   {
-    key: 'failed_fixes', title: 'Failed night fixes', page: 'seo', tone: 'danger',
+    key: 'failed_fixes', title: 'Failed night fixes', tone: 'danger',
+    // The Site changes page is the admins'; the social media manager sees them in the SEO Monitor.
+    page: ({ role }) => (ADMIN.includes(role) ? 'sitechanges' : 'seo'),
     roles: [SMM],
     build: () => listed(
-      `SELECT x.*, ${clientName} AS client FROM (
-         SELECT id, client_id, issue, page_url, created_at FROM seo_recommendations WHERE status = 'fix_failed'
-         UNION ALL
-         SELECT id, client_id, issue, NULL AS page_url, created_at FROM ads_recommendations WHERE status = 'fix_failed'
-       ) x ORDER BY x.created_at DESC`,
-      [],
-      (r) => ({ id: `${r.client_id}-${r.id}`, label: r.client, detail: [r.page_url, r.issue].filter(Boolean).join(' · ') }),
+      siteRecs('fix_failed', 'DESC'), [],
+      (r) => ({ id: `${r.fleet}-${r.id}`, go: siteGo((x) => failedBucket(x.fix_error))(r), label: r.client, detail: [r.page_url, r.issue].filter(Boolean).join(' · ') }),
     ),
   },
   {
-    key: 'site_changes_ok', title: 'Site changes waiting for your OK', page: 'seo', tone: 'warning',
+    key: 'site_changes_ok', title: 'Site changes waiting for your OK', page: 'sitechanges', tone: 'warning',
+    go: { bucket: 'needs_ok' },
     roles: [], // admin only
     build: () => listed(
-      `SELECT x.*, ${clientName} AS client FROM (
-         SELECT id, client_id, issue, page_url, created_at FROM seo_recommendations WHERE status = 'needs_007'
-         UNION ALL
-         SELECT id, client_id, issue, NULL AS page_url, created_at FROM ads_recommendations WHERE status = 'needs_007'
-       ) x ORDER BY x.created_at ASC`,
-      [],
-      (r) => ({ id: `${r.client_id}-${r.id}`, label: r.client, detail: [r.page_url, r.issue].filter(Boolean).join(' · ') }),
+      siteRecs('needs_007', 'ASC'), [],
+      (r) => ({ id: `${r.fleet}-${r.id}`, go: siteGo('needs_ok')(r), label: r.client, detail: [r.page_url, r.issue].filter(Boolean).join(' · ') }),
     ),
   },
   {
@@ -192,7 +208,7 @@ const SECTIONS = [
     build: () => listed(
       `SELECT x.*, ${clientName} AS client FROM ads_recommendations x WHERE x.status = 'open' ORDER BY x.created_at DESC`,
       [],
-      (r) => ({ id: r.id, label: r.client, detail: r.issue }),
+      (r) => ({ id: r.id, go: { client_id: r.client_id, item: `ads-${r.id}` }, label: r.client, detail: r.issue }),
     ),
   },
   {
@@ -202,11 +218,32 @@ const SECTIONS = [
       `SELECT x.*, ${clientName} AS client FROM marketing_scripts x
        WHERE x.has_unseen_changes = 1 AND x.last_changed_by = 'client' ORDER BY x.updated_at DESC`,
       [],
-      (r) => ({ id: r.id, label: `${r.client} · ${r.title}` }),
+      (r) => ({ id: r.id, go: { client_id: r.client_id, month: r.month, item: `script-${r.id}` }, label: `${r.client} · ${r.title}` }),
     ),
   },
-  { key: 'audits_due', title: 'SEO audits due', page: 'seo', tone: 'info', roles: [SMM], build: () => ({ count: outstandingCount('seo'), items: [] }) },
-  { key: 'manual_tasks', title: 'Manual tasks open', page: 'manual', tone: 'info', roles: [SMM], build: () => ({ count: outstandingCount('manual'), items: [] }) },
+  {
+    key: 'audits_due', title: 'SEO audits due', page: 'seo', tone: 'info', roles: [SMM],
+    build: () => {
+      const rows = dueAuditsByClient();
+      return {
+        count: rows.reduce((n, r) => n + r.count, 0),
+        items: rows.slice(0, ROWS).map((r) => ({ id: r.client_id, go: { client_id: r.client_id, item: 'seo-cards' }, label: r.client, detail: r.cards.replaceAll('_', ' '), when: `${r.count} due` })),
+        more: Math.max(0, rows.length - ROWS),
+      };
+    },
+  },
+  {
+    key: 'manual_tasks', title: 'Manual tasks open', page: 'manual', tone: 'info', roles: [SMM],
+    build: () => {
+      const rows = db.prepare('SELECT id, name FROM crm_clients WHERE is_active = 1 ORDER BY name').all()
+        .map((c) => ({ ...c, ...countManualTasks(c.id) })).filter((c) => c.total).sort((a, b) => b.high - a.high || b.total - a.total);
+      return {
+        count: rows.reduce((n, r) => n + r.total, 0),
+        items: rows.slice(0, ROWS).map((r) => ({ id: r.id, go: { client_id: r.id }, label: r.name, detail: r.high ? `${r.high} high priority` : 'none high priority', when: `${r.total} open` })),
+        more: Math.max(0, rows.length - ROWS),
+      };
+    },
+  },
   {
     key: 'blog_waiting', title: 'Blog posts waiting for you', page: 'blogmonitor', tone: 'warning',
     roles: [], // admin only
@@ -215,8 +252,21 @@ const SECTIONS = [
        WHERE x.status = 'ready' OR (x.status = 'approved' AND x.error IS NOT NULL)
        ORDER BY COALESCE(x.finished_at, x.updated_at) ASC`,
       [],
-      (r) => ({ id: r.id, label: `${r.client} · ${r.title || 'Untitled draft'}`, detail: r.status === 'ready' ? 'ready to approve' : 'failed to publish' }),
+      (r) => ({ id: r.id, go: { client_id: r.client_id, item: `blogrun-${r.id}` }, label: `${r.client} · ${r.title || 'Untitled draft'}`, detail: r.status === 'ready' ? 'ready to approve' : 'failed to publish' }),
     ),
+  },
+  {
+    // Releases Q has reviewed. Each row opens the monitor that runs on the plugin.
+    key: 'plugin_updates', title: 'Plugin updates to approve', page: 'seo', tone: 'info',
+    roles: [], // admin only
+    build: () => {
+      const items = updatesToApprove().map((p) => ({
+        id: p.plugin, page: PLUGIN_PAGE[p.monitors[0]], go: { item: `plugin-${p.plugin}` },
+        label: `${p.display_name || p.plugin} ${p.installed_label} → ${p.latest_label}`,
+        detail: `Q: ${VERDICT[p.review_verdict] || 'reviewed'}${p.state === 'failed' ? ' · the last try failed' : ''}`,
+      }));
+      return { count: items.length, items: items.slice(0, ROWS), page: items[0]?.page };
+    },
   },
 ];
 
@@ -228,7 +278,9 @@ export function sectionsFor(role) {
 
 /**
  * The Today page for one user: { date, role, total, sections: [{ key, title,
- * page, tone, count, items: [{ id, label, detail?, when?, empty_months? }] }] }.
+ * page, tone, count, more, go, items: [{ id, label, go, page?, detail?, when?, empty_months? }] }] }.
+ * A row with its own `page` opens there instead of on the section's.
+ * `more` is how many rows are left out (rows can be clients, so not always count minus rows).
  * empty_months is what the "No transactions" button on a bank statement row sends.
  */
 export function todayFor(user, { today = localToday() } = {}) {
@@ -237,8 +289,9 @@ export function todayFor(user, { today = localToday() } = {}) {
   for (const s of SECTIONS) {
     if (!keys.has(s.key)) continue;
     try {
-      const { count, items, tone } = s.build({ today, user });
-      sections.push({ key: s.key, title: s.title, page: s.page, tone: tone || s.tone, count, items });
+      const { count, items, tone, more = count - items.length, page: rowsPage } = s.build({ today, user });
+      const page = rowsPage || (typeof s.page === 'function' ? s.page(user) : s.page);
+      sections.push({ key: s.key, title: s.title, page, tone: tone || s.tone, count, more, go: s.go || null, items });
     } catch (err) {
       console.error(`[TODAY] ${s.key} failed:`, err.message);
     }

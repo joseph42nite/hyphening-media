@@ -785,6 +785,35 @@ describe('GST invoices with lines', () => {
     expect(() => billing.saveClientBilling(db, makeClient({ emails: '' }), { auto_draft: true, auto_send: true, next_invoice_on: '2027-01-01' })).toThrow(/email/);
   });
 
+  it('TDS to be received: confirmed by a payment, or expected from the TDS %', () => {
+    const tds = () => summary(db, '2038-05-15').tds;
+    const make = (opts = {}, client = makeClient()) => {
+      const d = billing.createDraft(db, client, { lines: [{ service_id: seo.id, rate: '50000' }], ...opts });
+      return billing.approveInvoice(db, d.id, { today: '2038-05-10' });
+    };
+    expect(tds()).toEqual({ confirmed_paise: 0, expected_paise: 0, expected_count: 0, total_paise: 0 });
+    make(); // no TDS on it: none expected
+    const inv = make({ tdsPercent: '2' });
+    expect(tds()).toMatchObject({ confirmed_paise: 0, expected_paise: 100000, expected_count: 1 });
+
+    // Short by exactly the TDS, closed as TDS: confirmed, and not counted twice.
+    recon.matchLine(db, credit('58000.00').id, inv.id, { resolution: 'tds' });
+    expect(tds()).toMatchObject({ confirmed_paise: 100000, expected_paise: 0, total_paise: 100000 });
+
+    // The bank shows the whole amount arrived: nothing was deducted.
+    const whole = make({ tdsPercent: '2' });
+    recon.matchLine(db, credit('59000.00').id, whole.id);
+    expect(tds()).toMatchObject({ expected_paise: 0, total_paise: 100000 });
+
+    // Imported and marked paid by hand: the client's usual % is used.
+    const client = makeClient();
+    const zoho = make({}, client);
+    db.prepare('UPDATE client_billing SET tds_bp = 200 WHERE client_id = ?').run(client);
+    expect(tds().expected_paise).toBe(0); // made here with no TDS on it
+    db.prepare("UPDATE invoices SET source = 'zoho', status = 'paid', amount_paid_paise = total_paise WHERE id = ?").run(zoho.id);
+    expect(tds()).toMatchObject({ expected_paise: 100000, expected_count: 1, total_paise: 200000 });
+  });
+
   it('the summary: revenue, GST owed by month with return dates, and what is missing', async () => {
     const { summary } = await import('../services/accounts/summary.js');
     const before = summary(db, '2031-05-15');
@@ -1072,14 +1101,16 @@ describe('people we pay', () => {
     expect(() => people.savePayee(db, null, { name: 'No key', kind: 'freelancer', payment_details: 'a@upi' })).toThrow(/CLIENT_CREDENTIALS_KEY/);
   });
 
-  it("profit is the month's revenue less what people cost that month; dues count what is left to transfer", () => {
+  it("profit is the month's revenue less every cost of that month; dues count what is left to transfer", () => {
     const before = summary(db, TODAY);
     const id = people.savePayee(db, null, { name: `Designer ${Math.random()}`, kind: 'freelancer', tds_percent: '10' }, { today: TODAY });
     people.addPayment(db, { payee_id: id, description: 'Posters', amount: '10000', due_on: '2026-12-10', month: '2026-12' }, { today: TODAY });
     people.addPayment(db, { payee_id: id, description: 'Next month', amount: '5000', due_on: '2027-01-10', month: '2027-01' }, { today: TODAY });
     const after = summary(db, TODAY);
     expect(after.profit.month.people_paise - before.profit.month.people_paise).toBe(1000000);
-    expect(after.profit.month.profit_paise).toBe(after.profit.month.revenue_paise - after.profit.month.people_paise);
+    // Every recorded cost comes off, not only people: bank charges and discounts too.
+    expect(after.profit.month.costs_paise - before.profit.month.costs_paise).toBe(1000000);
+    expect(after.profit.month.profit_paise - before.profit.month.profit_paise).toBe(-1000000);
     expect(after.people_due.paise - before.people_due.paise).toBe(900000 + 450000);
     expect(after.people_due.overdue_paise - before.people_due.overdue_paise).toBe(900000);
   });

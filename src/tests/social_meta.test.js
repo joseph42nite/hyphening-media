@@ -25,7 +25,7 @@ describe('injectSocialMeta', () => {
     const html = injectSocialMeta(SHELL, `/case-studies/${SLUG}`, url);
     expect(meta(html, 'og:image')).toBe('https://hypheningmedia.com/uploads/clinic-cover.jpg');
     expect(meta(html, 'twitter:image')).toBe('https://hypheningmedia.com/uploads/clinic-cover.jpg');
-    expect(meta(html, 'og:title')).toBe('Clinic Growth $5 &amp; More — Hyphening Media Case Study');
+    expect(meta(html, 'og:title')).toBe('Clinic Growth $5 &amp; More | Hyphening Media Case Study');
     expect(meta(html, 'og:description')).toBe('How we grew a clinic.');
     expect(meta(html, 'og:url')).toBe(url);
     expect(meta(html, 'og:type')).toBe('article');
@@ -71,11 +71,11 @@ describe('served HTML for blog, case study and capability pages', () => {
   });
 
   const cases = () => [
-    ['/case-studies', 'Case Studies — Hyphening Media | Client Results'],
-    [`/case-studies/${SLUG2}`, 'Dental Ads Case — Hyphening Media Case Study', 'Beating chains on Google Ads.'],
-    ['/blog', 'Journal &amp; Insights — Hyphening Media | Marketing &amp; Creative Operations'],
-    [`/blog/${SLUG2}`, 'Meta Title — Hyphening Media', 'Meta description.'],
-    ['/capabilities', 'Nine Pillars of Growth — Hyphening Media Capabilities'],
+    ['/case-studies', 'Case Studies and Client Results | Hyphening Media'],
+    [`/case-studies/${SLUG2}`, 'Dental Ads Case | Hyphening Media Case Study', 'Beating chains on Google Ads.'],
+    ['/blog', 'Journal &amp; Insights | Hyphening Media'],
+    [`/blog/${SLUG2}`, 'Meta Title | Hyphening Media', 'Meta description.'],
+    ['/capabilities', 'Nine Pillars of Growth | Hyphening Media Capabilities'],
     ['/capabilities/content-strategy', 'Content Strategy Services in Bengaluru | Hyphening Media'],
   ];
 

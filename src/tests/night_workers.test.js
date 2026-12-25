@@ -12,6 +12,7 @@ import fs from 'fs';
 import { execFileSync } from 'child_process';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'night-workers-'));
+process.env.TMPDIR = tmp; // its own deploy lock, not the real one
 process.env.VAULT_DIR = path.join(tmp, 'vault'); // night report lines go here, not the real vault
 
 const sh = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -174,6 +175,76 @@ describe('deploy_worker', GIT_TIMEOUT, () => {
     expect(r.error).toMatch(/clashes with newer changes/);
     expect(calls[0][1].pushed).toBe(false);
     expect(sh(remote, 'rev-parse', 'main')).toBe(before);
+  });
+
+  it('deploys the fixes that still fit and hands back the ones newer code clashed with', async () => {
+    sh(repo, 'fetch', '--quiet', 'origin');
+    const base = sh(repo, 'rev-parse', 'origin/main');
+    const wt = path.join(tmp, 'wt-redo');
+    sh(repo, 'worktree', 'add', '--quiet', '-b', 'seo/night-redo', wt, base);
+    const make = (file, text, id) => {
+      fs.writeFileSync(path.join(wt, file), text);
+      sh(wt, 'add', '-A');
+      sh(wt, 'commit', '--quiet', '-m', `SEO: fix (#${id})`);
+      return { rec_id: id, commit_sha: sh(wt, 'rev-parse', 'HEAD'), metric: `m${id}` };
+    };
+    const title = make('index.html', '<html><head><title>Night one</title></head></html>\n', 20);
+    const onTop = make('index.html', '<html><head><title>Night two</title></head></html>\n', 21);
+    const fits = make('redo-fits.txt', 'fits\n', 22);
+    sh(repo, 'worktree', 'remove', '--force', wt);
+    sh(repo, 'pull', '--quiet', '--ff-only', 'origin', 'main');
+    fs.writeFileSync(path.join(repo, 'index.html'), '<html><head><title>Morning edit</title></head></html>\n');
+    sh(repo, 'commit', '--quiet', '-am', 'morning edit');
+    sh(repo, 'push', '--quiet', 'origin', 'main');
+    const job = (id, commits) => ({ batch_id: id, branch: 'seo/night-redo', base_commit: base, client: client(), can_redo: true, commits });
+
+    // Nothing fits: nothing is pushed.
+    const calls = [];
+    const before = sh(remote, 'rev-parse', 'main');
+    const none = await deployWorker.deployBatch(job(21, [title]), { hookFn: fakeHook(calls), health: async () => ({ ok: true }) });
+    expect(none).toMatchObject({ status: 'deploy_failed', skipped: [{ rec_id: 20 }] });
+    expect(calls[0][1].pushed).toBe(false);
+    expect(sh(remote, 'rev-parse', 'main')).toBe(before);
+
+    const r = await deployWorker.deployBatch(job(20, [title, onTop, fits]), { hookFn: fakeHook(calls), health: async () => ({ ok: true }) });
+    expect(r).toMatchObject({ status: 'live', skipped: [{ rec_id: 20 }, { rec_id: 21 }] });
+    expect(calls[1][1]).toMatchObject({ status: 'live', pushed: true, skipped: [{ rec_id: 20 }, { rec_id: 21 }] });
+    expect(sh(remote, 'show', 'main:index.html')).toMatch(/Morning edit/);
+    expect(sh(remote, 'show', 'main:redo-fits.txt')).toBe('fits');
+  });
+
+  it("runs a timed-out push check once more, and stops on a real failure", async () => {
+    const hooks = path.join(tmp, 'hooks');
+    fs.mkdirSync(hooks);
+    const runs = path.join(tmp, 'push-runs');
+    const pushCheck = (body) => { fs.rmSync(runs, { force: true }); fs.writeFileSync(path.join(hooks, 'pre-push'), `#!/bin/sh\necho x >> '${runs}'\n${body}\n`, { mode: 0o755 }); };
+    const ran = () => fs.readFileSync(runs, 'utf8').trim().split('\n').length;
+    sh(repo, 'fetch', '--quiet', 'origin');
+    const base = sh(repo, 'rev-parse', 'origin/main');
+    const wt = path.join(tmp, 'wt-push');
+    sh(repo, 'worktree', 'add', '--quiet', '-b', 'seo/night-push', wt, base);
+    fs.writeFileSync(path.join(wt, 'push.txt'), 'x\n');
+    sh(wt, 'add', '-A');
+    sh(wt, 'commit', '--quiet', '-m', 'SEO: push (#30)');
+    const sha = sh(wt, 'rev-parse', 'HEAD');
+    sh(repo, 'worktree', 'remove', '--force', wt);
+    sh(repo, 'config', 'core.hooksPath', hooks);
+    const go = () => deployWorker.deployBatch({ batch_id: 30, branch: 'seo/night-push', base_commit: base, client: client(),
+      commits: [{ rec_id: 30, commit_sha: sha, metric: 'push' }] }, { hookFn: fakeHook([]), health: async () => ({ ok: true }) });
+    const slow = 'echo "Exceeded timeout of 30000 ms for a test." >&2; exit 1';
+    try {
+      pushCheck('echo "expected 1, got 2" >&2; exit 1');
+      expect((await go()).status).toBe('deploy_failed');
+      expect(ran()).toBe(1);
+      pushCheck(slow);
+      expect((await go()).error).toMatch(/push refused/);
+      expect(ran()).toBe(2);
+      pushCheck(`[ $(wc -l < '${runs}') -ge 2 ] || { ${slow}; }`);
+      expect((await go()).status).toBe('live');
+      expect(ran()).toBe(2);
+    } finally {
+      sh(repo, 'config', '--unset', 'core.hooksPath');
+    }
   });
 
   it('replays fixes in the order they were made, whatever order the server lists them in', async () => {

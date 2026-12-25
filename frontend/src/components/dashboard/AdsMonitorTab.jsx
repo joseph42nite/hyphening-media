@@ -4,9 +4,10 @@ import {
   TrendingUp, TrendingDown, Minus, Database, ListChecks, X, ChevronRight, ChevronDown,
   RefreshCw,
 } from 'lucide-react';
-import { API_BASE } from '../../api.js';
+import { API_BASE, openEventStream } from '../../api.js';
 import { MarkdownBlock, ReportValue, parseReportJson } from './SeoMonitorTab.jsx';
 import SiteChangesPanel from './SiteChangesPanel.jsx';
+import ScoreTrend from './ScoreTrend.jsx';
 import PluginVersionsPanel from './PluginVersionsPanel.jsx';
 import FleetModeToggle from './FleetModeToggle.jsx';
 
@@ -226,49 +227,49 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
 
   // Live updates. Same event contract as the SEO fleet, different event names.
   useEffect(() => {
-    const es = new EventSource(`${API_BASE}/api/events`, { withCredentials: true });
-
-    es.addEventListener('ads_agent_log', (e) => {
-      const data = JSON.parse(e.data);
-      if (!selectedClientId || String(data.clientId) === String(selectedClientId)) {
-        setConsoleLogs(prev => [...prev.slice(-400), { data, at: new Date() }]);
-      }
-    });
-
-    es.addEventListener('ads_agent_status', (e) => {
-      const data = JSON.parse(e.data);
-      fetchOverview();
-      if (String(data.clientId) !== String(selectedClientId)) return;
-
-      setActiveRuns(prev => {
-        const next = { ...prev };
-        if (IN_FLIGHT.includes(data.status)) {
-          next[data.agentType] = {
-            id: data.runId,
-            status: data.status,
-            startedAt: next[data.agentType]?.startedAt || new Date().toISOString(),
-          };
-        } else {
-          delete next[data.agentType];
+    const stream = openEventStream('/api/events', {
+      ads_agent_log: (e) => {
+        const data = JSON.parse(e.data);
+        if (!selectedClientId || String(data.clientId) === String(selectedClientId)) {
+          setConsoleLogs(prev => [...prev.slice(-400), { data, at: new Date() }]);
         }
-        return next;
-      });
+      },
 
-      if (!IN_FLIGHT.includes(data.status)) {
-        showToast?.(
-          `Ads agent '${data.agentType}' ${data.status.replace('_', ' ')}.`,
-          data.status === 'completed' ? 'success' : 'error'
-        );
-        fetchClient(selectedClientId, focusMonth);
-      }
+      ads_agent_status: (e) => {
+        const data = JSON.parse(e.data);
+        fetchOverview();
+        if (String(data.clientId) !== String(selectedClientId)) return;
+
+        setActiveRuns(prev => {
+          const next = { ...prev };
+          if (IN_FLIGHT.includes(data.status)) {
+            next[data.agentType] = {
+              id: data.runId,
+              status: data.status,
+              startedAt: next[data.agentType]?.startedAt || new Date().toISOString(),
+            };
+          } else {
+            delete next[data.agentType];
+          }
+          return next;
+        });
+
+        if (!IN_FLIGHT.includes(data.status)) {
+          showToast?.(
+            `Ads agent '${data.agentType}' ${data.status.replace('_', ' ')}.`,
+            data.status === 'completed' ? 'success' : 'error'
+          );
+          fetchClient(selectedClientId, focusMonth);
+        }
+      },
+
+      ads_audit_created: (e) => {
+        const data = JSON.parse(e.data);
+        if (String(data.clientId) === String(selectedClientId)) fetchClient(selectedClientId, focusMonth);
+      },
     });
 
-    es.addEventListener('ads_audit_created', (e) => {
-      const data = JSON.parse(e.data);
-      if (String(data.clientId) === String(selectedClientId)) fetchClient(selectedClientId, focusMonth);
-    });
-
-    return () => es.close();
+    return () => stream.close();
   }, [selectedClientId, focusMonth, fetchClient, fetchOverview, showToast]);
 
   const trigger = async (agentType, force = false) => {
@@ -802,7 +803,7 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
             <div style={{ marginBottom: 28 }}>
               {/* Grouped by where the work is done (the card's `kind`). Website
                   items also go to the night worker, which prepares the safe
-                  ones for Deploy in Site changes above. */}
+                  ones for Deploy in Fixes to deploy above. */}
               {KIND_GROUPS.map(g => {
                 const items = recommendations.filter(r => (r.kind || null) === g.kind);
                 if (!items.length) return null;
@@ -816,7 +817,7 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
               {items.map(rec => {
                 const tone = PRIORITY_STYLE[rec.priority] || PRIORITY_STYLE.Low;
                 return (
-                  <div key={rec.id} style={{ ...panel, padding: '14px 16px', borderLeft: `4px solid ${tone.bd}` }}>
+                  <div key={rec.id} data-focus={`ads-${rec.id}`} style={{ ...panel, padding: '14px 16px', borderLeft: `4px solid ${tone.bd}` }}>
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 6 }}>
                       <span style={{ background: tone.bg, color: tone.fg, border: `1px solid ${tone.bd}`, borderRadius: 4, padding: '1px 7px', fontSize: '0.65rem', fontWeight: 800, letterSpacing: '0.04em' }}>
                         {rec.priority.toUpperCase()}
@@ -1226,6 +1227,7 @@ function AgentCard({ agent, run, now, isAdmin, onRun, onCancel, onOpenAudit }) {
                       style={{ fontWeight: 800, fontSize: '1.2rem', lineHeight: 1, color: scoreColor(agent.score) }}
                     >
                       {agent.score != null ? `${agent.score}%` : '--'}
+                      <ScoreTrend score={agent.score} previous={agent.previousScore} />
                     </div>
 
                     {run ? (

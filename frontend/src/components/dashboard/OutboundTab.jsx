@@ -6,6 +6,7 @@ import OutboundMailboxCard from './OutboundMailboxCard.jsx';
 import OutboundContextCard from './OutboundContextCard.jsx';
 import OutboundTasksCard from './OutboundTasksCard.jsx';
 import OutboundRunRow from './OutboundRunRow.jsx';
+import PluginVersionsPanel from './PluginVersionsPanel.jsx';
 import OutboundSettings from './OutboundSettings.jsx';
 import { nextStep, growthAdvice, brokenMailboxes } from './outboundState.js';
 import { TONE, btn, row, heading, pill } from './outboundUi.jsx';
@@ -74,7 +75,7 @@ export default function OutboundTab({ auth, clients = [], showToast }) {
   useEffect(() => { load(); }, [load]);
 
   const { cards, stats, sending } = data;
-  const live = cards.some(c => c.live_run);
+  const live = cards.some(c => c.live_run) || data.leads.some(l => ['queued', 'looking'].includes(l.phone_status));
   useEffect(() => {
     if (!live) return undefined;
     const t = setInterval(load, 15000);
@@ -122,6 +123,8 @@ export default function OutboundTab({ auth, clients = [], showToast }) {
         </div>
       </div>
 
+      {isAdmin && <PluginVersionsPanel monitor="outbound" showToast={showToast} />}
+
       {blocked && <div style={card}><h3 style={heading}>Cold email is off for this client</h3><p style={{ ...muted, margin: '4px 0 0' }}>{blocked}</p></div>}
 
       {step && (
@@ -164,7 +167,7 @@ export default function OutboundTab({ auth, clients = [], showToast }) {
       {!blocked && (
         <>
           <div hidden={shownTab !== 'leads'}>
-            <OutboundLeads key={clientId} base={base} leads={data.leads} cards={cards} view={view} setView={setView} ownTool={sending?.sending_tool === 'titan'}
+            <OutboundLeads key={clientId} base={base} apollo={!!data.settings?.data_sources?.includes('apollo')} leads={data.leads} cards={cards} view={view} setView={setView} ownTool={sending?.sending_tool === 'titan'}
               alerts={sending?.reply_alerts}
               hideFind={step?.action?.type === 'run' && !cards.find(c => c.key === 'outbound_prospects')?.last_run}
               isAdmin={isAdmin} act={act} post={post} showToast={showToast} reload={load} runProps={runProps} />

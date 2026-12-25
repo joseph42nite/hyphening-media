@@ -54,7 +54,7 @@ export default function OutboundImportCard({ base, open, isAdmin, showToast, onC
     <div style={{ padding: '14px', border: '1px solid var(--border-color)', borderRadius: '8px', marginBottom: '14px' }}>
       <p style={{ ...muted, margin: '0 0 8px' }}>
         A CSV with a header row. Needs <b>company</b> and <b>email</b>; also reads name (or first and last name), title or role, phone, city, country, LinkedIn and website.
-        One contact per company is kept. Emails whose domain has no mail server are skipped.
+        One contact per company is kept. If there is an email status column, only verified emails are imported. Emails whose domain has no mail server are skipped.
       </p>
       <input type="file" accept=".csv,text/csv" onChange={readFile} style={{ fontSize: '0.8rem', marginBottom: '6px' }} />
       {fileName && <span style={{ ...muted, marginLeft: '6px' }}>{fileName}</span>}

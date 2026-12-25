@@ -149,6 +149,7 @@ function playChimeSound() {
 
 export default function LeadsTab({
   auth,
+  focus,
   showToast,
   onRemindersCountChange,
   remindersDismissed,
@@ -160,10 +161,10 @@ export default function LeadsTab({
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const isSubmittingRef = useRef(false);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(focus?.search || '');
   const [dueFilter, setDueFilter] = useState('all');
   const [industryFilter, setIndustryFilter] = useState('all');
-  const [leadView, setLeadView] = useState('New'); // a STATUS_TABS status
+  const [leadView, setLeadView] = useState(focus?.status || 'New'); // a STATUS_TABS status
   const [page, setPage] = useState(1);
 
   // Segments state (defaults include FnB, Healthcare, and Interior Designers)
@@ -881,6 +882,7 @@ export default function LeadsTab({
                 return (
                   <tr 
                     key={lead.id}
+                    data-focus={`lead-${lead.id}`}
                     style={{
                       background: hasReminder ? 'rgba(245, 158, 11, 0.05)' : undefined
                     }}
@@ -888,6 +890,14 @@ export default function LeadsTab({
                     {/* Client Name (+ website form badge) */}
                     <td style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
                       {lead.client_name}
+                      {lead.source === 'outbound' && (
+                        <div style={{ marginTop: '4px' }}>
+                          <span title="Found by Outbound, which is also emailing them. Mark it Lost or Converted to stop those emails."
+                            style={{ fontSize: '0.68rem', fontWeight: 700, padding: '2px 6px', borderRadius: '4px', background: 'rgba(165, 180, 252, 0.14)', color: '#a5b4fc', border: '1px solid rgba(165, 180, 252, 0.35)' }}>
+                            Outbound
+                          </span>
+                        </div>
+                      )}
                       {lead.source?.startsWith('website:') && (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '4px' }}>
                           <span

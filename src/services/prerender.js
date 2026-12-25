@@ -18,8 +18,10 @@
 import db from '../../database.js';
 import { PILLARS_LIST, PILLARS_BY_SLUG } from '../../frontend/src/data/pillarsData.js';
 import { tableHtml } from '../../frontend/src/lib/markdownTable.js';
+import { articleBody } from '../../frontend/src/lib/articleBody.js';
+import { siteTitle } from '../../frontend/src/lib/siteTitle.js';
 import { CAPABILITIES_UPDATED } from '../../frontend/src/data/capabilityContent.js';
-import { articleSchema, authorByline, wasUpdated } from '../../frontend/src/data/blogAuthors.js';
+import { articleSchema, authorByline, caseStudyByline, caseStudySchema, wasUpdated } from '../../frontend/src/data/blogAuthors.js';
 
 const escapeHtml = (str) => String(str ?? '').replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
@@ -107,17 +109,18 @@ function blogPost(slug) {
 <p>By ${escapeHtml(authorByline(p.author).name)}${p.category ? ` · ${escapeHtml(p.category)}` : ''}`
     + `${published ? ` · Published <time datetime="${published}">${published}</time>` : ''}`
     + `${wasUpdated(p) ? ` · Updated <time datetime="${updated}">${updated}</time>` : ''}</p>
-${p.excerpt ? `<p><strong>${escapeHtml(p.excerpt)}</strong></p>\n` : ''}${markdownToHtml(p.content)}
+${p.excerpt ? `<p><strong>${escapeHtml(p.excerpt)}</strong></p>\n` : ''}${markdownToHtml(articleBody(p.content, p.title))}
 </article>
 <p><a href="/blog">More articles from Hyphening Media</a></p>`);
 }
 
 function caseStudiesIndex() {
   const rows = safeQuery(() => db.prepare(
-    `SELECT slug, title, client_name, summary FROM case_studies WHERE status = 'published' ORDER BY published_at DESC`
+    `SELECT slug, title, client_name, summary, published_at FROM case_studies WHERE status = 'published' ORDER BY published_at DESC`
   ).all(), 'case studies index') || [];
   const items = rows.map((c) => `<li><a href="/case-studies/${encodeURIComponent(c.slug)}">${escapeHtml(c.title)}</a>`
     + `${c.client_name ? ` (${escapeHtml(c.client_name)})` : ''}`
+    + `${c.published_at ? ` <time datetime="${isoDate(c.published_at)}">${isoDate(c.published_at)}</time>` : ''}`
     + `${c.summary ? `<p>${escapeHtml(c.summary)}</p>` : ''}</li>`).join('\n');
   return wrap(`<h1>Hyphening Media Case Studies</h1>
 <p>Client work from Hyphening Media across D2C, F&amp;B, B2B and healthcare brands.</p>
@@ -126,12 +129,17 @@ function caseStudiesIndex() {
 
 function caseStudy(slug) {
   const c = safeQuery(() => db.prepare(
-    `SELECT title, client_name, summary, content, published_at FROM case_studies WHERE slug = ? AND status = 'published'`
+    `SELECT slug, title, client_name, summary, content, written_by, published_at, updated_at FROM case_studies WHERE slug = ? AND status = 'published'`
   ).get(slug), 'case study');
   if (!c) return null;
+  const published = isoDate(c.published_at);
+  const updated = isoDate(caseStudySchema(c).dateModified);
   return wrap(`<article>
 <h1>${escapeHtml(c.title)}</h1>
-${c.client_name ? `<p>Client: ${escapeHtml(c.client_name)}</p>\n` : ''}${c.summary ? `<p><strong>${escapeHtml(c.summary)}</strong></p>\n` : ''}${markdownToHtml(c.content)}
+<p>By ${escapeHtml(caseStudyByline(c.written_by).name)}`
+    + `${published ? ` · Published <time datetime="${published}">${published}</time>` : ''}`
+    + `${wasUpdated(c) ? ` · Updated <time datetime="${updated}">${updated}</time>` : ''}</p>
+${c.client_name ? `<p>Client: ${escapeHtml(c.client_name)}</p>\n` : ''}${c.summary ? `<p><strong>${escapeHtml(c.summary)}</strong></p>\n` : ''}${markdownToHtml(articleBody(c.content, c.title))}
 </article>
 <p><a href="/case-studies">All case studies</a></p>`);
 }
@@ -208,25 +216,27 @@ export function isKnownPath(pathname) {
 }
 
 /**
- * BlogPosting JSON-LD for a published post, as a <script> tag for <head>, or
- * '' when there's no such post. JSON-LD inside <noscript> isn't read, so this
+ * Article JSON-LD for a published post or case study, as a <script> tag for
+ * <head>, or '' when there's no such page. JSON-LD inside <noscript> isn't read, so this
  * goes in <head>; the React view sees the id and skips its own copy.
  */
-export function blogPostJsonLd(pathname) {
-  const m = pathname.match(/^\/blog\/([^/]+)$/);
+export function articleJsonLd(pathname) {
+  const m = pathname.match(/^\/(blog|case-studies)\/([^/]+)$/);
   if (!m) return '';
   let slug;
   try {
-    slug = decodeURIComponent(m[1]);
+    slug = decodeURIComponent(m[2]);
   } catch {
     return '';
   }
-  const p = safeQuery(() => db.prepare(
-    `SELECT slug, title, excerpt, author, meta_title, meta_description, cover_image_url, published_at, updated_at FROM blog_posts WHERE slug = ? AND status = 'published'`
-  ).get(slug), 'blog post json-ld');
+  const isBlog = m[1] === 'blog';
+  const p = safeQuery(() => db.prepare(isBlog
+    ? `SELECT slug, title, excerpt, author, meta_title, meta_description, cover_image_url, published_at, updated_at FROM blog_posts WHERE slug = ? AND status = 'published'`
+    : `SELECT slug, title, client_name, summary, written_by, cover_image_url, published_at, updated_at FROM case_studies WHERE slug = ? AND status = 'published'`
+  ).get(slug), 'article json-ld');
   if (!p) return '';
   // Escape "<" so post text can't close the script tag.
-  const json = JSON.stringify(articleSchema(p)).replace(/</g, '\\u003c');
+  const json = JSON.stringify(isBlog ? articleSchema(p) : caseStudySchema(p)).replace(/</g, '\\u003c');
   return `<script type="application/ld+json" id="article-jsonld" data-slug="${escapeHtml(p.slug)}">${json}</script>`;
 }
 
@@ -291,24 +301,24 @@ const absoluteUrl = (url) => {
 // Listing pages: the same title/description the React views pass to SEOHead.
 const INDEX_META = {
   '/blog': {
-    title: 'Journal & Insights — Hyphening Media | Marketing & Creative Operations',
+    title: 'Journal & Insights | Hyphening Media',
     description: 'Expert insights on social media marketing, content strategy, video production, and high-performance brand growth from Hyphening Media.',
   },
   '/case-studies': {
-    title: 'Case Studies — Hyphening Media | Client Results',
-    description: 'Real client results from Hyphening Media — brand growth, content engines, and measurable performance gains.',
+    title: 'Case Studies and Client Results | Hyphening Media',
+    description: 'Real client results from Hyphening Media: brand growth, content engines, and measurable performance gains.',
   },
   '/privacy-policy': {
-    title: 'Privacy Policy — Hyphening Media',
+    title: 'Privacy Policy | Hyphening Media',
     description: 'How Hyphening Media (Hyphening Marketing LLP) collects, uses and protects personal data on hypheningmedia.com.',
   },
   '/terms': {
-    title: 'Terms and Conditions — Hyphening Media',
+    title: 'Terms and Conditions | Hyphening Media',
     description: 'The terms for using hypheningmedia.com, the website of Hyphening Media (Hyphening Marketing LLP).',
   },
   '/capabilities': {
-    title: 'Nine Pillars of Growth — Hyphening Media Capabilities',
-    description: 'Nine services from one team in Bengaluru: content, video, social media, websites, apps, analytics, campaigns, branding and PR.',
+    title: 'Nine Pillars of Growth | Hyphening Media Capabilities',
+    description: 'Nine services for D2C, B2B, F&B and healthcare brands: content, video, social media, web, apps, analytics, campaigns, branding and PR, from one Bengaluru team.',
   },
 };
 
@@ -325,14 +335,14 @@ function pageMeta(pathname) {
   // Same title/description/image the React views pass to SEOHead.
   if (m[1] === 'capabilities') {
     const p = PILLARS_BY_SLUG[slug];
-    return p && { title: p.seo?.title || `${p.title} — Hyphening Media Capabilities`, description: p.seo?.description || p.summary, image: p.image, type: 'article' };
+    return p && { title: p.seo?.title || siteTitle(p.title, ' Capabilities'), description: p.seo?.description || p.summary, image: p.image, type: 'article' };
   }
   if (m[1] === 'blog') {
     const p = safeQuery(() => db.prepare(
       `SELECT title, excerpt, meta_title, meta_description, cover_image_url FROM blog_posts WHERE slug = ? AND status = 'published'`
     ).get(slug), 'blog post meta');
     return p && {
-      title: `${p.meta_title || p.title} — Hyphening Media`,
+      title: siteTitle(p.meta_title || p.title),
       description: p.meta_description || p.excerpt,
       image: p.cover_image_url,
       type: 'article',
@@ -341,7 +351,7 @@ function pageMeta(pathname) {
   const c = safeQuery(() => db.prepare(
     `SELECT title, summary, cover_image_url FROM case_studies WHERE slug = ? AND status = 'published'`
   ).get(slug), 'case study meta');
-  return c && { title: `${c.title} — Hyphening Media Case Study`, description: c.summary, image: c.cover_image_url, type: 'article' };
+  return c && { title: siteTitle(c.title, ' Case Study'), description: c.summary, image: c.cover_image_url, type: 'article' };
 }
 
 /**

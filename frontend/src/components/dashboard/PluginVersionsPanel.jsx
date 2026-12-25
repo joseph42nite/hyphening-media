@@ -1,20 +1,20 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { api, card, muted, label } from './blogMonitorShared.js';
+import { api, muted } from './blogMonitorShared.js';
 
 /**
- * The open-source plugins a monitor runs on (claude-seo, claude-blog and
- * marketing-skills in the SEO Monitor, paid-ads in the Ads Monitor;
- * marketing-skills shows as "not installed yet" until it is): installed vs latest, Q's weekly
- * review, and one Update & test button. The Mac's plugin_update_worker does
- * the update, checks our skills are still there, rebuilds, runs one smoke
- * check, and rolls back on any failure. Server side: src/routes/plugins.js.
+ * Updates to the open-source plugins a monitor runs on, one line each:
+ * claude-seo in the SEO Monitor, claude-blog in the Blog Monitor,
+ * marketing-skills in Outbound, paid-ads in the Ads Monitor. A line shows only
+ * while there is something to approve, an update is running, or the last one
+ * failed (`state`, src/services/plugins.js); an up-to-date plugin, or one
+ * waiting for Q's review, shows nothing. The Today page lists the ones to approve.
+ *
+ * The Mac's plugin_update_worker does the update, checks our skills are still
+ * there, rebuilds, runs one smoke check, and rolls back on any failure.
  *
  * Script Tracker shows the vendored Instagram agent skills (monitor="reels").
  * They are tracked by commit, and their button never changes the live copy:
  * the Mac prepares a tested local branch and the job ends "Branch ready".
- *
- * Shows nothing when every plugin is up to date and nothing is running, apart
- * from a one-line "up to date" note, so the monitor stays about the clients.
  */
 
 const VERDICT = {
@@ -26,30 +26,24 @@ const VERDICT = {
 const JOB = {
   queued: { text: 'Queued', color: '#a5b4fc' },
   running: { text: 'Updating…', color: '#a5b4fc' },
-  updated: { text: 'Updated', color: '#4ade80' },
   branch_ready: { text: 'Branch ready, not pushed', color: '#4ade80' },
   failed: { text: 'Failed, nothing changed', color: '#f87171' },
   rolled_back: { text: 'Rolled back', color: '#f87171' },
-  cancelled: { text: 'Cancelled', color: 'var(--text-muted)' },
 };
 
-const pill = (color) => ({
-  display: 'inline-block', padding: '2px 8px', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 800,
-  border: `1px solid ${color}`, color,
-});
+const tag = (color) => ({ color, fontSize: '0.78rem', fontWeight: 700 });
 const btn = (primary, disabled) => ({
-  padding: '6px 14px', borderRadius: '8px', fontSize: '0.8rem', fontWeight: 800,
+  padding: '4px 10px', borderRadius: '8px', fontSize: '0.78rem', fontWeight: 700,
   cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.5 : 1,
   border: `1px solid ${primary ? 'var(--accent)' : 'var(--border-color)'}`,
   background: primary ? 'var(--accent-glow)' : 'transparent', color: 'var(--text-primary)',
 });
 // claude-ads was renamed paid-ads in 3.0.0; its key on the server kept the old name.
 const nameOf = (p) => p.display_name || p.plugin;
-const when = (t) => (t ? new Date(`${String(t).replace(' ', 'T')}Z`).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '');
 
 export default function PluginVersionsPanel({ monitor, showToast, isAdmin = true }) {
   const [data, setData] = useState(null);
-  const [openLog, setOpenLog] = useState(null);
+  const [open, setOpen] = useState(null);
   const [busy, setBusy] = useState(null);
 
   const load = useCallback(() => {
@@ -89,78 +83,45 @@ export default function PluginVersionsPanel({ monitor, showToast, isAdmin = true
     } catch (err) { showToast?.(err.message, 'error'); }
   };
 
-  if (!data) return null;
-  // A stale version report alone doesn't open the card (the Mac may be off or
-  // asleep, and there is nothing to do about the plugins). It shows on the line.
-  const shown = data.plugins.filter(p => p.behind || p.live_job || (p.last_job && ['failed', 'rolled_back'].includes(p.last_job.status)));
-  if (!shown.length) {
-    const reported = data.plugins.map(p => p.status_reported_at).filter(Boolean).sort().pop();
-    return (
-      <p style={{ ...muted, margin: '0 0 12px' }}>
-        Plugins up to date: {data.plugins.filter(p => !p.not_installed).map(p => `${nameOf(p)} ${p.installed_label || '?'}`).join(' · ')}
-        {data.plugins.filter(p => p.not_installed).map(p => ` · ${nameOf(p)} not installed yet${p.latest_version ? ` (latest ${p.latest_version}${p.review_current && p.review_verdict ? `, Q: ${VERDICT[p.review_verdict]?.text}` : ', not reviewed yet'})` : ''}`).join('')}
-        {data.plugins.some(p => p.status_stale) && ` (Mac last reported ${reported ? when(reported) : 'never'})`}
-      </p>
-    );
-  }
+  const shown = (data?.plugins || []).filter(p => p.state);
+  if (!shown.length) return null;
+  const waiting = data.hold || (Object.keys(data.busy || {}).length ? `Waits for runs in flight: ${Object.entries(data.busy).map(([k, n]) => `${n} ${k}`).join(', ')}` : '');
 
   return (
-    <div style={{ ...card, padding: '14px 16px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
-        <span style={label}>Open-source plugins</span>
-        <span style={muted}>{data.hold || (Object.keys(data.busy || {}).length ? `Waits for runs in flight: ${Object.entries(data.busy).map(([k, n]) => `${n} ${k}`).join(', ')}` : 'Q reviews new releases Mondays 09:00 IST')}</span>
-      </div>
-
-      {data.plugins.map((p) => {
+    <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '4px 12px', marginBottom: '12px' }}>
+      {shown.map((p, i) => {
         const v = VERDICT[p.review_verdict];
-        const job = p.live_job || p.last_job;
+        const job = p.live_job || (['failed', 'branch_ready'].includes(p.state) ? p.last_job : null);
         const j = job && JOB[job.status];
+        const isOpen = open === p.plugin;
         return (
-          <div key={p.plugin} style={{ borderTop: '1px solid var(--border-color)', padding: '10px 0' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <strong>{nameOf(p)}</strong>
-                <span style={{ fontSize: '0.85rem' }}>
-                  {p.installed_label || '?'}
-                  {p.behind && <> → <strong style={{ color: '#facc15' }}>{p.latest_label}</strong></>}
-                </span>
-                {!p.behind && p.installed_label && <span style={pill('#4ade80')}>Up to date</span>}
-                {p.not_installed && <span style={pill('var(--text-muted)')}>Not installed yet{p.latest_version ? ` · latest ${p.latest_version}` : ''}</span>}
-                {p.behind && p.review_current && v && <span style={pill(v.color)} title={p.reviewed_at ? `Reviewed by ${p.reviewed_by} ${when(p.reviewed_at)}` : ''}>Q: {v.text}</span>}
-                {p.behind && !p.review_current && <span style={pill('var(--text-muted)')}>Not reviewed yet</span>}
-                {j && <span style={pill(j.color)}>{j.text}{job.to_version && job.status === 'updated' ? ` ${job.to_version}` : ''}</span>}
-                {job?.status === 'branch_ready' && job.branch && <code style={{ fontSize: '0.75rem' }}>{job.branch}</code>}
-              </div>
-              {isAdmin && (
-                <div style={{ display: 'flex', gap: '6px' }}>
-                  {p.live_job?.status === 'queued' && <button type="button" style={btn(false)} onClick={() => cancel(p.live_job)}>Cancel</button>}
-                  {job?.log && <button type="button" style={btn(false)} onClick={() => setOpenLog(openLog === p.plugin ? null : p.plugin)}>{openLog === p.plugin ? 'Hide log' : 'Log'}</button>}
-                  {p.behind && !p.live_job && (
-                    <button type="button" style={btn(true, !!p.blocker || busy === p.plugin)} disabled={!!p.blocker || busy === p.plugin}
-                      title={p.blocker || (p.vendored ? 'Prepare a tested local branch with the new upstream copy; nothing live changes' : 'Update, check skills, rebuild, smoke check; rolls back on any failure')} onClick={() => update(p)}>
-                      Update &amp; test
-                    </button>
-                  )}
-                </div>
-              )}
+          <div key={p.plugin} data-focus={`plugin-${p.plugin}`} style={{ borderTop: i ? '1px solid var(--border-color)' : 'none', padding: '6px 0' }}>
+            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 12px', fontSize: '0.85rem' }}>
+              <span><strong>{nameOf(p)}</strong> {p.installed_label || '?'} → {p.latest_label}</span>
+              {p.review_current && v && <span style={tag(v.color)}>Q: {v.text}</span>}
+              {j && <span style={tag(j.color)}>{j.text}</span>}
+              {p.live_job?.status === 'queued' && waiting && <span style={muted}>{waiting}</span>}
+              <span style={{ display: 'flex', gap: '6px', marginLeft: 'auto' }}>
+                <button type="button" style={btn(false)} aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : p.plugin)}>{isOpen ? 'Hide details' : 'Details'}</button>
+                {isAdmin && p.live_job?.status === 'queued' && <button type="button" style={btn(false)} onClick={() => cancel(p.live_job)}>Cancel</button>}
+                {isAdmin && !p.blocker && p.state !== 'branch_ready' && (
+                  <button type="button" style={btn(true, busy === p.plugin)} disabled={busy === p.plugin}
+                    title={p.vendored ? 'Prepare a tested local branch with the new upstream copy; nothing live changes' : 'Update, check skills, rebuild, smoke check; rolls back on any failure'} onClick={() => update(p)}>
+                    {p.state === 'failed' ? 'Try again' : 'Update & test'}
+                  </button>
+                )}
+              </span>
             </div>
-
-            {p.behind && p.review_current && p.review_summary && (
-              <p style={{ margin: '6px 0 0', fontSize: '0.82rem', whiteSpace: 'pre-line' }}>{p.review_summary}</p>
-            )}
-            {p.behind && p.review_current && p.review_impact && (
-              <p style={{ ...muted, margin: '4px 0 0' }}>Our pipelines: {p.review_impact}</p>
-            )}
-            {p.behind && p.new_skills.length > 0 && (
-              <p style={{ ...muted, margin: '4px 0 0' }}>New skills (no card yet): {p.new_skills.join(', ')}</p>
-            )}
-            {p.blocker && p.behind && !p.live_job && <p style={{ ...muted, margin: '4px 0 0' }}>{p.blocker}</p>}
-            {job?.error && ['failed', 'rolled_back'].includes(job.status) && (
-              <p style={{ margin: '4px 0 0', fontSize: '0.8rem', color: '#fca5a5' }}>{job.error}</p>
-            )}
-            {p.status_stale && <p style={{ ...muted, margin: '4px 0 0' }}>The Mac last reported versions {p.status_reported_at ? when(p.status_reported_at) : 'never'}; it reports hourly while the connector runs.</p>}
-            {openLog === p.plugin && job?.log && (
-              <pre style={{ margin: '8px 0 0', padding: '8px', fontSize: '0.72rem', maxHeight: '240px', overflow: 'auto', background: 'rgba(0,0,0,0.25)', borderRadius: '6px', whiteSpace: 'pre-wrap' }}>{job.log}</pre>
+            {p.state === 'failed' && job.error && <p style={{ margin: '4px 0 0', fontSize: '0.8rem', color: '#fca5a5' }}>{job.error}</p>}
+            {isOpen && (
+              <div style={{ padding: '4px 0', fontSize: '0.82rem' }}>
+                {p.review_current && p.review_summary && <p style={{ margin: '4px 0 0', whiteSpace: 'pre-line' }}>{p.review_summary}</p>}
+                {p.review_current && p.review_impact && <p style={{ ...muted, margin: '4px 0 0' }}>Our pipelines: {p.review_impact}</p>}
+                {p.new_skills.length > 0 && <p style={{ ...muted, margin: '4px 0 0' }}>New skills (no card yet): {p.new_skills.join(', ')}</p>}
+                {p.blocker && !p.live_job && <p style={{ ...muted, margin: '4px 0 0' }}>{p.blocker}</p>}
+                {job?.branch && <p style={{ ...muted, margin: '4px 0 0' }}>Branch: <code>{job.branch}</code></p>}
+                {job?.log && <pre style={{ margin: '8px 0 0', padding: '8px', fontSize: '0.72rem', maxHeight: '240px', overflow: 'auto', background: 'rgba(0,0,0,0.25)', borderRadius: '6px', whiteSpace: 'pre-wrap' }}>{job.log}</pre>}
+              </div>
             )}
           </div>
         );

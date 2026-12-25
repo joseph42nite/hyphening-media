@@ -18,6 +18,7 @@ export default function BlogComingUp({ outlook, busy, onDraftNow, onSkipTopic })
             </div>
             <div style={{ fontWeight: 600, marginTop: '4px', overflowWrap: 'anywhere' }}>
               {c.next_topic ? c.next_topic.topic : <span style={muted}>Nothing planned. Add topics in the Topics tab or ask Vesper for a calendar.</span>}
+              {c.next_topic?.country_name && <span style={muted}> · for {c.next_topic.country_name}</span>}
               {c.next_topic?.planned_for && <span style={muted}> · {c.next_topic.planned_for}</span>}
             </div>
           </div>

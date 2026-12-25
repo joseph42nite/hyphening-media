@@ -120,6 +120,47 @@ export function insertArticle(text, blog, article) {
   return `${text.slice(0, at)}\n${json}${empty ? '\n' : ','}${rest}`;
 }
 
+/** Where each post object sits in the array: [{ start, end, post }]. Objects that aren't plain JSON are left out. */
+function postObjects(text, blog) {
+  const open = new RegExp(`export\\s+const\\s+${blog.array}\\b[^=]*=\\s*\\[`).exec(text);
+  const out = [];
+  if (!open) return out;
+  let depth = 0;
+  let start = 0;
+  for (let i = open.index + open[0].length; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') { for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === '\\') i++; continue; }
+    if (ch === '{' && depth++ === 0) start = i;
+    else if (ch === '}' && --depth === 0) {
+      try { out.push({ start, end: i + 1, post: JSON.parse(text.slice(start, i + 1)) }); } catch { /* not plain JSON */ }
+    } else if (ch === ']' && depth === 0) break;
+  }
+  return out;
+}
+
+/** One post by its slug, or null. */
+export async function readRepoPost(repo, blog, slug) {
+  return postObjects(await readFile(path.join(repo, blog.file), 'utf8'), blog).find((o) => o.post.slug === slug)?.post || null;
+}
+
+/** The file with one post's text replaced. Its id, address, date, cover, category and tags stay. */
+export function replaceArticle(text, blog, slug, fresh) {
+  const at = postObjects(text, blog).find((o) => o.post.slug === slug);
+  if (!at) throw new Error(`the post /${slug} is not in ${blog.file}`);
+  const { title, excerpt, readTime, content, internalLinks } = fresh;
+  const next = { ...at.post, title, excerpt, readTime, content, ...(internalLinks?.length ? { internalLinks } : {}) };
+  const json = JSON.stringify(next, null, 2).split('\n').join('\n  ');
+  return `${text.slice(0, at.start)}${json}${text.slice(at.end)}`;
+}
+
+/** Put a refreshed post's text into the worktree. Same answer as addPostToRepo. */
+export async function refreshPostInRepo(wt, blog, runId, slug, post) {
+  const file = path.join(wt, blog.file);
+  const text = await readFile(file, 'utf8');
+  await writeFile(file, replaceArticle(text, blog, slug, toArticle(runId, post, blog, { image: null, slug })), 'utf8');
+  return { slug, url: `${blog.site_url}${blog.url_prefix}${slug}`, files: [blog.file] };
+}
+
 /**
  * Write the post (and its cover, when `cover` bytes are given) into the
  * worktree. Returns { slug, url, files } — the paths it changed, for git add.

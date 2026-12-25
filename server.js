@@ -40,6 +40,7 @@ import csvExportRoutes from './src/routes/csvExport.js';
 import marketingRoutes from './src/routes/marketing.js';
 import portalRoutes from './src/routes/portal.js';
 import webhookRoutes from './src/routes/webhooks.js';
+import { pageDataScript } from './src/services/publicContent.js';
 import blogRoutes from './src/routes/blog.js';
 import caseStudiesRoutes from './src/routes/caseStudies.js';
 import integrationsRoutes from './src/routes/integrations.js';
@@ -58,6 +59,7 @@ import pluginRoutes from './src/routes/plugins.js';
 import manualTaskRoutes from './src/routes/manualTasks.js';
 import outreachRoutes from './src/routes/outreach.js';
 import reelLabRoutes from './src/routes/reelLab.js';
+import shootPlanRoutes from './src/routes/shootPlans.js';
 import growthRoutes from './src/routes/growth.js';
 import outboundEventRoutes from './src/routes/outboundEvents.js';
 import macConnectorRoutes from './src/routes/macConnector.js';
@@ -66,10 +68,11 @@ import publicInvoiceRoutes from './src/routes/publicInvoices.js';
 import { DUPLICATE_POST_REDIRECTS } from './src/data/blogDuplicateRedirects.js';
 
 // Import services
+import { broadcastEvent, staffEvents } from './src/services/eventStream.js';
 import { initScheduler } from './src/services/scheduler.js';
 import { attachMacConnector } from './src/services/macConnector.js';
 import { PILLARS_BY_SLUG } from './frontend/src/data/pillarsData.js';
-import { prerenderPath, isKnownPath, NOT_FOUND_HTML, blogPostJsonLd, injectSocialMeta, videoJsonLd } from './src/services/prerender.js';
+import { prerenderPath, isKnownPath, NOT_FOUND_HTML, articleJsonLd, injectSocialMeta, videoJsonLd } from './src/services/prerender.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -271,44 +274,10 @@ if (!IS_PROD) {
 // SSE SUPPORT — Server-Sent Events for live dashboard updates
 // ============================================================
 
-const sseClients = new Set();
-
-// Send SSE keep-alive ping comment every 15 seconds to prevent HTTP/2 proxy (Caddy/Nginx) timeouts
-setInterval(() => {
-  for (const client of sseClients) {
-    try {
-      client.write(': keep-alive ping\n\n');
-    } catch (e) {
-      sseClients.delete(client);
-    }
-  }
-}, 15000);
-
-app.get('/api/events', (req, res) => {
-  res.writeHead(200, {
-    'Content-Type': 'text/event-stream',
-    'Cache-Control': 'no-cache, no-transform',
-    'Connection': 'keep-alive',
-    'X-Accel-Buffering': 'no',
-  });
-
-  res.write('data: {"type":"connected"}\n\n');
-
-  sseClients.add(res);
-  req.on('close', () => sseClients.delete(res));
-});
-
-/**
- * Broadcast an event to all connected SSE clients.
- * @param {string} eventType - e.g. 'task_updated', 'content_approved'
- * @param {Object} data - The event payload
- */
-export function broadcastEvent(eventType, data) {
-  const message = `event: ${eventType}\ndata: ${JSON.stringify(data)}\n\n`;
-  for (const client of sseClients) {
-    client.write(message);
-  }
-}
+// Who may see what: src/services/eventStream.js. Routes and services import
+// broadcastEvent from here.
+app.get('/api/events', ...staffEvents);
+export { broadcastEvent };
 
 // ============================================================
 // ROUTE MOUNTS
@@ -372,6 +341,7 @@ app.use('/api/plugins', pluginRoutes);
 app.use('/api/manual-tasks', manualTaskRoutes);
 app.use('/api/outreach', outreachRoutes);
 app.use('/api/reel-lab', reelLabRoutes);
+app.use('/api/shoot-plans', shootPlanRoutes);
 app.use('/api/clients', growthRoutes);      // Client Brain, cold outbound, monitor cards
 app.use('/api/outbound', outboundEventRoutes); // sending and booking tools post events (x-outbound-key)
 app.use('/api/mac-connector', macConnectorRoutes); // the Mac's night job reports why the connector didn't start
@@ -752,9 +722,12 @@ if (IS_PROD || fs.existsSync(frontendPath)) {
         if (crawlerHtml) updatedHtml = updatedHtml.replace(/<div id="root">[\s\S]*?<\/main>/, () => `<div id="root">\n      ${crawlerHtml}`);
         const capabilityLd = capabilityJsonLd(cleanPath, canonicalUrl);
         if (capabilityLd) updatedHtml = updatedHtml.replace('</head>', `  ${capabilityLd}\n</head>`);
-        // Article/Person JSON-LD for blog posts (recs 1970, 1971).
-        const articleJsonLd = blogPostJsonLd(cleanPath);
-        if (articleJsonLd) updatedHtml = updatedHtml.replace('</head>', `  ${articleJsonLd}\n</head>`);
+        // Article/Person JSON-LD for blog posts and case studies (recs 1970, 1971).
+        const articleLd = articleJsonLd(cleanPath);
+        if (articleLd) updatedHtml = updatedHtml.replace('</head>', () => `  ${articleLd}\n</head>`);
+        // The article itself, so the page needs no API call to render.
+        const pageData = pageDataScript(cleanPath);
+        if (pageData) updatedHtml = updatedHtml.replace('</body>', () => `  ${pageData}\n</body>`);
       }
       const videoLd = onAdminHost ? '' : videoJsonLd(cleanPath);
       if (videoLd) updatedHtml = updatedHtml.replace('</head>', () => `  ${videoLd}\n</head>`);

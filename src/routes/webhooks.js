@@ -38,6 +38,7 @@ import {
   nightSummaryText,
 } from '../services/seoNight.js';
 import { claimOutreachRuns, submitOutreachResults, failOutreachRun, outreachSummaryText, claimQuoteDrafts, submitQuoteDrafts } from '../services/outreach.js';
+import { claimShootPlans, submitShootPlan, failShootPlan, appendShootPlanLog } from '../services/shootPlan.js';
 import { claimReelLabRuns, submitReelLabResult, failReelLabRun, appendReelLabLog } from '../services/reelLab.js';
 import { claimPluginUpdates, reportPluginStatus, reportPluginReview, pluginUpdateLog, finishPluginUpdate, pluginSummaryLines } from '../services/plugins.js';
 import { claimGrowthRuns, growthRunLog, submitGrowthResult, failGrowthRun, outboundSummaryLines } from '../services/growth.js';
@@ -57,6 +58,8 @@ import {
   handleClaimSeoRuns,
 } from '../webhooks/agentPipelines.js';
 import { handleCreateBlogPost, handleUpdateBlogPost } from '../webhooks/records.js';
+import { saveApolloPeople } from '../services/outboundApollo.js';
+import { saveOutboundPhone } from '../services/outboundFollowUps.js';
 import { handleCreateSeoAudit } from '../webhooks/seoAudits.js';
 import { handleClaimAdsRuns, handleAdsRunLog, handleCreateAdsAudit } from '../webhooks/adsAudits.js';
 
@@ -75,7 +78,9 @@ export const KNOWN_EVENTS = [
   'claim_quote_drafts', 'submit_quote_drafts',
   'claim_plugin_updates', 'report_plugin_status', 'report_plugin_review', 'plugin_update_log', 'finish_plugin_update',
   'claim_reel_lab_runs', 'submit_reel_lab_result', 'fail_reel_lab_run', 'reel_lab_log',
-  'claim_growth_runs', 'growth_run_log', 'submit_growth_result', 'fail_growth_run'
+  'claim_shoot_plans', 'submit_shoot_plan', 'fail_shoot_plan', 'shoot_plan_log',
+  'claim_growth_runs', 'growth_run_log', 'submit_growth_result', 'fail_growth_run',
+  'save_apollo_people', 'save_outbound_phone'
 ];
 
 const router = Router();
@@ -299,7 +304,7 @@ export function executeEvent(eventType, payload) {
         const site = siteChangeSummaryLines();
         const plugins = pluginSummaryLines();
         const outbound = outboundSummaryLines();
-        const text = [nightSummaryText(), ...(site.length ? ['Site changes (SEO Monitor):', ...site] : []),
+        const text = [nightSummaryText(), ...(site.length ? ['Site changes (Do by hand):', ...site] : []),
           ...(manual.length ? ['Manual tasks (SEO and ads, Manual tasks tab):', ...manual] : []),
           ...(plugins.length ? ['Plugins behind (Update & test in the SEO or Ads Monitor, or Script Tracker for the Reel Lab skills):', ...plugins] : []),
           ...(outbound.length ? ['Cold outbound (Outbound tab):', ...outbound] : [])].join('\n');
@@ -332,6 +337,13 @@ export function executeEvent(eventType, payload) {
       case 'submit_reel_lab_result': return submitReelLabResult(payload);
       case 'fail_reel_lab_run': return failReelLabRun(payload);
       case 'reel_lab_log': return appendReelLabLog(payload);
+      case 'claim_shoot_plans': {
+        const plans = claimShootPlans(payload?.worker_id || 'local', Math.min(parseInt(payload?.limit, 10) || 1, 3));
+        return { success: true, summary: `Claimed ${plans.length} shoot plan(s)`, data: { plans } };
+      }
+      case 'submit_shoot_plan': return submitShootPlan(payload);
+      case 'fail_shoot_plan': return failShootPlan(payload);
+      case 'shoot_plan_log': return appendShootPlanLog(payload);
       case 'claim_growth_runs': {
         const runs = claimGrowthRuns(payload?.worker, parseInt(payload?.limit, 10) || 3);
         return { success: true, summary: `Claimed ${runs.length} growth run(s)`, data: { runs } };
@@ -339,6 +351,8 @@ export function executeEvent(eventType, payload) {
       case 'growth_run_log': return growthRunLog(payload);
       case 'submit_growth_result': return submitGrowthResult(payload);
       case 'fail_growth_run': return failGrowthRun(payload);
+      case 'save_apollo_people': return saveApolloPeople(payload);
+      case 'save_outbound_phone': return saveOutboundPhone(payload);
       default:
         return { success: false, summary: `Unknown event type: ${eventType}` };
     }

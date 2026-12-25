@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { FileText, Landmark, Scale, Settings, Mail, CheckCircle2, Circle, Users } from 'lucide-react';
+import { FileText, Landmark, Scale, Settings, Mail, CheckCircle2, Circle, Users, ListChecks, BookOpen } from 'lucide-react';
 import { api, muted } from './accountsShared.js';
 import InvoicesPanel from './InvoicesPanel.jsx';
 import MoneyInPanel from './MoneyInPanel.jsx';
 import DifferencesPanel from './DifferencesPanel.jsx';
 import SetupPanel from './SetupPanel.jsx';
 import PeoplePanel from './PeoplePanel.jsx';
+import SortPanel from './SortPanel.jsx';
+import BooksPanel from './BooksPanel.jsx';
 import SummaryBar from './SummaryBar.jsx';
 import { Tabs } from './ui.jsx';
 
@@ -18,7 +20,9 @@ const SECTIONS = [
   ['invoices', 'Invoices', FileText],
   ['money-in', 'Money in', Landmark],
   ['differences', 'Differences', Scale],
+  ['sort', 'Sort payments', ListChecks],
   ['people', 'People we pay', Users],
+  ['books', 'Balance sheet and P&L', BookOpen],
   ['setup', 'Setup', Settings],
 ];
 
@@ -44,7 +48,7 @@ function Checklist({ overview, open }) {
   );
 }
 
-export default function AccountsTab({ showToast }) {
+export default function AccountsTab({ showToast, focus }) {
   const [section, setSection] = useState(() => sessionStorage.getItem('accounts_section') || 'invoices');
   const [setupTab, setSetupTab] = useState(() => sessionStorage.getItem('accounts_setup_tab') || 'business');
   const [overview, setOverview] = useState(null);
@@ -69,15 +73,17 @@ export default function AccountsTab({ showToast }) {
 
   return (
     <div>
-      <SummaryBar summary={summary} onOpenSetup={() => openSetup('clients')} onOpenPeople={() => setSection('people')} onChanged={setSummary} showToast={showToast} />
+      <SummaryBar summary={summary} onOpenSetup={() => openSetup('clients')} onOpenPeople={() => setSection('people')} onOpenBooks={() => setSection('books')} onChanged={setSummary} showToast={showToast} />
       {overview && <Checklist overview={overview} open={openSetup} />}
       <Tabs items={SECTIONS} value={section} onChange={setSection}
         end={mailText && <span style={{ ...muted, display: 'flex', gap: '5px', alignItems: 'center', color: mail.mode === 'smtp' ? 'var(--text-muted)' : '#fbbf24' }}><Mail size={13} /> {mailText}</span>} />
       {error && <div style={{ ...muted, color: '#f87171', marginBottom: '12px' }}>{error}</div>}
-      {section === 'invoices' && <InvoicesPanel overview={overview} showToast={showToast} onChanged={reloadSummary} />}
+      {section === 'invoices' && <InvoicesPanel startClient={focus?.section === 'invoices' ? focus.client_id : null} overview={overview} showToast={showToast} onChanged={reloadSummary} />}
       {section === 'money-in' && <MoneyInPanel overview={overview} showToast={showToast} />}
       {section === 'differences' && <DifferencesPanel showToast={showToast} />}
       {section === 'people' && <PeoplePanel overview={overview} showToast={showToast} onChanged={reloadSummary} />}
+      {section === 'sort' && <SortPanel showToast={showToast} onChanged={reloadSummary} />}
+      {section === 'books' && <BooksPanel showToast={showToast} go={setSection} />}
       {section === 'setup' && <SetupPanel overview={overview} reload={reload} showToast={showToast} tab={setupTab} onTab={setSetupTab} />}
     </div>
   );

@@ -343,9 +343,9 @@ function InvoiceDetail({ invoiceId, onChanged, onClose, showToast, mail, overvie
   );
 }
 
-export default function InvoicesPanel({ overview, showToast, onChanged }) {
+export default function InvoicesPanel({ startClient, overview, showToast, onChanged }) {
   const [filter, setFilter] = useState('');
-  const [clientId, setClientId] = useState('');
+  const [clientId, setClientId] = useState(String(startClient || ''));
   const [invoices, setInvoices] = useState([]);
   const [selected, setSelected] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -384,7 +384,7 @@ export default function InvoicesPanel({ overview, showToast, onChanged }) {
         {loading && <span style={muted}>Loading…</span>}
         {!loading && invoices.length === 0 && <span style={muted}>No invoices here yet.</span>}
         {invoices.map(inv => (
-          <button key={inv.id} onClick={() => setSelected(inv.id)} style={{
+          <button key={inv.id} data-focus={`invoice-${inv.id}`} onClick={() => setSelected(inv.id)} style={{
             all: 'unset', boxSizing: 'border-box', cursor: 'pointer', display: 'grid', width: '100%',
             gridTemplateColumns: 'minmax(130px, 1fr) minmax(160px, 2fr) 110px 120px minmax(120px, 1fr)', gap: '12px', alignItems: 'center',
             padding: '10px 8px', borderTop: '1px solid var(--border-subtle)', background: selected === inv.id ? 'var(--bg-card-hover)' : 'transparent', borderRadius: '6px',

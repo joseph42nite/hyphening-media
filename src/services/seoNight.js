@@ -71,7 +71,10 @@ const ADS_CANDIDATE = "(r.kind = 'site_code' OR r.kind IS NULL)";
 // night's 8 fixes. Without the last, a safe finding past the cap was never
 // picked up again (11 waiting, some since 2026-11-03). They are sorted again,
 // which also catches any that an earlier fix has since done.
-const NIGHT_CANDIDATE = "(r.fix_triage IS NULL OR r.fix_triage = 'safe' OR r.fix_approved = 1)";
+const NIGHT_CANDIDATE = "(r.fix_triage IS NULL OR r.fix_triage = 'safe' OR r.fix_approved >= 1)";
+// fix_approved: 1 = "Fix tonight"; REDO_FIRST = an approved fix newer code clashed
+// with, written again ahead of the others so it makes that night's 8.
+const REDO_FIRST = 2;
 const PRIORITY_RANK = { Critical: 0, High: 1, Medium: 2, Low: 3 };
 
 /** Which fleets' findings the night worker takes for a client: enabled for the client and on Auto. */
@@ -267,6 +270,7 @@ export function claimSeoFixBatches(worker = 'mac') {
     const open = `r.client_id = ? AND r.status = 'open' AND ${NIGHT_CANDIDATE}`;
     const seo = seoOn ? db.prepare(`
       SELECT r.id, r.priority, r.metric, r.issue, r.action_required, r.observation, r.page_url, r.fix_approved, r.fix_triage, r.fix_note,
+             CASE WHEN r.fix_approved = ${REDO_FIRST} THEN r.fix_summary END AS redo_summary, CASE WHEN r.fix_approved = ${REDO_FIRST} THEN r.fix_diff END AS redo_diff,
              a.audit_type
       FROM seo_recommendations r JOIN seo_audits a ON a.id = r.audit_id WHERE ${open} ORDER BY r.id DESC
     `).all(b.client_id).map((r) => ({ ...r, fleet: 'seo' })) : [];
@@ -274,6 +278,7 @@ export function claimSeoFixBatches(worker = 'mac') {
     // are about; the worker sorts the unsorted ones like any other.
     const ads = adsOn ? db.prepare(`
       SELECT r.id, r.priority, r.metric, r.issue, r.action_required, r.observation, r.page_url, r.fix_approved, r.fix_triage, r.fix_note,
+             CASE WHEN r.fix_approved = ${REDO_FIRST} THEN r.fix_summary END AS redo_summary, CASE WHEN r.fix_approved = ${REDO_FIRST} THEN r.fix_diff END AS redo_diff,
              'ads ' || a.agent_type AS audit_type, r.campaign_name, r.kind
       FROM ads_recommendations r JOIN ads_audits a ON a.id = r.audit_id WHERE ${open} AND ${ADS_CANDIDATE} ORDER BY r.id DESC
     `).all(b.client_id).map((r) => ({ ...r, id: recKey('ads', r.id), fleet: 'ads' })) : [];
@@ -484,6 +489,7 @@ export function claimSeoDeploys(worker = 'mac', { now = new Date() } = {}) {
   });
   return claim().map((b) => ({
     batch_id: b.id, branch: b.branch, base_commit: b.base_commit,
+    can_redo: true, // finishSeoDeploy takes `skipped`: an older server would mark those fixes done
     client: db.prepare('SELECT id, name, website_url, repo_path FROM crm_clients WHERE id = ?').get(b.client_id),
     commits: Object.entries(REC_TABLES)
       .flatMap(([fleet, table]) => db.prepare(`SELECT id, fix_commit AS commit_sha, metric, fixed_at FROM ${table} WHERE fix_batch_id = ? AND status = 'ready_to_deploy'`).all(b.id)
@@ -493,14 +499,33 @@ export function claimSeoDeploys(worker = 'mac', { now = new Date() } = {}) {
   }));
 }
 
-/** { batch_id, status: live|rolled_back|deploy_failed, live_commit?, log?, error? } */
+/**
+ * { batch_id, status: live|rolled_back|deploy_failed, live_commit?, log?, error?, skipped?: [{ rec_id }] }
+ * `skipped` fixes clashed with newer code and were not deployed. They go back
+ * to the fix worker, first in line for the 03:30 run, and wait for Deploy again:
+ * the new version is not the one 007 approved. Their old summary and diff stay,
+ * so the worker makes that same change again and nothing wider.
+ */
 export function finishSeoDeploy(payload) {
   const batch = db.prepare('SELECT * FROM seo_fix_batches WHERE id = ?').get(payload?.batch_id);
   if (!batch) return { success: false, summary: `Fix batch #${payload?.batch_id} not found` };
   if (batch.status !== 'deploying') return { success: false, summary: `Fix batch #${batch.id} is ${batch.status}, not deploying` };
   const status = ['live', 'rolled_back', 'deploy_failed'].includes(payload.status) ? payload.status : 'deploy_failed';
   const error = payload.error ? String(payload.error).slice(0, 1000) : null;
+  const skipped = Array.isArray(payload.skipped) ? payload.skipped : [];
   const apply = db.transaction(() => {
+    let redo = 0;
+    for (const s of skipped) {
+      const k = parseRecKey(s?.rec_id);
+      if (!k) continue;
+      redo += db.prepare(`
+        UPDATE ${k.table} SET status = 'open', fix_approved = ${REDO_FIRST}, fix_triage = 'safe', fix_batch_id = NULL, fix_commit = NULL,
+          fix_error = NULL, fixed_at = NULL, fix_reason = ?
+        WHERE id = ? AND fix_batch_id = ? AND status = 'ready_to_deploy'
+      `).run('Newer code changed the same lines, so it is written again on the latest code. It waits for your Deploy.', k.id, batch.id).changes;
+    }
+    // Every fix clashed: nothing of this batch is left to retry, and it must not hold back tonight's run.
+    const nothingLeft = redo > 0 && status === 'deploy_failed' && recCount(batch.id, 'ready_to_deploy') === 0;
     if (status === 'live') {
       runBoth("UPDATE {recs} SET status = 'completed' WHERE fix_batch_id = ? AND status = 'ready_to_deploy'", batch.id);
     } else if (!(status === 'deploy_failed' && payload.pushed === false)) {
@@ -513,7 +538,8 @@ export function finishSeoDeploy(payload) {
     }
     db.prepare(`
       UPDATE seo_fix_batches SET status = ?, live_commit = ?, log = ?, error = ?, deploy_finished_at = datetime('now'), updated_at = datetime('now') WHERE id = ?
-    `).run(status, payload.live_commit || null, String(payload.log || '').slice(-20000), error, batch.id);
+    `).run(nothingLeft ? 'discarded' : status, payload.live_commit || null, String(payload.log || '').slice(-20000), error, batch.id);
+    if (redo) db.prepare("UPDATE seo_fix_batches SET summary = COALESCE(summary, '') || ? WHERE id = ?").run(` · ${redo} clashed with newer code, being written again`, batch.id);
   });
   apply();
   return { success: true, summary: `Fix batch #${batch.id}: ${status}` };
@@ -588,7 +614,7 @@ export function nightReport({ hours = 30 } = {}) {
     const ready = batch ? recs("fix_batch_id = ? AND status IN ('ready_to_deploy', 'completed') AND fix_commit IS NOT NULL", batch.id) : [];
     const failed = batch ? recs("fix_batch_id = ? AND status = 'fix_failed'", batch.id) : [];
     const needs = byPriority(recs("client_id = ? AND status = 'needs_007'", c.id));
-    const tonight = byPriority(recs("client_id = ? AND status = 'open' AND fix_approved = 1", c.id));
+    const tonight = byPriority(recs("client_id = ? AND status = 'open' AND fix_approved >= 1", c.id));
     const alreadyDone = batch ? recs("fix_batch_id = ? AND fix_triage = 'already_done'", batch.id) : [];
 
     let setup = null;

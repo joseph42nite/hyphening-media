@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Plus } from 'lucide-react';
 import { API_BASE, authFetch } from '../../api.js';
 import ReelLabModal, { Spark } from './ReelLabModal.jsx';
+import ShootPlanModal from './ShootPlanModal.jsx';
 import PluginVersionsPanel from './PluginVersionsPanel.jsx';
 
 export default function ScriptTrackerTab({
@@ -26,7 +27,9 @@ export default function ScriptTrackerTab({
   const [showScriptModal, setShowScriptModal] = useState(false);
   const [editingScript, setEditingScript] = useState(null);
   // Reel Lab: { script: null } for a new reel, { script } for "Improve hooks".
+  // { script: null, initial, month } writes a shoot plan idea.
   const [reelLab, setReelLab] = useState(null);
+  const [showShootPlan, setShowShootPlan] = useState(false);
   const [scriptFormData, setScriptFormData] = useState({
     title: '', script_text: '', month: new Date().toISOString().substring(0, 7), reference_video_link: '', reaction_video_link: '', format: 'reel', status: 'Pending Client Approval', client_comments: ''
   });
@@ -160,7 +163,7 @@ export default function ScriptTrackerTab({
       {isAdmin && <PluginVersionsPanel monitor="reels" showToast={showToast} />}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', marginBottom: '8px' }}>
         <h3 style={{ margin: 0 }}>Script Tracker</h3>
-        {canEdit && <div style={{ display: 'flex', gap: '8px' }}>
+        {canEdit && <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           {unseenCount > 0 && (
             <button
               className="btn btn-secondary"
@@ -170,6 +173,15 @@ export default function ScriptTrackerTab({
               ✓ Mark All Seen ({unseenCount})
             </button>
           )}
+          <button
+            className="btn btn-secondary rl-ai-btn"
+            onClick={() => setShowShootPlan(true)}
+            disabled={!selectedScriptClient}
+            title="What worked last month, what to film next, which cuts to fix"
+            style={{ padding: '8px 16px' }}
+          >
+            <Spark />Shoot plan
+          </button>
           <button
             className="btn btn-secondary rl-ai-btn"
             onClick={() => selectedScriptClient && setReelLab({ script: null })}
@@ -311,6 +323,7 @@ export default function ScriptTrackerTab({
             return (
               <div 
                 key={item.id} 
+                data-focus={`script-${item.id}`}
                 className="glass" 
                 style={{ 
                   padding: '24px', 
@@ -498,11 +511,33 @@ export default function ScriptTrackerTab({
         </div>
       )}
 
+      {showShootPlan && selectedScriptClient && (
+        <ShootPlanModal
+          client={selectedScriptClient}
+          showToast={showToast}
+          onClose={() => setShowShootPlan(false)}
+          onOpenScript={(s) => { setScriptMonth(s.month); setShowShootPlan(false); }}
+          onWriteScript={(idea, month, onStarted) => {
+            setShowShootPlan(false);
+            setReelLab({
+              script: null,
+              month,
+              initial: {
+                topic: idea.title,
+                notes: [`Hook idea: ${idea.hook}`, idea.why, idea.shoot?.length && `Filming: ${idea.shoot.join(' ')}`, idea.cut && `Edit: ${idea.cut}`].filter(Boolean).join('\n'),
+                onStarted,
+              },
+            });
+          }}
+        />
+      )}
+
       {reelLab && selectedScriptClient && (
         <ReelLabModal
           client={selectedScriptClient}
-          month={reelLab.script?.month || scriptMonth}
+          month={reelLab.script?.month || reelLab.month || scriptMonth}
           script={reelLab.script}
+          initial={reelLab.initial}
           showToast={showToast}
           onClose={() => setReelLab(null)}
           onSaved={() => {

@@ -23,9 +23,11 @@ import {
 import {
   cardsFor, queueGrowthRun, cancelGrowthRun, getGrowthRun, applyGrowthRun, MONITORS,
 } from '../services/growth.js';
+import { listGaps, decideGap } from '../services/audienceGaps.js';
 import { listRecommendations, closeGrowthTask, reopenGrowthTask, setGrowthTaskKind } from '../services/growthTasks.js';
 import { contextFor, listCompetitorSuggestions, approvedCompetitors, decideCompetitor } from '../services/marketingContext.js';
 import { titanState, setSendSwitches, saveMailbox, testMailbox } from '../services/outboundTitan.js';
+import { approveLead, startFollowUp, finishFollowUp } from '../services/outboundFollowUps.js';
 import { importLeads } from '../services/outboundImport.js';
 import db from '../../database.js';
 
@@ -120,9 +122,22 @@ router.patch('/:id/outbound/leads/:leadId', authorize('admin'), guard((req, res)
 }));
 
 router.post('/:id/outbound/leads/:leadId/decide', authorize('admin'), guard((req, res) => {
-  const r = decideLead(id(req), parseInt(req.params.leadId, 10), req.body?.decision, who(req));
-  if (r.status === 200) audit(req, `outbound_lead_${req.body?.decision}`, 'outbound_lead', { lead: req.params.leadId });
-  send(res, r, (x) => ({ lead: x.lead }));
+  const leadId = parseInt(req.params.leadId, 10);
+  const followUp = req.body?.follow_up === true;
+  const r = req.body?.decision === 'approve' ? approveLead(id(req), leadId, who(req), { followUp }) : decideLead(id(req), leadId, req.body?.decision, who(req));
+  if (r.status === 200) audit(req, `outbound_lead_${req.body?.decision}`, 'outbound_lead', { lead: req.params.leadId, follow_up: followUp, phone: !!r.phone_queued });
+  if (r.phone_queued) pushRunSignal('growth');
+  send(res, r, (x) => ({ lead: x.lead, phone_queued: !!x.phone_queued, warning: x.warning }));
+}));
+
+/** Follow a lead up by phone: { done: true } ticks the call off; otherwise adds it and looks the number up if there is none. */
+router.post('/:id/outbound/leads/:leadId/follow-up', authorize('admin'), guard((req, res) => {
+  const leadId = parseInt(req.params.leadId, 10);
+  const done = req.body?.done === true;
+  const r = done ? finishFollowUp(id(req), leadId) : startFollowUp(id(req), leadId, who(req));
+  if (r.status === 200) audit(req, done ? 'outbound_follow_up_done' : 'outbound_follow_up', 'outbound_lead', { lead: req.params.leadId, phone: !!r.phone_queued });
+  if (r.phone_queued) pushRunSignal('growth');
+  send(res, r, (x) => ({ lead: x.lead, phone_queued: !!x.phone_queued }));
 }));
 
 /** Staff record what happened (a reply by phone, a meeting, won or lost). */
@@ -235,6 +250,20 @@ router.patch('/:id/growth/recommendations/:recId', authorize('admin'), guard((re
   else r = { status: 400, error: 'status must be done, dismissed or open' };
   if (r.status === 200) audit(req, 'growth_recommendation_update', 'growth_recommendation', { rec, status, kind });
   send(res, r);
+}));
+
+// ------------------------------------------------------------ Gaps page (audienceGaps.js)
+
+router.get('/:id/gaps', authorize('admin'), guard((req, res) => {
+  const c = db.prepare('SELECT blog_enabled FROM crm_clients WHERE id = ?').get(id(req));
+  res.json({ gaps: listGaps(id(req)), card: cardsFor(id(req), 'gaps')[0], blog_enabled: !!c.blog_enabled });
+}));
+
+/** { status: post | saved | dismissed | open } */
+router.patch('/:id/gaps/:gapId', authorize('admin'), guard((req, res) => {
+  const r = decideGap(id(req), parseInt(req.params.gapId, 10), req.body?.status, who(req));
+  if (r.status === 200) audit(req, 'audience_gap_decide', 'audience_gap', { gap: req.params.gapId, status: req.body?.status });
+  send(res, r, (x) => ({ gap: x.gap }));
 }));
 
 // ------------------------------------------------------------ in sync with the other pages

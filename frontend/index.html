@@ -19,7 +19,7 @@
         var h = a.getAttribute('href');
         gtag('event', 'generate_lead', { method: h.indexOf('tel:') === 0 ? 'phone' : h.indexOf('mailto:') === 0 ? 'email' : 'whatsapp' });
       });
-      if (/^(www\.)?hypheningmedia\.com$/.test(location.hostname)) {
+      if (/^(www\.)?hypheningmedia\.com$/.test(location.hostname) && !/^\/(login|dashboard|portal)(\/|$)/.test(location.pathname)) {
         var gaTag = document.createElement('script');
         gaTag.async = true;
         gaTag.src = 'https://www.googletagmanager.com/gtag/js?id=G-C93ETK48JT';

@@ -25,6 +25,7 @@ import { publishOne } from '../../scripts/blog_publish_worker.mjs';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'blog-repo-publish-'));
 process.env.BLOG_COVER_DIR = path.join(tmp, 'covers');
 process.env.VAULT_DIR = path.join(tmp, 'vault');
+process.env.TMPDIR = tmp; // its own deploy lock, not the real one
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(4000, 7)]);
 
@@ -289,6 +290,25 @@ describe('blog publish worker', () => {
     expect(r.status).toBe('failed');
     expect(r.error).toMatch(/Retry publish/);
     expect(r.error).not.toMatch(/Fix tonight/);
+  });
+
+  it('after a rollback does not look for the page it just took out', async () => {
+    const before = git(remote, 'show', 'main:src/lib/blogs-data.ts');
+    const looked = [];
+    const r = await publishOne(job('https://images.unsplash.com/photo-1?w=1200'), {
+      hookFn: async () => ({}),
+      // The site is fine; only the new post's page doesn't load.
+      health: async (urls) => {
+        looked.push(urls);
+        const gone = urls.find((u) => u.includes('/blogs/'));
+        return gone ? { ok: false, error: `${gone} → 404` } : { ok: true };
+      },
+    });
+    expect(looked).toEqual([['https://www.site.test/', 'https://www.site.test/blogs/old-post-2'], ['https://www.site.test/']]);
+    expect(r.status).toBe('failed');
+    expect(r.error).toMatch(/the site is working\. Press Retry publish/);
+    expect(r.error).not.toMatch(/STILL FAILING/);
+    expect(git(remote, 'show', 'main:src/lib/blogs-data.ts')).toBe(before);
   });
 
   it('fails cleanly without a blog section', async () => {

@@ -7,6 +7,7 @@ import { Router } from 'express';
 import jwt from 'jsonwebtoken';
 import db from '../../database.js';
 import { logAction } from '../services/auditLogger.js';
+import { blogPostPayload, estimateReadTime } from '../services/publicContent.js';
 
 const router = Router();
 
@@ -56,15 +57,6 @@ function ensureUniqueSlug(slug, excludeId = null) {
     if (!existing) return candidate;
     candidate = `${slug}-${counter++}`;
   }
-}
-
-/**
- * Estimate read time from content (words / 200 wpm).
- */
-function estimateReadTime(content) {
-  if (!content) return 1;
-  const words = content.replace(/[#*_\[\]()>-]/g, '').split(/\s+/).filter(Boolean).length;
-  return Math.max(1, Math.round(words / 200));
 }
 
 // ============================================================
@@ -185,63 +177,14 @@ router.get('/admin/all', requireAdmin, (req, res) => {
 });
 
 /**
- * Slugs of the blog posts a post links to. Posts written in the admin editor
- * store plain slugs; the night pipeline stores {url, anchor} objects, where
- * only /blog/<slug> URLs are other posts.
- */
-export function linkedSlugs(internalLinks) {
-  if (!Array.isArray(internalLinks)) return [];
-  const slugs = internalLinks.map(link => {
-    if (typeof link === 'string') return link.includes('/') ? fromBlogUrl(link) : link.trim();
-    return fromBlogUrl(String(link?.url || ''));
-  });
-  return [...new Set(slugs.filter(Boolean))];
-}
-
-function fromBlogUrl(url) {
-  const m = url.match(/\/blog\/([^/?#]+)/);
-  return m ? m[1] : '';
-}
-
-/**
  * GET /api/blog/:slug
  * Public. Returns a single published post by slug + related posts.
  */
 router.get('/:slug', (req, res) => {
   try {
-    const post = db.prepare(
-      "SELECT * FROM blog_posts WHERE slug = ? AND status = 'published'"
-    ).get(req.params.slug);
-
-    if (!post) return res.status(404).json({ error: 'Post not found' });
-
-    // Add read time
-    post.read_time = estimateReadTime(post.content);
-
-    // Get related posts (same category, excluding current)
-    const related = db.prepare(
-      "SELECT id, title, slug, excerpt, cover_image_url, category, published_at FROM blog_posts WHERE status = 'published' AND category = ? AND id != ? ORDER BY published_at DESC LIMIT 3"
-    ).all(post.category, post.id);
-
-    // Parse internal_links
-    let internalLinks = [];
-    try {
-      internalLinks = JSON.parse(post.internal_links || '[]');
-    } catch (e) {
-      internalLinks = [];
-    }
-
-    // Fetch linked posts
-    const slugs = linkedSlugs(internalLinks);
-    let linkedPosts = [];
-    if (slugs.length > 0) {
-      const placeholders = slugs.map(() => '?').join(',');
-      linkedPosts = db.prepare(
-        `SELECT id, title, slug, excerpt, cover_image_url, category FROM blog_posts WHERE slug IN (${placeholders}) AND status = 'published'`
-      ).all(...slugs);
-    }
-
-    res.json({ post, related, linked_posts: linkedPosts });
+    const payload = blogPostPayload(req.params.slug);
+    if (!payload) return res.status(404).json({ error: 'Post not found' });
+    res.json(payload);
   } catch (err) {
     console.error('[BLOG] Article error:', err);
     res.status(500).json({ error: 'Internal server error' });

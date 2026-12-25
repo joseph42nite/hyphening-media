@@ -9,11 +9,13 @@ export default function BlogRunRow({ run, busy, onPreview, onApprove, onReject, 
   const notes = run.evidence?.worker_notes || [];
 
   return (
-    <div style={{ borderTop: '1px solid var(--border-color)', padding: '10px 0', display: 'flex', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
+    <div data-focus={`blogrun-${run.id}`} style={{ borderTop: '1px solid var(--border-color)', padding: '10px 0', display: 'flex', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
       <div style={{ flex: '1 1 360px', minWidth: 0 }}>
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
           <span style={{ ...label, color: STATUS_COLOR[run.status] }}>{STATUS_LABEL[run.status]}</span>
           <span style={{ ...muted, fontWeight: 700 }}>{run.client_name}</span>
+          {run.country_name && <span style={muted}>· for {run.country_name}</span>}
+          {run.refresh && <span style={{ ...muted, color: '#a5b4fc', fontWeight: 700 }}>· refresh of a live post</span>}
           {run.quality_score != null && (
             <span style={{ fontSize: '0.75rem', fontWeight: 700, color: run.passes_bar ? '#4ade80' : '#f87171' }}>
               {run.quality_score}/{run.quality_bar}
@@ -69,8 +71,8 @@ export default function BlogRunRow({ run, busy, onPreview, onApprove, onReject, 
         {run.status === 'approved' && run.error && (
           <button className="btn btn-secondary" disabled={busy === `a${run.id}`} onClick={() => onRetryPublish(run)}><RefreshCw size={14} /> Retry publish</button>
         )}
-        {run.status === 'approved' && run.publish_target === 'handoff' && onMarkSent && (
-          <button className="btn btn-secondary" disabled={busy === `m${run.id}`} onClick={() => onMarkSent(run)} title="It went to the client by hand; take it out of In progress"><CheckCircle size={14} /> Mark sent</button>
+        {run.status === 'approved' && (run.publish_target === 'handoff' || run.refresh?.by_hand) && onMarkSent && (
+          <button className="btn btn-secondary" disabled={busy === `m${run.id}`} onClick={() => onMarkSent(run)} title="It went to the client by hand; take it out of In progress"><CheckCircle size={14} /> {run.refresh ? 'Mark done' : 'Mark sent'}</button>
         )}
       </div>
     </div>

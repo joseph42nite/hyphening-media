@@ -47,6 +47,7 @@ export default function OutboundRunRow({ c, title, first, onRun, onCancel, onApp
         <p style={{ ...muted, margin: 0 }}>{c.about}{c.skills.length ? ` Uses ${c.skills.join(' and ')}.` : ''}</p>
         {done?.summary && <p style={{ margin: '8px 0 0', whiteSpace: 'pre-line' }}>{done.summary}</p>}
         {c.still_unknown?.length > 0 && <p style={{ ...muted, margin: '8px 0 0' }}>Still has questions for the client: {c.still_unknown.join(', ')}</p>}
+        {result?.apollo && <p style={{ ...muted, margin: '8px 0 0' }}>Apollo: {result.apollo.found} found, {result.apollo.turned_down} turned down before paying, {result.apollo.credits} credits used{result.apollo.carried ? `, ${result.apollo.carried} already paid for` : ''}{result.kept ? `. ${result.kept} kept for the next run` : ''}.</p>}
         {result?.skipped?.length > 0 && (
           <p style={{ ...muted, margin: '8px 0 0' }}>Skipped: {result.skipped.slice(0, 6).map(s => `${s.lead} (${s.reason})`).join('; ')}{result.skipped.length > 6 ? `; and ${result.skipped.length - 6} more` : ''}</p>
         )}

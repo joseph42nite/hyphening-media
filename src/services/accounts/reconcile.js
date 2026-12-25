@@ -23,7 +23,7 @@
  * Unmatching puts the hand-made payment back exactly.
  */
 
-import { AccountsError, money, formatDate } from './util.js';
+import { AccountsError, money, formatDate, booksStart } from './util.js';
 import { balanceOf, OPEN_STATUSES, getInvoice } from './billing.js';
 
 export const TOLERANCE_BP = 200; // 2%
@@ -81,6 +81,9 @@ export function listBankLines(db, { status = 'unreconciled', bankAccountId = nul
   const where = ["l.direction = 'credit'"];
   const args = [];
   if (status) { where.push('l.status = ?'); args.push(status); }
+  // Sorted as something else (a refund, a partner's money): not waiting for an invoice.
+  // Nor is one from before the books start: that year is closed.
+  if (status === 'unreconciled') { where.push('l.category IS NULL', 'l.value_date >= ?'); args.push(booksStart(db)); }
   if (bankAccountId) { where.push('l.bank_account_id = ?'); args.push(bankAccountId); }
   return db.prepare(`
     SELECT l.*, a.bank_name, a.last_four, i.invoice_no, c.name AS client_name,

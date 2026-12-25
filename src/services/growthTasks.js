@@ -3,7 +3,7 @@
  *
  * One row, shown where the work happens:
  *   ask_client, by_hand  Outbound tab and Manual tasks (manualTasks.js)
- *   site_change          Outbound tab and the SEO Monitor's Site changes,
+ *   site_change          Outbound tab and the Site changes page,
  *                        "You do by hand" (siteChanges.js). The night worker
  *                        never takes these.
  *   reply                Outbound tab only
@@ -16,7 +16,7 @@ import db from '../../database.js';
 export const REC_KINDS = ['ask_client', 'by_hand', 'site_change', 'reply'];
 const PRIORITY = { high: 'High', medium: 'Medium', low: 'Low' };
 const CARD_LABEL = {
-  brain_build: 'Brain', competitor_research: 'Competitor profiles', outbound_prospects: 'Find prospects',
+  brain_build: 'Brain', competitor_research: 'Competitor profiles', outbound_prospects: 'Find prospects', outbound_phones: 'Phone lookup',
   outbound_replies: 'Suggest replies', outbound_retro: 'Outbound weekly review', outbound_deliverability: 'Sending domain check',
 };
 const norm = (t) => String(t || '').toLowerCase().replace(/\s+/g, ' ').trim();
