@@ -54,6 +54,43 @@ export const transport = {
   rsync: (args) => run('rsync', args, { timeoutMs: 15 * 60 * 1000 }),
 };
 
+// Every site shares one lock, so only one builds, tests and uploads at a time:
+// on 2026-12-25 F16s's tests timed out while Dr. Divya's site was building.
+const ALL_SITES = '/hyphening-all-sites';
+
+const RETRY_WAITS_MS = [20_000, 60_000];
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+// rsync's exit codes for a lost connection (255 is ssh's own). Its other codes are real errors.
+const RSYNC_DROPPED = [10, 12, 30, 35, 255];
+// ssh never got in, so the command did not start and is safe to send again.
+const SSH_NOT_IN = /kex_exchange_identification|banner exchange|ssh: connect to host/i;
+
+/** Do it again, up to twice, while the server drops the connection. */
+async function again(what, act, dropped, log, net) {
+  for (const ms of net.retryWaitsMs || RETRY_WAITS_MS) {
+    const res = await act();
+    if (!dropped(res)) return res;
+    log(`the server dropped the connection (${what}); trying again in ${Math.round(ms / 1000)} s`);
+    await pause(ms);
+  }
+  return act();
+}
+
+/** The transport, with dropped connections tried again. An upload sent twice ends the same: rsync sends what's missing. */
+const steady = (net, log) => ({
+  ssh: (alias, command) => again('command', () => net.ssh(alias, command), (r) => r.code === 255 && SSH_NOT_IN.test(r.err), log, net),
+  rsync: (args) => again('upload', () => net.rsync(args), (r) => RSYNC_DROPPED.includes(r.code), log, net),
+});
+
+/** Push; when the repo's own push check only ran out of time on a busy Mac, run it once more. It runs in full, so a real failure still stops the push. */
+async function pushTo(wt, target, log) {
+  const args = ['push', '--quiet', 'origin', `HEAD:${target}`];
+  const res = await git(wt, args, { allowFail: true });
+  if (res.code === 0 || !/Exceeded timeout of \d+ ms/.test(res.err)) return res;
+  log("the site's tests ran out of time before the push; running them once more");
+  return git(wt, args, { allowFail: true });
+}
+
 const q = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
 
 function serverCommand(d, commands) {
@@ -254,14 +291,14 @@ export async function deployBatch(job, { hookFn = hook, health = healthCheck, ne
   if (!job.commits.length) return finish('deploy_failed', { error: 'no fixes to deploy' });
 
   try {
-    return await withRepoLock(repo, () => deployLocked(job, { repo, manifest, health, net, log, finish, markPushed: () => { pushed = true; } }), { log });
+    return await withRepoLock(ALL_SITES, () => deployLocked(job, { repo, manifest, health, net: steady(net, log), log, finish, markPushed: () => { pushed = true; } }), { log });
   } catch (err) {
-    if (/another deploy of this site/.test(err.message)) return finish('deploy_failed', { error: err.message });
+    if (/another deploy is still running/.test(err.message)) return finish('deploy_failed', { error: err.message });
     throw err;
   }
 }
 
-/** The deploy itself, from reading what is live to the health check, while no other worker deploys this repo. */
+/** The deploy itself, from reading what is live to the health check, while no other worker deploys any site. */
 async function deployLocked(job, { repo, manifest, health, net, log, finish, markPushed }) {
   const target = manifest.branch;
   await git(repo, ['fetch', '--quiet', 'origin', target]);
@@ -329,7 +366,7 @@ async function deployLocked(job, { repo, manifest, health, net, log, finish, mar
       upload = { files, note: `${(await git(wt, ['rev-parse', 'HEAD'])).slice(0, 8)} night SEO fixes ${recs} (deploy worker): ${files.join(', ')}` };
     }
 
-    const push = await git(wt, ['push', '--quiet', 'origin', `HEAD:${target}`], { allowFail: true });
+    const push = await pushTo(wt, target, log);
     if (push.code !== 0) return finish('deploy_failed', { error: `push refused: ${tail(push.err, 300)}` });
     markPushed();
     const live = await git(wt, ['rev-parse', 'HEAD']);
@@ -347,7 +384,7 @@ async function deployLocked(job, { repo, manifest, health, net, log, finish, mar
     const why = step.ok ? `health check failed: ${checked.error}` : step.error;
     log(`${why}; rolling back`);
     await git(wt, ['revert', '--no-edit', `${remoteHead}..HEAD`]);
-    const back = await git(wt, ['push', '--quiet', 'origin', `HEAD:${target}`], { allowFail: true });
+    const back = await pushTo(wt, target, log);
     if (back.code !== 0) return finish('deploy_failed', { error: `${why}. ROLLBACK PUSH FAILED (${tail(back.err, 200)}): the site may be broken, check it now.` });
     const undo = upload.files ? { files: upload.files, note: `${(await git(wt, ['rev-parse', 'HEAD'])).slice(0, 8)} ROLLED BACK night SEO fixes (deploy worker; ${why.slice(0, 120)}): ${upload.files.join(', ')}` } : {};
     step = await deployStep(manifest, wt, log, net, undo);

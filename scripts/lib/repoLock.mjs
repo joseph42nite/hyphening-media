@@ -1,5 +1,6 @@
 /**
- * One deploy at a time per site repo on this Mac. The connector starts the
+ * One holder at a time per name on this Mac (deploy_worker.mjs uses one name for
+ * every site, since two builds at once are too much for it). The connector starts the
  * deploy worker and the blog publish worker together at 00:55, and both push
  * to the same repo and upload the same site (Dr. Divya's): the second push was
  * refused on 2026-12-20. The later one now waits for the first to finish.
@@ -14,7 +15,7 @@ import { createHash } from 'crypto';
 import { mkdir, readFile, rm, stat, writeFile } from 'fs/promises';
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
-// Two locks for one repo inside one process wait for each other too.
+// Two locks for one name inside one process wait for each other too.
 const held = new Set();
 
 /** Whether the lock's owner is gone. Without a readable id it gets 10 s to write one. */
@@ -26,7 +27,7 @@ async function abandoned(dir) {
   return !!s && Date.now() - s.mtimeMs > 10_000;
 }
 
-/** Runs fn while holding the repo's lock. Throws when it is still taken after maxWaitMs. */
+/** Runs fn while holding the lock. Throws when it is still taken after maxWaitMs. */
 export async function withRepoLock(repo, fn, { log = () => {}, pollMs = 5000, maxWaitMs = 90 * 60_000, root = os.tmpdir() } = {}) {
   const dir = path.join(root, `hyphening-deploy-${createHash('sha1').update(path.resolve(repo)).digest('hex').slice(0, 12)}.lock`);
   const start = Date.now();
@@ -39,8 +40,8 @@ export async function withRepoLock(repo, fn, { log = () => {}, pollMs = 5000, ma
       if (err.code !== 'EEXIST') throw err;
     }
     if (await abandoned(dir)) { await rm(dir, { recursive: true, force: true }); continue; }
-    if (Date.now() - start > maxWaitMs) throw new Error('another deploy of this site is still running. Nothing was pushed. Try again.');
-    if (!waited) log('another deploy of this site is running; waiting for it');
+    if (Date.now() - start > maxWaitMs) throw new Error('another deploy is still running. Nothing was pushed. Try again.');
+    if (!waited) log('another deploy is running; waiting for it');
     await new Promise((r) => setTimeout(r, pollMs));
   }
   try {

@@ -15,6 +15,7 @@ import { prepareWorktree } from '../../scripts/lib/worktree.mjs';
 import { run } from '../../scripts/lib/proc.mjs';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'deploy-rsync-'));
+process.env.TMPDIR = tmp; // its own deploy lock, not the real one
 process.env.VAULT_DIR = path.join(tmp, 'vault');
 
 const sh = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -201,6 +202,25 @@ describe('ssh_rsync_static deploy', { timeout: 120000 }, () => {
       // Deploy main by hand, as the error says, before the next case.
       fs.writeFileSync(path.join(webRoot, DEPLOYED_COMMIT_FILE), `${head}\n`);
     }
+  });
+
+  it('sends the upload again when the server drops the connection, but not after a real error', async () => {
+    const dropped = { code: 255, out: '', err: 'kex_exchange_identification: read: Connection reset by peer' };
+    let sent = 0;
+    let asked = 0;
+    const flaky = { ...net, retryWaitsMs: [1, 1],
+      ssh: async (...a) => (asked++ === 0 ? dropped : net.ssh(...a)),
+      rsync: (args) => (sent++ < 2 ? dropped : net.rsync(args)) };
+    const r = await deployWorker.deployBatch(nightFix('seo/night-drop', 'After a drop', 40), { hookFn: fakeHook([]), health: async () => ({ ok: true }), net: flaky });
+    expect(r.status).toBe('live');
+    expect([asked, sent]).toEqual([2, 3]);
+    expect(live()).toBe(sh(remote, 'rev-parse', 'main'));
+
+    sent = 0;
+    const broken = { ...net, retryWaitsMs: [1, 1], rsync: (args) => (sent++ === 0 ? { code: 23, out: '', err: 'Permission denied' } : net.rsync(args)) };
+    const b = await deployWorker.deployBatch(nightFix('seo/night-perm', 'Denied', 41), { hookFn: fakeHook([]), health: async () => ({ ok: true }), net: broken });
+    expect(b.status).toBe('rolled_back');
+    expect(sent).toBe(2); // the failed upload, then the rollback's
   });
 
   it('refuses when the live site is not at main, pushing nothing', async () => {
