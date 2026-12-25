@@ -6,7 +6,9 @@
  * no AI; it does exactly what the repo's deploy manifest says, in this order:
  *
  *   1. Fresh worktree at origin/<branch>; replay the night's fix commits on it.
- *      A clash with newer work on <branch> stops here; nothing is pushed.
+ *      A fix that clashes with newer work on <branch> is left out and handed
+ *      back to be written again on the latest code (job.can_redo; it needs the
+ *      user's Deploy again). A blog post's clash stops here; nothing is pushed.
  *   2. Run the manifest's checks.
  *   3. ssh_pull_build and ssh_rsync_static: the server must be at
  *      origin/<branch> (its git HEAD, or the .deployed-commit file an upload
@@ -38,6 +40,7 @@ import { appendNightReport } from './lib/nightReport.mjs';
 import { hook } from './lib/hook.mjs';
 import { run, git, sh, tail, healthCheck } from './lib/proc.mjs';
 import { loadManifest, siteFiles, fixMayTouch, NIGHT_DEPLOY_TYPES, DEPLOYED_COMMIT_FILE } from './lib/deployManifest.mjs';
+import { withRepoLock } from './lib/repoLock.mjs';
 import { prepareWorktree } from './lib/worktree.mjs';
 
 const WORKER = os.hostname();
@@ -250,6 +253,16 @@ export async function deployBatch(job, { hookFn = hook, health = healthCheck, ne
   if (!NIGHT_DEPLOY_TYPES.includes(manifest.deploy.type)) return finish('deploy_failed', { error: `deploy type ${manifest.deploy.type} can't be deployed by the button` });
   if (!job.commits.length) return finish('deploy_failed', { error: 'no fixes to deploy' });
 
+  try {
+    return await withRepoLock(repo, () => deployLocked(job, { repo, manifest, health, net, log, finish, markPushed: () => { pushed = true; } }), { log });
+  } catch (err) {
+    if (/another deploy of this site/.test(err.message)) return finish('deploy_failed', { error: err.message });
+    throw err;
+  }
+}
+
+/** The deploy itself, from reading what is live to the health check, while no other worker deploys this repo. */
+async function deployLocked(job, { repo, manifest, health, net, log, finish, markPushed }) {
   const target = manifest.branch;
   await git(repo, ['fetch', '--quiet', 'origin', target]);
   const remoteHead = await git(repo, ['rev-parse', `origin/${target}`]);
@@ -273,14 +286,27 @@ export async function deployBatch(job, { hookFn = hook, health = healthCheck, ne
   try {
     // Without these the checks can't build (2026-11-03: "vite: command not found").
     try { await prepareWorktree(repo, wt, manifest); } catch (err) { return finish('deploy_failed', { error: err.message }); }
+    // Fixes left out because newer code changed the same lines. One made on top
+    // of a skipped fix in the same lines clashes too, and is left out with it.
+    const skipped = [];
+    const done = finish;
+    finish = (status, extra = {}) => done(status, skipped.length ? { ...extra, skipped } : extra);
     for (const c of await inBranchOrder(repo, job.commits, job.base_commit)) {
       const pick = await git(wt, ['cherry-pick', c.commit_sha], { allowFail: true });
       if (pick.code !== 0) {
         await git(wt, ['cherry-pick', '--abort'], { allowFail: true });
+        if (job.can_redo) {
+          skipped.push({ rec_id: c.rec_id });
+          log(`fix #${c.rec_id} (${c.metric}) clashes with newer changes on ${target}; left out, to be written again on the latest code`);
+          continue;
+        }
         return finish('deploy_failed', { error: `fix #${c.rec_id} (${c.metric}) clashes with newer changes on ${target}. Nothing was pushed. Discard, then press "Fix tonight" on the fixes you still want: discarded fixes go to Needs you and aren't redone on their own.` });
       }
     }
-    log(`replayed ${job.commits.length} commit(s)`);
+    if (skipped.length === job.commits.length) {
+      return finish('deploy_failed', { error: `newer code on ${target} changed the same lines as ${skipped.length === 1 ? 'the fix' : `all ${skipped.length} fixes`}. Nothing was pushed. Written again on the latest code in the 03:30 run, for your Deploy.` });
+    }
+    log(`replayed ${job.commits.length - skipped.length} commit(s)`);
 
     for (const check of manifest.checks || []) {
       const res = await sh(check, wt);
@@ -299,13 +325,13 @@ export async function deployBatch(job, { hookFn = hook, health = healthCheck, ne
       const same = await liveMatchesBase(repo, manifest.deploy, files, remoteHead, net);
       if (!same.ok) return finish('deploy_failed', { error: same.error });
       log(`live copies of ${files.join(', ')} match ${target}`);
-      const recs = job.commits.map((c) => `#${c.rec_id}`).join(' ');
+      const recs = job.commits.filter((c) => !skipped.some((s) => s.rec_id === c.rec_id)).map((c) => `#${c.rec_id}`).join(' ');
       upload = { files, note: `${(await git(wt, ['rev-parse', 'HEAD'])).slice(0, 8)} night SEO fixes ${recs} (deploy worker): ${files.join(', ')}` };
     }
 
     const push = await git(wt, ['push', '--quiet', 'origin', `HEAD:${target}`], { allowFail: true });
     if (push.code !== 0) return finish('deploy_failed', { error: `push refused: ${tail(push.err, 300)}` });
-    pushed = true;
+    markPushed();
     const live = await git(wt, ['rev-parse', 'HEAD']);
     log(`pushed ${live.slice(0, 8)}`);
 

@@ -111,7 +111,15 @@ function triagePrompt(job, manifest) {
   ].filter((s) => s !== '').join('\n');
 }
 
-function fixPrompt(job, manifest, rec) {
+/** What a fix may do. One newer code clashed with (redo_*) is the approved change again, no wider. */
+function scopeLine(rec) {
+  if (rec.redo_summary || rec.redo_diff) {
+    return `- This fix was made and approved before, but newer code changed the same lines, so it could not be deployed. Make that same change again on the code as it is now, keeping the newer code, and nothing beyond it. If the newer code already does it, it is already done.\nThe approved version, for reference only:\n"""\n${rec.redo_summary || ''}\n${rec.redo_diff || ''}\n"""`;
+  }
+  return rec.fix_approved ? '- 007 approved this change himself ("Fix tonight"), so it may go beyond the usual safe list, but keep it as small as the recommendation allows.' : `- It is on the safe list: ${SAFE_LIST.join('; ')}. Stay inside that.`;
+}
+
+export function fixPrompt(job, manifest, rec) {
   return [
     `Make one ${rec.fleet === 'ads' ? 'paid-ads' : 'SEO'} fix in this website's code (${job.client.name}, ${job.client.website_url}). The code is in the current folder.`,
     '',
@@ -120,7 +128,7 @@ function fixPrompt(job, manifest, rec) {
     `- Issue: ${rec.issue}`,
     `- Action: ${rec.action_required}`,
     rec.page_url ? `- Page: ${rec.page_url}` : '',
-    rec.fix_approved ? '- 007 approved this change himself ("Fix tonight"), so it may go beyond the usual safe list, but keep it as small as the recommendation allows.' : `- It is on the safe list: ${SAFE_LIST.join('; ')}. Stay inside that.`,
+    scopeLine(rec),
     rec.fix_approved && rec.fix_note ? `\n007's instructions for this change (follow them; where they differ from the recommendation above, they win, but the rules below still apply):\n"""\n${rec.fix_note}\n"""` : '',
     '',
     'Rules:',

@@ -176,6 +176,42 @@ describe('deploy_worker', GIT_TIMEOUT, () => {
     expect(sh(remote, 'rev-parse', 'main')).toBe(before);
   });
 
+  it('deploys the fixes that still fit and hands back the ones newer code clashed with', async () => {
+    sh(repo, 'fetch', '--quiet', 'origin');
+    const base = sh(repo, 'rev-parse', 'origin/main');
+    const wt = path.join(tmp, 'wt-redo');
+    sh(repo, 'worktree', 'add', '--quiet', '-b', 'seo/night-redo', wt, base);
+    const make = (file, text, id) => {
+      fs.writeFileSync(path.join(wt, file), text);
+      sh(wt, 'add', '-A');
+      sh(wt, 'commit', '--quiet', '-m', `SEO: fix (#${id})`);
+      return { rec_id: id, commit_sha: sh(wt, 'rev-parse', 'HEAD'), metric: `m${id}` };
+    };
+    const title = make('index.html', '<html><head><title>Night one</title></head></html>\n', 20);
+    const onTop = make('index.html', '<html><head><title>Night two</title></head></html>\n', 21);
+    const fits = make('redo-fits.txt', 'fits\n', 22);
+    sh(repo, 'worktree', 'remove', '--force', wt);
+    sh(repo, 'pull', '--quiet', '--ff-only', 'origin', 'main');
+    fs.writeFileSync(path.join(repo, 'index.html'), '<html><head><title>Morning edit</title></head></html>\n');
+    sh(repo, 'commit', '--quiet', '-am', 'morning edit');
+    sh(repo, 'push', '--quiet', 'origin', 'main');
+    const job = (id, commits) => ({ batch_id: id, branch: 'seo/night-redo', base_commit: base, client: client(), can_redo: true, commits });
+
+    // Nothing fits: nothing is pushed.
+    const calls = [];
+    const before = sh(remote, 'rev-parse', 'main');
+    const none = await deployWorker.deployBatch(job(21, [title]), { hookFn: fakeHook(calls), health: async () => ({ ok: true }) });
+    expect(none).toMatchObject({ status: 'deploy_failed', skipped: [{ rec_id: 20 }] });
+    expect(calls[0][1].pushed).toBe(false);
+    expect(sh(remote, 'rev-parse', 'main')).toBe(before);
+
+    const r = await deployWorker.deployBatch(job(20, [title, onTop, fits]), { hookFn: fakeHook(calls), health: async () => ({ ok: true }) });
+    expect(r).toMatchObject({ status: 'live', skipped: [{ rec_id: 20 }, { rec_id: 21 }] });
+    expect(calls[1][1]).toMatchObject({ status: 'live', pushed: true, skipped: [{ rec_id: 20 }, { rec_id: 21 }] });
+    expect(sh(remote, 'show', 'main:index.html')).toMatch(/Morning edit/);
+    expect(sh(remote, 'show', 'main:redo-fits.txt')).toBe('fits');
+  });
+
   it('replays fixes in the order they were made, whatever order the server lists them in', async () => {
     sh(repo, 'fetch', '--quiet', 'origin');
     const base = sh(repo, 'rev-parse', 'origin/main');
