@@ -13,7 +13,7 @@ Based in Bengaluru, India. Led by Joseph George (CEO) and Deepanjan Sarkar (COO)
 - [Social Media Ops](https://hypheningmedia.com/capabilities/social-media-ops): daily management across Instagram, YouTube and LinkedIn
 - [Web Development](https://hypheningmedia.com/capabilities/web-development): custom websites and web apps
 - [App Development](https://hypheningmedia.com/capabilities/app-development): mobile apps
-- [Performance Analytics](https://hypheningmedia.com/capabilities/performance-analytics): a secure client portal with near real-time, platform-level performance
+- [Performance Analytics](https://hypheningmedia.com/capabilities/performance-analytics): tracking, attribution and dashboards, plus a private client portal with results updated daily
 - [Campaign Management](https://hypheningmedia.com/capabilities/campaign-management): organic and paid campaigns measured against enquiries, bookings and cost per acquisition
 - [Brand Development](https://hypheningmedia.com/capabilities/brand-development): visual identity systems, positioning and tone-of-voice guides
 - [News Media Coverage & PR](https://hypheningmedia.com/capabilities/news-media-pr): news-media placements that build authority

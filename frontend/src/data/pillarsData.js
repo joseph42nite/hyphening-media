@@ -441,9 +441,11 @@ Views and likes are easy to report and hard to act on. The useful questions are 
 
 Browser tracking alone misses some of this, because ad blockers and privacy settings hide conversions. Server-side tracking recovers part of what is lost. No setup catches everything, so we also compare the numbers with your actual orders or bookings.
 
-### Using the numbers
+### Know what each rupee brings back
 
-Reports only matter if they change a decision. We look at what each channel returns over 30, 60 and 90 days, so a slower channel isn't cut too early and a weak one isn't kept out of habit.
+For a D2C brand in India, the useful questions are simple. How many rupees did it take to win this customer? Did they order again? Which channel did they come from?
+
+We show ad spend, cost per order and repeat orders in rupees, over 30, 60 and 90 days. That way a slower channel isn't cut too early and a weak one isn't kept out of habit.
 
 If the data isn't good enough to answer a question, we say so.
 `
@@ -502,7 +504,7 @@ If the data isn't good enough to answer a question, we say so.
         desc: 'Budget moves to the best ads, and we keep making new ones before people tire of them.'
       }
     ],
-    techStack: ['Meta Ads Manager', 'Google Ads 360', 'Triple Whale', 'Hyros', 'Stripe Sigma'],
+    techStack: ['Meta Ads Manager', 'Google Ads', 'Stripe Sigma'],
     editorial: `
 ### The ad does much of the targeting
 
@@ -654,7 +656,7 @@ We also avoid leaning on design trends, so you aren't starting again in a year.
         desc: 'We help you use published coverage on your website, in ads and in sales decks.'
       }
     ],
-    techStack: ['Muck Rack', 'Cision PR Newswire', 'HARO / Connectively', 'Google Alerts', 'Notion PR CRM'],
+    techStack: ['Google Alerts', 'Notion PR CRM'],
     editorial: `
 ### Why press coverage is worth the effort
 
