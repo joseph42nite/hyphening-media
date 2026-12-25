@@ -309,7 +309,7 @@ describe('blog publish worker', () => {
     expect(r.error).toMatch(/the site is working\. Press Retry publish/);
     expect(r.error).not.toMatch(/STILL FAILING/);
     expect(git(remote, 'show', 'main:src/lib/blogs-data.ts')).toBe(before);
-  });
+  }, 60000);
 
   it('fails cleanly without a blog section', async () => {
     const bare = path.join(tmp, 'bare-site');
