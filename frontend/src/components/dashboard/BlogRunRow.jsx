@@ -14,6 +14,7 @@ export default function BlogRunRow({ run, busy, onPreview, onApprove, onReject, 
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
           <span style={{ ...label, color: STATUS_COLOR[run.status] }}>{STATUS_LABEL[run.status]}</span>
           <span style={{ ...muted, fontWeight: 700 }}>{run.client_name}</span>
+          {run.country_name && <span style={muted}>· for {run.country_name}</span>}
           {run.refresh && <span style={{ ...muted, color: '#a5b4fc', fontWeight: 700 }}>· refresh of a live post</span>}
           {run.quality_score != null && (
             <span style={{ fontSize: '0.75rem', fontWeight: 700, color: run.passes_bar ? '#4ade80' : '#f87171' }}>

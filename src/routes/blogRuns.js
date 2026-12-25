@@ -16,11 +16,15 @@ import {
   rejectBlogRun, addBlogTopics, blogRunSummary, sendBlogRunToClient, blogOutlook,
 } from '../services/blogRuns.js';
 import { refreshKeywords, approveKeyword, rejectKeyword, nicheKeywords } from '../services/keywordPlan.js';
+import { clientCountries, countryOptions } from '../../scripts/lib/countries.mjs';
 import { queueRefresh, refreshOf } from '../services/blogRefresh.js';
 import { blogDecayList, checkBlogDecay, runBlogDecay, setDecayHandled } from '../services/blogDecay.js';
 
 const router = Router();
 router.use(authenticate);
+
+/** The client's target countries as [{ code, name }], main one first. */
+const targetCountries = (clientId) => countryOptions(clientCountries(db.prepare('SELECT blog_countries FROM crm_clients WHERE id = ?').get(clientId)?.blog_countries));
 
 const STATUSES = ['queued', 'running', 'client_review', 'ready', 'approved', 'published', 'rejected', 'failed'];
 
@@ -106,10 +110,10 @@ router.get('/topics', authorize('admin'), (req, res) => {
     ORDER BY CASE status WHEN 'queued' THEN 0 WHEN 'planned' THEN 1 WHEN 'drafted' THEN 2 ELSE 3 END,
              planned_for IS NULL, planned_for, id
   `).all(clientId);
-  res.json({ topics });
+  res.json({ topics, countries: targetCountries(clientId) });
 });
 
-/** POST /api/blog-runs/topics — { client_id, topics: [{ topic, target_keyword?, planned_for?, notes? }] } */
+/** POST /api/blog-runs/topics — { client_id, topics: [{ topic, target_keyword?, planned_for?, notes?, country? }] } */
 router.post('/topics', authorize('admin'), (req, res) => {
   try {
     const result = addBlogTopics(parseInt(req.body?.client_id, 10), req.body?.topics, req.user.email);
@@ -156,7 +160,7 @@ router.get('/keywords', authorize('admin'), (req, res) => {
     ORDER BY status = 'candidate', score DESC
   `).all(clientId);
   const client = db.prepare('SELECT brand_niche_keywords, keywords_auto_approve FROM crm_clients WHERE id = ?').get(clientId);
-  res.json({ keywords, seeds: nicheKeywords(client?.brand_niche_keywords), auto_approve: client?.keywords_auto_approve || 0 });
+  res.json({ keywords, seeds: nicheKeywords(client?.brand_niche_keywords), auto_approve: client?.keywords_auto_approve || 0, countries: targetCountries(clientId) });
 });
 
 /** PUT /api/blog-runs/keywords/settings — { client_id, auto_approve } keywords a month that become topics on their own. */

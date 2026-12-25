@@ -10,6 +10,7 @@ import db from '../../database.js';
 import { encrypt, decrypt } from './encryption.js';
 import { getMode } from './automationMode.js';
 import { ONBOARDING_FIELDS, ONBOARDING_JSON_FIELDS } from './onboardingFields.js';
+import { MAX_COUNTRIES, clientCountries, isCountry } from '../../scripts/lib/countries.mjs';
 
 export const PUBLISH_TARGETS = ['hyphening_webhook', 'cms_api', 'repo_file', 'handoff'];
 export const REVIEW_OPTIONS = ['none', 'client', 'clinician'];
@@ -22,7 +23,7 @@ export const QUALITY_BAR = { general: 71, healthcare: 80 };
 
 // Admin-only settings. Order is the order the form shows them.
 export const PIPELINE_FIELDS = [
-  'blog_publish_target', 'repo_path', 'blog_site_url', 'blog_languages',
+  'blog_publish_target', 'repo_path', 'blog_site_url', 'blog_languages', 'blog_countries',
   'blog_audio_enabled', 'blog_review_required', 'blog_compliance_profile',
   'blog_author_name', 'blog_reviewer_name', 'blog_posts_per_month', 'blog_publish_mode',
   'blog_cover_style', 'blog_writer_brief',
@@ -74,6 +75,15 @@ export function validatePipelineInput(body) {
         if (codes.length === 0) codes.push('en');
         const bad = codes.find((c) => !LANGUAGE_CODE.test(c));
         if (bad) return { error: `blog_languages: "${bad}" is not a language code (e.g. en, hi, kn, en-IN)` };
+        val = JSON.stringify(codes);
+        break;
+      }
+      case 'blog_countries': {
+        const codes = [...new Set((Array.isArray(val) ? val : String(val ?? '').split(/[\s,]+/)).map((c) => String(c).trim().toUpperCase()).filter(Boolean))];
+        if (codes.length === 0) return { error: 'Pick at least one target country' };
+        const bad = codes.find((c) => !isCountry(c));
+        if (bad) return { error: `blog_countries: "${bad}" is not a country we can research` };
+        if (codes.length > MAX_COUNTRIES) return { error: `At most ${MAX_COUNTRIES} target countries` };
         val = JSON.stringify(codes);
         break;
       }
@@ -177,6 +187,7 @@ export function buildBlogConfig(clientId) {
   const pipeline = {};
   for (const f of PIPELINE_FIELDS) pipeline[f] = row[f];
   pipeline.blog_languages = parseJsonArray(row.blog_languages);
+  pipeline.blog_countries = clientCountries(row.blog_countries);
   pipeline.blog_audio_enabled = !!row.blog_audio_enabled;
   pipeline.quality_bar = QUALITY_BAR[row.blog_compliance_profile] ?? QUALITY_BAR.general;
 

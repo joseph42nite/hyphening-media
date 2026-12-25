@@ -47,6 +47,7 @@ import { readRepoPosts, readRepoPost } from './lib/repoBlog.mjs';
 import { fetchPost, htmlToMarkdown, refreshSection } from './lib/blogRefresh.mjs';
 import { writerBriefSection, tabooHits, tabooBlockers } from './lib/writerBrief.mjs';
 import { audienceStep, cleanAudienceQuestions } from './lib/audienceResearch.mjs';
+import { countryName, countrySection, targetCountry } from './lib/countries.mjs';
 import { countLongDashes, fixLongDashes, fixLongDashesDeep } from './lib/longDashes.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -130,6 +131,8 @@ function buildPrompt(job, livePosts) {
   const prefs = config.preferences;
   const healthcare = p.blog_compliance_profile === 'healthcare';
   const brief = String(p.blog_writer_brief || '').trim();
+  // A refresh keeps the readers its post already has.
+  const country = refresh ? null : targetCountry(topic, p.blog_countries);
   // A drawn cover (Gemini now, or Antigravity overnight) needs the scene from the writer.
   // A refresh keeps the cover it has.
   const geminiCover = !refresh && (!!process.env.GEMINI_API_KEY || coverQueue.enabled());
@@ -146,6 +149,7 @@ function buildPrompt(job, livePosts) {
     job.previous_rejections?.length ? `- An earlier draft of this topic was REJECTED. Fix these:\n${job.previous_rejections.map(r => `  - ${r}`).join('\n')}` : '',
     ]),
     '',
+    ...countrySection(country, c.name),
     '## Brand and voice (from the client\'s onboarding)',
     '```json',
     JSON.stringify(o, null, 2),
@@ -158,7 +162,7 @@ function buildPrompt(job, livePosts) {
     '## Steps (use the claude-blog plugin skills; each one is required)',
     '1. `blog-cannibalization`-style check: compare the topic with the live posts below; if it overlaps one, take a clearly different angle and say which in evidence.',
     '2. `blog-brief`: real WebSearch, then WebFetch the top 3-5 ranking pages (headings, length, gaps) and People Also Ask.',
-    `3. ${audienceStep({ healthcare })}`,
+    `3. ${audienceStep({ healthcare, country: country ? countryName(country) : null })}`,
     '4. `blog-outline`: link 2-4 of the LIVE posts below and one service/treatment page on the client\'s site. Write these internal links as root-relative paths (`/blog/some-post`), not full URLs.',
     `5. \`blog-write\` in the voice above, answer-first, about 1,000-1,500 words${p.blog_languages?.length > 1 ? ', in English (translations are separate)' : ''}. Never use a long dash (—), in the post or in meta.json: use a comma, a colon or a full stop.`,
     '6. `blog-factcheck`: every statistic and factual claim has a real source you opened, cited INLINE where the claim is, as a Markdown link (`[Source name](https://...)`). Prefer primary and official sources; use at least 3. No invented numbers, quotes, credentials or first-hand experience.',

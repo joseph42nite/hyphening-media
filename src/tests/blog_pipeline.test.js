@@ -6,6 +6,24 @@ import {
   validatePipelineInput, validatePreferenceInput, validateCredentialInput,
   buildBlogConfig, saveCredential, KeyMissingError, QUALITY_BAR, WRITER_BRIEF_MAX,
 } from '../services/blogPipeline.js';
+import { countrySection, targetCountry } from '../../scripts/lib/countries.mjs';
+import { audienceStep } from '../../scripts/lib/audienceResearch.mjs';
+
+describe('the writer\'s target country', () => {
+  it('adds nothing for an India-only client', () => {
+    expect(targetCountry({ country: 'IN' }, ['IN'])).toBeNull();
+    expect(targetCountry({}, undefined)).toBeNull();
+    expect(countrySection(null, 'X')).toEqual([]);
+  });
+
+  it('uses the topic\'s country, else the main one', () => {
+    expect(targetCountry({ country: 'AE' }, ['IN', 'AE'])).toBe('AE');
+    expect(targetCountry({ country: null }, ['IN', 'AE'])).toBe('IN');
+    expect(countrySection('AE', 'F16s').join(' ')).toMatch(/in UAE.*AED/);
+    expect(audienceStep({ country: 'Singapore' })).toMatch(/the Singapore version/);
+    expect(audienceStep()).toMatch(/the Indian or local version/);
+  });
+});
 
 const routes = (router) => router.stack.filter(l => l.route).map(l => `${Object.keys(l.route.methods)} ${l.route.path}`);
 
@@ -28,6 +46,13 @@ describe('pipeline input', () => {
   it('normalises languages, numbers and blanks', () => {
     const { updates } = validatePipelineInput({ blog_languages: 'en, hi, en', blog_posts_per_month: '4', repo_path: '', blog_audio_enabled: true });
     expect(updates).toEqual({ repo_path: null, blog_languages: '["en","hi"]', blog_audio_enabled: 1, blog_posts_per_month: 4 });
+  });
+
+  it('takes known target countries, main one first, and at least one', () => {
+    expect(validatePipelineInput({ blog_countries: ['IN', 'ae', 'IN'] }).updates).toEqual({ blog_countries: '["IN","AE"]' });
+    expect(validatePipelineInput({ blog_countries: [] }).error).toMatch(/at least one/);
+    expect(validatePipelineInput({ blog_countries: ['BH'] }).error).toMatch(/BH/);
+    expect(validatePipelineInput({ blog_countries: 'IN AE SG US GB AU CA' }).error).toMatch(/At most 6/);
   });
 
   it('has no auto-publish mode (decision 0.3)', () => {

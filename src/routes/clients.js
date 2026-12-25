@@ -14,6 +14,7 @@ import {
   PIPELINE_FIELDS, PREFERENCE_FIELDS, validatePipelineInput, validateCredentialInput,
   saveCredential, getCredentialStatus, testCredential, buildBlogConfig, KeyMissingError,
 } from '../services/blogPipeline.js';
+import { countryOptions } from '../../scripts/lib/countries.mjs';
 import { getGoogleAccess, checkGoogleAccess, markGbpInviteSent } from '../services/googleAccess.js';
 
 const CLIENT_GROUPS = ['healthcare', 'b2b_saas', 'b2b_services', 'consumer_local', 'ecommerce'];
@@ -586,7 +587,7 @@ router.get('/:id/blog-pipeline', authorize('admin'), (req, res) => {
   try {
     const client = db.prepare(`SELECT id, ${PIPELINE_FIELDS.join(', ')}, ${PREFERENCE_FIELDS.join(', ')}, blog_prefs_updated_at FROM crm_clients WHERE id = ?`).get(req.params.id);
     if (!client) return res.status(404).json({ error: 'Client not found' });
-    res.json({ ...client, publish_credential: getCredentialStatus(client.id) });
+    res.json({ ...client, country_options: countryOptions(), publish_credential: getCredentialStatus(client.id) });
   } catch (err) {
     console.error('[CLIENTS] Get blog-pipeline error:', err);
     res.status(500).json({ error: 'Internal server error' });
