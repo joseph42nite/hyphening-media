@@ -29,7 +29,7 @@ const CAPABILITY_SLUGS = [
 // every static <url> show the current server date instead of when the page's
 // content actually last changed, which read to crawlers as a build timestamp.
 // Bump these only when the page's own copy changes.
-const HOME_LASTMOD = '2026-12-25';
+const HOME_LASTMOD = '2026-12-26';
 const CAPABILITIES_LASTMOD = '2026-12-25';
 const LEGAL_LASTMOD = '2026-12-11';
 
@@ -96,9 +96,13 @@ router.get('/sitemap.xml', (req, res) => {
       { url: '/blog', lastmod: blogLastmod },
       { url: '/case-studies', lastmod: caseStudiesLastmod },
       { url: '/capabilities', lastmod: CAPABILITIES_LASTMOD },
-      { url: '/landing-pages/digital-marketing-agency-bengaluru', lastmod: '2026-11-05' },
+      { url: '/landing-pages/digital-marketing-agency-bengaluru', lastmod: '2026-12-26' },
       { url: '/landing-pages/d2c-marketing-agency-bengaluru', lastmod: '2026-12-25' },
-      { url: '/landing-pages/dental-marketing-agency-bengaluru', lastmod: '2026-12-21' },
+      { url: '/landing-pages/dental-marketing-agency-bengaluru', lastmod: '2026-12-26' },
+      { url: '/landing-pages/physiotherapy-marketing-agency-bengaluru', lastmod: '2026-12-26' },
+      { url: '/landing-pages/dermatology-marketing-agency-bengaluru', lastmod: '2026-12-26' },
+      { url: '/landing-pages/fertility-clinic-marketing-agency-bengaluru', lastmod: '2026-12-26' },
+      { url: '/landing-pages/eye-clinic-marketing-agency-bengaluru', lastmod: '2026-12-26' },
       ...CAPABILITY_SLUGS.map((slug) => ({ url: `/capabilities/${slug}`, lastmod: CAPABILITIES_LASTMOD })),
       { url: '/privacy-policy', lastmod: LEGAL_LASTMOD },
       { url: '/terms', lastmod: LEGAL_LASTMOD },

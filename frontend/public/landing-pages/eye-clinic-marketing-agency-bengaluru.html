@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- Google tag (gtag.js): loads only on the public site, so the ops app and local builds send nothing to GA4 -->
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  // generate_lead on contact clicks (tel:, mailto:, WhatsApp); form submits send their own
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a[href^="tel:"],a[href^="mailto:"],a[href*="wa.me/"],a[href*="api.whatsapp.com"]');
+    if (!a) return;
+    var h = a.getAttribute('href');
+    gtag('event', 'generate_lead', { method: h.indexOf('tel:') === 0 ? 'phone' : h.indexOf('mailto:') === 0 ? 'email' : 'whatsapp' });
+  });
+  if (/^(www\.)?hypheningmedia\.com$/.test(location.hostname)) {
+    var gaTag = document.createElement('script');
+    gaTag.async = true;
+    gaTag.src = 'https://www.googletagmanager.com/gtag/js?id=G-C93ETK48JT';
+    document.head.appendChild(gaTag);
+    gtag('js', new Date());
+    gtag('config', 'G-C93ETK48JT');
+  }
+</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eye Clinic Marketing Agency in Bangalore | Ophthalmology</title>
+<meta name="description" content="Eye clinic and ophthalmology marketing in Bangalore (Bengaluru): Google Ads by treatment, tracking, websites and sourced patient education. No outcome promises.">
+<link rel="canonical" href="https://hypheningmedia.com/landing-pages/eye-clinic-marketing-agency-bengaluru">
+<meta property="og:title" content="Eye Clinic Marketing Agency in Bangalore | Ophthalmology">
+<meta property="og:url" content="https://hypheningmedia.com/landing-pages/eye-clinic-marketing-agency-bengaluru">
+<meta property="og:type" content="website">
+<style>
+body{font-family:Inter,Arial,sans-serif;background:#05070a;color:#dfe7e0;line-height:1.6;margin:0}
+main{max-width:760px;margin:0 auto;padding:48px 20px}
+a{color:#ff5a3c}
+h1,h2{line-height:1.2}
+h2{margin-top:40px}
+h3{margin:24px 0 6px;line-height:1.3}
+</style>
+<link rel="stylesheet" href="/landing-pages/enquiry-form.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {"@type": "Question", "name": "Do you work with eye clinics in Bengaluru?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, we take on independent eye clinics for Google Ads, tracking, websites and educational content. Our published clinic case studies are from dental and dermatology practices."}},
+    {"@type": "Question", "name": "Can you run ads for LASIK and cataract surgery?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, in separate ad sets with separate pages, since the patients are usually at different stages of life. The ads describe the consultation and the procedure and make no promises about results."}},
+    {"@type": "Question", "name": "Why won't you say patients can stop wearing glasses?", "acceptedAnswer": {"@type": "Answer", "text": "Because it is an outcome promise. Outcome claims, testimonials, before-and-after images and superlatives are restricted for doctors in India. We explain the procedure and leave suitability to the surgeon."}},
+    {"@type": "Question", "name": "How do you know which enquiries came from marketing?", "acceptedAnswer": {"@type": "Answer", "text": "We track calls, form fills and page clicks, and give every form one fixed place to land so enquiries aren't lost. Reports are measured against enquiries, bookings and cost per acquisition."}},
+    {"@type": "Question", "name": "How much does eye clinic marketing cost?", "acceptedAnswer": {"@type": "Answer", "text": "We don't publish a fixed price list. The cost depends on your ad budget, the number of services you want to promote and how much content you need. Send the enquiry form and we'll reply within 24 hours."}}
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Service",
+  "@id": "https://hypheningmedia.com/landing-pages/eye-clinic-marketing-agency-bengaluru#service",
+  "name": "Eye Clinic Marketing in Bengaluru",
+  "serviceType": "Healthcare marketing",
+  "url": "https://hypheningmedia.com/landing-pages/eye-clinic-marketing-agency-bengaluru",
+  "provider": {"@type": "ProfessionalService", "@id": "https://hypheningmedia.com/#organization", "name": "Hyphening Media", "url": "https://hypheningmedia.com", "image": "https://hypheningmedia.com/og-card.jpg", "telephone": "+91-72781-78402", "address": {"@type": "PostalAddress", "streetAddress": "Nikoo, Bharatiya City", "addressLocality": "Bengaluru", "addressRegion": "Karnataka", "postalCode": "560064", "addressCountry": "IN"}},
+  "areaServed": {"@type": "City", "name": "Bengaluru"}
+}
+</script>
+</head>
+<body>
+<main>
+<h1>Eye Clinic Marketing Agency in Bengaluru (Bangalore)</h1>
+<p>Hyphening Media is a Bengaluru-based creative operations and marketing agency for healthcare brands, and we take on eye clinics and ophthalmology practices. We script, shoot, produce and measure the work ourselves, so a campaign and its numbers sit under one roof.</p>
+<form class="enquiry-panel" id="enquire" data-enquiry-source="landing:eye-clinic-marketing-agency-bengaluru" data-enquiry-focus="Eye clinic marketing (Bengaluru)">
+<h2>Tell us about your clinic</h2>
+<p class="enquiry-sub">Share what you need and our team will reply within 24 hours.</p>
+<div class="enquiry-grid">
+<label class="enquiry-field"><span>Name *</span><input type="text" name="name" placeholder="Enter your name" required autocomplete="name"></label>
+<label class="enquiry-field"><span>Email address *</span><input type="email" name="email" placeholder="name@company.com" required autocomplete="email"></label>
+<label class="enquiry-field"><span>Phone number *</span><input type="tel" name="phone" inputmode="tel" placeholder="+91 98765 43210" required autocomplete="tel" pattern="\+?[0-9 \(\)\-.]{7,30}" title="Phone number, e.g. +91 98765 43210"></label>
+<label class="enquiry-field"><span>Clinic name / website</span><input type="text" name="company" placeholder="e.g. Acme Eye Clinic" autocomplete="organization"></label>
+<label class="enquiry-field full"><span>What are your goals?</span><textarea name="message" rows="4" placeholder="Which services, which area, and what should marketing deliver?"></textarea></label>
+</div>
+<div class="enquiry-honeypot" aria-hidden="true"><label>Leave this field empty <input type="text" name="website_url" tabindex="-1" autocomplete="off"></label></div>
+<div class="enquiry-error" role="alert" data-enquiry-error hidden></div>
+<button type="submit" class="enquiry-submit">Send enquiry</button>
+</form>
+
+<h2>One eye clinic, several kinds of patient</h2>
+<p>A parent booking a child's eye test, a 28-year-old reading about LASIK and a family arranging cataract surgery for a grandparent all need an eye clinic. They search in different words, worry about different things, and often the person searching isn't the patient.</p>
+<p>We give each group its own ads and its own page, so nobody has to hunt through a general services list to find out whether you can help.</p>
+
+<h2>What we do for eye clinics</h2>
+<ul>
+<li><strong>Google Ads and campaigns.</strong> Separate ad sets for routine eye tests, cataract, LASIK and children's eye care, shown only where your patients are. See <a href="/capabilities/campaign-management">campaign management</a>.</li>
+<li><strong>Landing pages and websites.</strong> Fast, mobile-first pages with readable type and strong contrast, because some of the people reading them can't see well. See <a href="/capabilities/web-development">web development</a>.</li>
+<li><strong>Tracking.</strong> Calls, clicks and form fills recorded properly, so you know what a cataract enquiry costs compared with an eye test. See <a href="/capabilities/performance-analytics">performance analytics</a>.</li>
+<li><strong>Educational content.</strong> Explainers and video on what a procedure involves, how to prepare and what to ask the surgeon, with sources. See <a href="/capabilities/content-strategy">content strategy</a>.</li>
+</ul>
+
+<h2>What we won't say about eye treatment</h2>
+<p>We publish educational content only: no testimonials, no before-and-after images, no outcome promises and no superlatives. For eye care that rules out lines like "throw away your glasses" or "perfect vision". Every claim is tied to a source, and qualifications appear only with a real registration number.</p>
+
+<h2>Our clinic work so far</h2>
+<p>Our two published clinic case studies are from dental and dermatology practices.</p>
+<p><strong>DentAlchemy, a dental clinic.</strong> A single-branch specialist clinic competing with national chains on Google Ads. We rebuilt its tracking, built mobile-first landing pages and restructured the account into 9+ intent-based ad sets. Read the <a href="/case-studies/how-we-competed-with-large-corporate-chains-on-google-ads-the-dentalchemy-case-study">DentAlchemy case study</a>.</p>
+<p><strong>Dr. Divya Sharma, a dermatology clinic.</strong> Based in Whitefield, with its name, credentials and press coverage written differently across the web. We settled on one clinic name everywhere, added structured data for the doctor and the clinic, reviewed the medical claims on the site and added PubMed references. Read the <a href="/case-studies/how-dr-divya-sharma-became-chatgpts-top-answer-for-best-dermatologist-in-whitefield">Dr. Divya Sharma case study</a>.</p>
+
+<h2>Frequently asked questions</h2>
+<h3>Do you work with eye clinics in Bengaluru?</h3>
+<p>Yes, we take on independent eye clinics for Google Ads, tracking, websites and educational content. Our published clinic case studies are from dental and dermatology practices.</p>
+<h3>Can you run ads for LASIK and cataract surgery?</h3>
+<p>Yes, in separate ad sets with separate pages, since the patients are usually at different stages of life. The ads describe the consultation and the procedure and make no promises about results.</p>
+<h3>Why won't you say patients can stop wearing glasses?</h3>
+<p>Because it is an outcome promise. Outcome claims, testimonials, before-and-after images and superlatives are restricted for doctors in India. We explain the procedure and leave suitability to the surgeon.</p>
+<h3>How do you know which enquiries came from marketing?</h3>
+<p>We track calls, form fills and page clicks, and give every form one fixed place to land so enquiries aren't lost. Reports are measured against enquiries, bookings and cost per acquisition.</p>
+<h3>How much does eye clinic marketing cost?</h3>
+<p>We don't publish a fixed price list. The cost depends on your ad budget, the number of services you want to promote and how much content you need. Send the enquiry form and we'll reply within 24 hours.</p>
+
+<h2>Talk to us about your eye clinic</h2>
+<address>
+Nikoo, Bharatiya City, Bengaluru 560064<br>
+<a href="mailto:deepanjan@hypheningmedia.com">deepanjan@hypheningmedia.com</a><br>
+<a href="tel:+917278178402">+91 72781 78402</a>
+</address>
+<p>Marketing for other clinics: <a href="/landing-pages/dental-marketing-agency-bengaluru">dental clinics</a> · <a href="/landing-pages/physiotherapy-marketing-agency-bengaluru">physiotherapy clinics</a> · <a href="/landing-pages/dermatology-marketing-agency-bengaluru">dermatology clinics</a> · <a href="/landing-pages/fertility-clinic-marketing-agency-bengaluru">fertility clinics</a>.</p>
+<p>Last updated: <time datetime="2026-12-26">26 December 2026</time></p>
+<p><a href="/landing-pages/digital-marketing-agency-bengaluru">Digital marketing agency in Bengaluru</a> · <a href="/">Back to Hyphening Media</a></p>
+</main>
+<script src="/landing-pages/enquiry-form.js" defer></script>
+</body>
+</html>
