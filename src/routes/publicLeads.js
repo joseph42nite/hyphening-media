@@ -30,7 +30,15 @@ const router = Router();
 // Forms allowed to post here. Anything else is saved as 'website:unknown'.
 // Capability pages post 'capability:<slug>', static landing pages 'landing:<slug>';
 // the Leads tab labels each one (WEBSITE_FORM_LABELS in LeadsTab.jsx).
-export const LANDING_PAGE_SLUGS = ['digital-marketing-agency-bengaluru', 'd2c-marketing-agency-bengaluru', 'dental-marketing-agency-bengaluru'];
+export const LANDING_PAGE_SLUGS = [
+  'digital-marketing-agency-bengaluru',
+  'd2c-marketing-agency-bengaluru',
+  'dental-marketing-agency-bengaluru',
+  'physiotherapy-marketing-agency-bengaluru',
+  'dermatology-marketing-agency-bengaluru',
+  'fertility-clinic-marketing-agency-bengaluru',
+  'eye-clinic-marketing-agency-bengaluru',
+];
 export const SOURCES = new Set([
   'footer',
   'kage',

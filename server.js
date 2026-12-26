@@ -461,7 +461,15 @@ if (IS_PROD || fs.existsSync(frontendPath)) {
   const IMMUTABLE = /\.(webp|avif|png|jpe?g|gif|svg|ico|woff2?|mp4|webm)$/i;
   const VENDOR = /three\.min\.js$/i;
   // Landing pages: extensionless URL is canonical; the .html form 301s to it.
-  const LANDING_SLUGS = ['digital-marketing-agency-bengaluru', 'd2c-marketing-agency-bengaluru', 'dental-marketing-agency-bengaluru'];
+  const LANDING_SLUGS = [
+    'digital-marketing-agency-bengaluru',
+    'd2c-marketing-agency-bengaluru',
+    'dental-marketing-agency-bengaluru',
+    'physiotherapy-marketing-agency-bengaluru',
+    'dermatology-marketing-agency-bengaluru',
+    'fertility-clinic-marketing-agency-bengaluru',
+    'eye-clinic-marketing-agency-bengaluru',
+  ];
   app.get('/landing-pages/:slug.html', (req, res, next) => {
     if (!LANDING_SLUGS.includes(req.params.slug)) return next();
     const query = req.url.slice(req.path.length);
@@ -474,6 +482,10 @@ if (IS_PROD || fs.existsSync(frontendPath)) {
       return res.redirect(301, `/landing-pages/${req.params.slug}${req.url.slice(req.path.length)}`);
     }
     res.set('Cache-Control', 'no-cache').sendFile(path.join(frontendPath, 'landing-pages', `${req.params.slug}.html`));
+  });
+  // Replaced by .webp copies a tenth of the size; keep the old addresses working.
+  app.get(['/capabilities/campaign-management.png', '/capabilities/video-production.png'], (req, res) => {
+    res.redirect(301, req.path.replace(/\.png$/, '.webp'));
   });
   app.use(express.static(frontendPath, {
     // "/" must not be answered with dist/index.html straight off disk: that
@@ -573,14 +585,14 @@ if (IS_PROD || fs.existsSync(frontendPath)) {
         <p>A content marketing agency in Bengaluru for D2C, B2B, F&amp;B and healthcare brands.</p>
         <p class="lead">Hyphening Media is a Bengaluru-based creative operations agency for ambitious D2C, B2B, F&B, and healthcare brands that want content to produce customers, not just views. We script, shoot, produce and measure the work ourselves, so a campaign and its numbers sit under one roof. For healthcare brands, every piece is built inside advertising rules, not around them.</p>
         <p>A follower count and a bank balance have one thing in common: neither tells you why it changed. We report CTR, conversions and organic reach, and we leave out the numbers that only look good.</p>
-        <img src="/media/japenese-image.webp" alt="Manga-style illustration of the Hyphening Media philosophy of discipline and craft" width="1402" height="1122" loading="lazy" decoding="async" />
-        <img src="/media/sakura-lady.webp" alt="Illustrated woman beneath sakura branches, Hyphening Media brand artwork" width="2172" height="724" loading="lazy" decoding="async" />
+        <img src="/media/japenese-image.webp" srcset="/media/japenese-image-1024.webp 1024w, /media/japenese-image.webp 1402w" sizes="(min-width:1532px) 1330px, 88vw" alt="Manga-style illustration of the Hyphening Media philosophy of discipline and craft" width="1402" height="1122" loading="lazy" decoding="async" />
+        <img src="/media/sakura-lady.webp" srcset="/media/sakura-lady-640.webp 640w, /media/sakura-lady-1024.webp 1024w, /media/sakura-lady-1600.webp 1600w, /media/sakura-lady.webp 2172w" sizes="(max-width:820px) 100vw, 94vw" alt="Illustrated woman beneath sakura branches, Hyphening Media brand artwork" width="2172" height="724" loading="lazy" decoding="async" />
 
         ${servicesHtml}
 
         <h2>Our Capabilities</h2>
         <p>Hyphening Media offers nine capabilities, each with its own page covering what we do and how we work. Explore them below, from content strategy and video production to analytics, campaigns, brand development and news media PR, or see our <a href="/case-studies">case studies</a> and <a href="/blog">blog</a> for examples of the work.</p>
-        <p>Based in Bengaluru (Bangalore)? See our <a href="/landing-pages/digital-marketing-agency-bengaluru">digital marketing and social media agency in Bengaluru</a> page, or our <a href="/landing-pages/d2c-marketing-agency-bengaluru">D2C marketing agency in Bengaluru</a> page. For clinics, see our <a href="/landing-pages/dental-marketing-agency-bengaluru">dental marketing agency in Bangalore</a> page.</p>
+        <p>Based in Bengaluru (Bangalore)? See our <a href="/landing-pages/digital-marketing-agency-bengaluru">digital marketing and social media agency in Bengaluru</a> page, or our <a href="/landing-pages/d2c-marketing-agency-bengaluru">D2C marketing agency in Bengaluru</a> page. For clinics, see our <a href="/landing-pages/dental-marketing-agency-bengaluru">dental marketing agency in Bangalore</a> page, and our pages for <a href="/landing-pages/physiotherapy-marketing-agency-bengaluru">physiotherapy</a>, <a href="/landing-pages/dermatology-marketing-agency-bengaluru">dermatology</a>, <a href="/landing-pages/fertility-clinic-marketing-agency-bengaluru">fertility</a> and <a href="/landing-pages/eye-clinic-marketing-agency-bengaluru">eye clinics</a>.</p>
         <ul>
           <li><a href="/capabilities/content-strategy">Content Strategy</a></li>
           <li><a href="/capabilities/video-production">Video Production</a></li>
