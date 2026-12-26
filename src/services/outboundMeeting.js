@@ -26,12 +26,13 @@ export function meetingFromTool(input = {}) {
   return Number.isNaN(at.getTime()) ? null : details(at, input);
 }
 
-const details = (at, { minutes, how, place, phone }) => ({
+const details = (at, { minutes, how, place, phone, invited }) => ({
   at: at.toISOString(),
   minutes: Math.max(5, Math.min(480, parseInt(minutes, 10) || 30)),
   how: Object.hasOwn(MEETING_HOW, how ?? '') ? how : null,
   place: clip(place, 500) || null,
   phone: clip(phone, 40) || null,
+  ...(invited === true ? { invited: true } : {}), // the prospect was sent a calendar invite
 });
 
 /** "Tue 22 Dec 2026, 1:00 pm" in India time. */
@@ -55,14 +56,19 @@ function fold(line) {
   return [...out, cur].join('\r\n');
 }
 
-/** An .ics file. The same uid with a higher sequence updates the earlier entry in calendars that support it. */
-export function meetingIcs({ uid, sequence = 0, title, description, meeting, now = new Date() }) {
+/** A quoted name in a calendar line: no quotes, line breaks or control characters. */
+const param = (s) => String(s ?? '').replace(/["\u0000-\u001f\u007f]/g, ' ').trim();
+
+/** An .ics file, or with an organizer and attendee an invite they can accept. The same uid with a higher sequence updates the earlier entry in calendars that support it. */
+export function meetingIcs({ uid, sequence = 0, title, description, meeting, organizer, attendee, now = new Date() }) {
   const start = new Date(meeting.at);
   return [
-    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Hyphening Media//Ops Center//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Hyphening Media//Ops Center//EN', 'CALSCALE:GREGORIAN', `METHOD:${attendee ? 'REQUEST' : 'PUBLISH'}`,
     'BEGIN:VEVENT', `UID:${uid}`, `SEQUENCE:${sequence}`, `DTSTAMP:${stamp(now)}`,
     `DTSTART:${stamp(start)}`, `DTEND:${stamp(start.getTime() + meeting.minutes * 60000)}`,
     `SUMMARY:${esc(title)}`, `DESCRIPTION:${esc(description)}`, ...(meeting.place ? [`LOCATION:${esc(meeting.place)}`] : []),
+    ...(attendee ? [`ORGANIZER;CN="${param(organizer.name)}":mailto:${organizer.email}`,
+      `ATTENDEE;CN="${param(attendee.name) || attendee.email}";ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${attendee.email}`, 'STATUS:CONFIRMED'] : []),
     'BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT15M', `DESCRIPTION:${esc(title)}`, 'END:VALARM',
     'END:VEVENT', 'END:VCALENDAR', '',
   ].map(fold).join('\r\n');

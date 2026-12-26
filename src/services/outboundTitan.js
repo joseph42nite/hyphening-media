@@ -71,10 +71,11 @@ export function dailyCap(mailbox, clientCap, now = new Date()) {
   return Math.min(clientCap || 25, (mailbox.cap_start ?? 5) + (mailbox.cap_step ?? 2) * sendingDaysBetween(start, today));
 }
 
+/** Cold emails only: answers to people who wrote back (outboundReplies.js) have no step and don't use up the cap. */
 export function sentToday(mailboxId, now = new Date()) {
   return db.prepare(`
     SELECT COUNT(*) n FROM outbound_messages
-    WHERE mailbox_id = ? AND direction = 'out' AND kind IN ('sent', 'dry_run') AND created_at >= ?
+    WHERE mailbox_id = ? AND direction = 'out' AND kind IN ('sent', 'dry_run') AND step IS NOT NULL AND created_at >= ?
   `).get(mailboxId, sqlTime(istMidnightUtc(now))).n;
 }
 
@@ -229,6 +230,7 @@ export function mailError(err) {
 // Swappable in tests, so nothing reaches a real mail server.
 let makeTransport = async (m) => (await import('nodemailer')).default.createTransport(smtpOptions(m));
 let makeImap = async (m) => new (await import('imapflow')).ImapFlow(imapOptions(m));
+export const openTransport = (mailbox) => makeTransport(mailbox);
 export function _setFactories({ transport, imap } = {}) {
   if (transport) makeTransport = transport;
   if (imap) makeImap = imap;
@@ -294,7 +296,7 @@ export function buildEmail(clientId, lead, mailbox, step, kinds = ['sent']) {
   };
 }
 
-const logMessage = (row) => db.prepare(`
+export const logMessage = (row) => db.prepare(`
   INSERT INTO outbound_messages (client_id, lead_id, mailbox_id, step, direction, kind, message_id, subject, body, error, created_at, alert_status, alert_from, alert_text)
   VALUES (@client_id, @lead_id, @mailbox_id, @step, @direction, @kind, @message_id, @subject, @body, @error, @created_at, @alert_status, @alert_from, @alert_text)
 `).run({ alert_status: null, alert_from: null, alert_text: null, lead_id: null, mailbox_id: null, step: null, message_id: null, subject: null, body: null, error: null, ...row }).lastInsertRowid;
@@ -423,6 +425,8 @@ export function classifyInbound(msg) {
   }
   const auto = String(msg.autoSubmitted || '').toLowerCase();
   if ((auto && auto !== 'no') || /^(automatic reply|auto(matic)?[- ]?reply|out of (the )?office)/i.test(subject)) return { type: 'auto_reply' };
+  // Accepting our calendar invite is not a message. Declining one is, so that goes on as a reply.
+  if (/content-type:\s*text\/calendar[^\n]*(\n[ \t][^\n]*)*method="?reply/i.test(raw) && /^accepted\b/i.test(subject)) return { type: 'auto_reply' };
   return { type: UNSUB_RE.test(ownWords(msg.text)) || /^\s*unsubscribe\s*$/i.test(subject) ? 'unsubscribe' : 'reply' };
 }
 
@@ -450,9 +454,10 @@ export function applyInbound(clientId, mailboxId, msg, now = new Date()) {
   // Their own words only: without the "On ... wrote:" line and the email they answered.
   const snippet = (ownWords(msg.text) || String(msg.text || '')).replace(/\s+/g, ' ').trim().slice(0, 500);
   logMessage({ client_id: clientId, lead_id: lead.id, mailbox_id: mailboxId, direction: 'in', kind: kind.type, message_id: msg.messageId || null, subject: String(msg.subject || '').slice(0, 300), body: snippet, created_at: sqlTime(now),
-    // A real reply is emailed to the team, if anyone is set to get it (outboundAlerts.js).
-    ...(kind.type === 'reply' && normEmail(msg.fromAddress) && alertEmails(clientId).length
-      ? { alert_status: 'pending', alert_from: normEmail(msg.fromAddress), alert_text: ownWords(msg.text).slice(0, 5000) } : {}) });
+    // A real reply is emailed to the team, if anyone is set to get it (outboundAlerts.js). Who wrote and their
+    // full words are kept either way: outboundReplies.js answers from them.
+    ...(kind.type === 'reply' && normEmail(msg.fromAddress)
+      ? { alert_status: alertEmails(clientId).length ? 'pending' : null, alert_from: normEmail(msg.fromAddress), alert_text: ownWords(msg.text).slice(0, 5000) } : {}) });
   if (kind.type !== 'auto_reply') {
     recordEvent(clientId, { lead_id: lead.id, type: kind.type, detail: kind.type === 'bounce' ? `Bounced: ${msg.subject || ''}`.slice(0, 300) : snippet, source: 'sending_tool' });
     db.prepare('UPDATE outbound_leads SET next_send_at = NULL WHERE id = ?').run(lead.id);

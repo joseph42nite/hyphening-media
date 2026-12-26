@@ -127,6 +127,14 @@ No sign-off: the Ops Center adds the sender's name, role, address and the opt-ou
 
 Every real reply is emailed to Deepanjan and Joseph, usually within 5 minutes, and says so in the subject if they want to meet. Whoever takes it presses Reply: it goes to the clinic, with both of you copied. Change every detail to match that clinic's own check, and offer times that are really free.
 
+**Letting Claude answer.** In Outbound → Settings → Answers and meeting times, set the weekly meeting hours and turn on drafting. Claude then drafts an answer to each reply and offers only free times from those hours. With drafting on, you approve each one. With "Send automatically" on, the answers it is sure of go out by themselves after 10 minutes, and the rest wait for you. When a clinic accepts a time, that email books the meeting, sends them the invite and tells the team.
+
+- Drafting runs on the Mac, so it waits while the Mac is asleep. Your own calendar is not read: keep the meeting hours free.
+- If you answer from your own inbox, first choose "I'll take this one" on the lead, so they don't get two answers.
+- When the check is done, use "Draft an email" on the lead and paste its link and the main finding. Claude writes the email below with real times, and you send it.
+
+The rest of this section is for answering by hand.
+
 **With the report, within two working days**
 
 > Hello Dr. [surname],

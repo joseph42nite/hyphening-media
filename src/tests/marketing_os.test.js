@@ -231,7 +231,8 @@ describe('Brain proposals', () => {
 describe('the worker', () => {
   it('has a prompt for every AI card and checks answers', () => {
     for (const c of growth.CARDS.filter((x) => x.skills.length)) {
-      expect(buildPrompt({ card_key: c.key, client: { name: 'X', website_url: 'https://x.example' }, outbound: {}, wanted: 5 })).toMatch(/result\.json/);
+      // The replies card reads strangers' emails, so it can't write files: it answers in its message.
+      expect(buildPrompt({ card_key: c.key, client: { name: 'X', website_url: 'https://x.example' }, outbound: {}, wanted: 5 })).toMatch(c.key === 'outbound_replies' ? /End your final message with your answer as one JSON object/ : /result\.json/);
     }
     expect(checkResult('outbound_prospects', { leads: [] })).toBeNull();
     expect(checkResult('outbound_prospects', {})).toMatch(/leads/);

@@ -21,12 +21,13 @@ import {
   MAILBOX_PROVIDERS, SENDING_TOOLS, BOOKING_METHODS, DATA_SOURCES, SUPPRESSION_REASONS, EVENT_TYPES, DEFAULT_EXCLUDED,
 } from '../services/coldOutbound.js';
 import {
-  cardsFor, queueGrowthRun, cancelGrowthRun, getGrowthRun, applyGrowthRun, MONITORS,
+  cardsFor, queueGrowthRun, queueReplyRuns, cancelGrowthRun, getGrowthRun, applyGrowthRun, MONITORS,
 } from '../services/growth.js';
 import { listGaps, decideGap } from '../services/audienceGaps.js';
 import { listRecommendations, closeGrowthTask, reopenGrowthTask, setGrowthTaskKind } from '../services/growthTasks.js';
 import { contextFor, listCompetitorSuggestions, approvedCompetitors, decideCompetitor } from '../services/marketingContext.js';
 import { titanState, setSendSwitches, saveMailbox, testMailbox } from '../services/outboundTitan.js';
+import { askForDraft, holdReply, replySettings, saveReplySettings, sendReply, takeLead, withReplies } from '../services/outboundReplies.js';
 import { approveLead, startFollowUp, finishFollowUp } from '../services/outboundFollowUps.js';
 import { importLeads } from '../services/outboundImport.js';
 import db from '../../database.js';
@@ -114,7 +115,7 @@ router.delete('/:id/outbound/suppression/:entryId', authorize('admin'), guard((r
 // ------------------------------------------------------------ leads
 
 router.get('/:id/outbound/leads', authorize(...READ), guard((req, res) => {
-  res.json({ leads: listLeads(id(req), { status: req.query.status }), stats: leadStats(id(req)) });
+  res.json({ leads: withReplies(id(req), listLeads(id(req), { status: req.query.status })), stats: leadStats(id(req)) });
 }));
 
 router.patch('/:id/outbound/leads/:leadId', authorize('admin'), guard((req, res) => {
@@ -138,6 +139,48 @@ router.post('/:id/outbound/leads/:leadId/follow-up', authorize('admin'), guard((
   if (r.status === 200) audit(req, done ? 'outbound_follow_up_done' : 'outbound_follow_up', 'outbound_lead', { lead: req.params.leadId, phone: !!r.phone_queued });
   if (r.phone_queued) pushRunSignal('growth');
   send(res, r, (x) => ({ lead: x.lead, phone_queued: !!x.phone_queued }));
+}));
+
+// ------------------------------------------------------------ answers to replies (outboundReplies.js)
+
+/** { on?, auto?, hours? }: whether Claude drafts when a reply arrives, whether it may send without approval, and when meetings can be. */
+router.put('/:id/outbound/reply-assist', authorize('admin'), guard((req, res) => {
+  const r = saveReplySettings(id(req), { on: req.body?.on, auto: req.body?.auto, hours: req.body?.hours }, who(req));
+  if (r.status === 200) audit(req, 'outbound_reply_assist', 'outbound_settings', { on: r.replies.on, auto: r.replies.auto });
+  send(res, r);
+}));
+
+/** { note? }: have Claude write a new draft, with what a person wants said. */
+router.post('/:id/outbound/leads/:leadId/draft', authorize('admin'), guard((req, res) => {
+  const r = askForDraft(id(req), parseInt(req.params.leadId, 10), req.body?.note);
+  if (r.status !== 200) return send(res, r);
+  audit(req, 'outbound_reply_ask', 'outbound_lead', { lead: req.params.leadId });
+  queueReplyRuns();
+  return res.json({ success: true, starts: pushRunSignal('growth') ? 'now' : 'when the Mac connects' });
+}));
+
+/** { take }: a person answers this lead themselves, or hands it back. */
+router.post('/:id/outbound/leads/:leadId/take', authorize('admin'), guard((req, res) => {
+  const r = takeLead(id(req), parseInt(req.params.leadId, 10), req.body?.take !== false, who(req));
+  if (r.status === 200) audit(req, 'outbound_reply_take', 'outbound_lead', { lead: req.params.leadId, take: req.body?.take !== false });
+  send(res, r);
+}));
+
+/** Stop an answer that is about to go out on its own; it then waits for approval. */
+router.post('/:id/outbound/replies/:replyId/hold', authorize('admin'), guard((req, res) => {
+  const r = holdReply(id(req), parseInt(req.params.replyId, 10));
+  if (r.status === 200) audit(req, 'outbound_reply_hold', 'outbound_reply', { reply: req.params.replyId });
+  send(res, r);
+}));
+
+/** The approval: { body } is the draft as the person left it. Emails the prospect. */
+router.post('/:id/outbound/replies/:replyId/send', authorize('admin'), guard((req, res) => {
+  sendReply(id(req), parseInt(req.params.replyId, 10), { body: req.body?.body }, who(req))
+    .then((r) => {
+      if (r.status === 200) audit(req, 'outbound_reply_send', 'outbound_reply', { reply: req.params.replyId, booked: r.booked });
+      send(res, r);
+    })
+    .catch((err) => { console.error('[GROWTH] reply send:', err); res.status(500).json({ error: 'Internal server error' }); });
 }));
 
 /** Staff record what happened (a reply by phone, a meeting, won or lost). */
@@ -175,7 +218,7 @@ router.get('/:id/outbound/export.csv', authorize('admin'), guard((req, res) => {
 // ------------------------------------------------------------ Titan sending (outboundTitan.js)
 
 /** Dry run and pause, the client's mailboxes with today's sends and cap, what is still missing, the latest emails. */
-router.get('/:id/outbound/titan', authorize(...READ), guard((req, res) => res.json(titanState(id(req)))));
+router.get('/:id/outbound/titan', authorize(...READ), guard((req, res) => res.json({ ...titanState(id(req)), reply_assist: replySettings(id(req)) })));
 
 /** { dry_run?, paused?, reply_alert_emails?, meeting_alert_emails? }: only an admin turns dry run off, pauses, or sets who gets alerts. */
 router.put('/:id/outbound/titan', authorize('admin'), guard((req, res) => {
