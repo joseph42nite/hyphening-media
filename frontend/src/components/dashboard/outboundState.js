@@ -44,17 +44,24 @@ export function growthAdvice({ stats, settings, events = [] }) {
   return { tone: 'warn', text: `Hold at ${now} new companies a week: ${stats.reply_rate}% reply. Improve the emails before contacting more.` };
 }
 
+/** A draft someone has to approve, or a reply Claude left to a person. */
+export const draftWaiting = (l) => !l.reply_taken_by && ['waiting', 'person', 'failed'].includes(l.reply_draft?.status) && !l.reply_draft.auto_send_at;
+/** Replied and still without an answer: not one we answered, one that needs none, or one Claude is writing now. */
+const unanswered = (l) => draftWaiting(l) || (['replied', 'positive'].includes(l.status) && !['sent', 'no_reply', 'queued', 'sending'].includes(l.reply_draft?.status) && !l.reply_draft?.auto_send_at);
+
 /**
  * The one thing to do next: { title, detail, missing?, action? }. An action
  * opens a tab (with a lead view) or runs a card. Replies come first, because a
  * person is waiting; finding more companies comes last.
  */
-export function nextStep({ cards = [], stats, sending, now = new Date() }) {
+export function nextStep({ cards = [], stats, sending, leads = null, now = new Date() }) {
   if (!stats) return null;
   const by = stats.by_status;
   const find = cards.find(c => c.key === 'outbound_prospects');
   const open = (label, tab, view) => ({ type: 'open', label, tab, view });
-  const waiting = by.replied + by.positive;
+  const drafts = (leads || []).filter(l => draftWaiting(l) && l.reply_draft.status === 'waiting').length;
+  if (drafts) return { title: `Approve ${plural(drafts, 'answer')}`, detail: 'Claude drafted them. Read each one, then send it.', action: open('See answers', 'leads', 'replied') };
+  const waiting = leads ? leads.filter(unanswered).length : by.replied + by.positive;
   if (waiting) return { title: `Answer ${plural(waiting, 'reply', 'replies')}`, detail: `They are waiting for a person.${sending?.reply_alerts?.problems?.length ? ' An alert email failed: see Mailboxes.' : ''}`, action: open('See replies', 'leads', 'replied') };
   if (by.to_approve) return { title: `Approve ${plural(by.to_approve, 'lead')}`, detail: 'Read each one, then approve or reject it.', action: open('Review leads', 'leads', 'to_approve') };
   if (find?.live_run) {

@@ -43,6 +43,8 @@ const TIMEOUT_MIN = { outbound_prospects: 35, brain_build: 20, competitor_resear
 const PICK_MIN = 7;
 const APOLLO_DRAFT_MIN = 28;
 const TOOLS = 'Skill,Read,Write,Glob,Grep,WebSearch,WebFetch';
+// This card reads strangers' emails: no web and no writing, so nothing they wrote can send anything out.
+const LOCKED = { allowedTools: 'Skill', disallowedTools: 'WebSearch,WebFetch,Bash,Write,Edit,NotebookEdit,Task,Agent', noMcp: true };
 
 async function log(runId, line, hookFn = hook) {
   console.log(`[growth] #${runId} ${line}`);
@@ -80,7 +82,7 @@ async function ask(job, facts, prompt, { claude, minutes }) {
     await writeFile(path.join(dir, '.agents/product-marketing.md'), job.brain_markdown || '', 'utf8');
     await writeFile(path.join(dir, '.agents/research.md'), job.research_markdown || 'No research on file yet.\n', 'utf8');
     await writeFile(path.join(dir, 'job.json'), JSON.stringify(facts, null, 2), 'utf8');
-    const out = await claude({ bin: CLAUDE_BIN, model: job.model, cwd: dir, allowedTools: TOOLS, timeoutMs: minutes * 60 * 1000, prompt });
+    const out = await claude({ bin: CLAUDE_BIN, model: job.model, cwd: dir, ...(job.card_key === 'outbound_replies' ? LOCKED : { allowedTools: TOOLS }), timeoutMs: minutes * 60 * 1000, prompt });
     try { return JSON.parse(await readFile(path.join(dir, 'result.json'), 'utf8')); } catch { return lastJson(out); }
   } finally {
     await rm(dir, { recursive: true, force: true });

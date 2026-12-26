@@ -7,6 +7,7 @@ import OutboundContextCard from './OutboundContextCard.jsx';
 import OutboundTasksCard from './OutboundTasksCard.jsx';
 import OutboundRunRow from './OutboundRunRow.jsx';
 import PluginVersionsPanel from './PluginVersionsPanel.jsx';
+import OutboundReplySettings from './OutboundReplySettings.jsx';
 import OutboundSettings from './OutboundSettings.jsx';
 import { nextStep, growthAdvice, brokenMailboxes } from './outboundState.js';
 import { TONE, btn, row, heading, pill } from './outboundUi.jsx';
@@ -16,7 +17,7 @@ import { TONE, btn, row, heading, pill } from './outboundUi.jsx';
  * next step and four numbers (outboundState.js works these out). Below, four
  * screens: Leads (approve drafts, record replies), Mailboxes (sending),
  * Research and tasks (the Brain, checks, recommendations) and Settings
- * (do-not-contact, the link other tools report to). This file loads
+ * (Claude's answers and meeting times, do-not-contact, the link other tools report to). This file loads
  * everything; the screens stay mounted so switching keeps what was typed.
  * Server side: src/routes/growth.js.
  */
@@ -75,7 +76,7 @@ export default function OutboundTab({ auth, clients = [], showToast }) {
   useEffect(() => { load(); }, [load]);
 
   const { cards, stats, sending } = data;
-  const live = cards.some(c => c.live_run) || data.leads.some(l => ['queued', 'looking'].includes(l.phone_status));
+  const live = cards.some(c => c.live_run) || data.leads.some(l => ['queued', 'looking'].includes(l.phone_status) || l.reply_draft?.status === 'queued');
   useEffect(() => {
     if (!live) return undefined;
     const t = setInterval(load, 15000);
@@ -100,7 +101,7 @@ export default function OutboundTab({ auth, clients = [], showToast }) {
   const blocked = cards.find(c => c.monitor === 'outbound')?.unavailable;
   const tabs = blocked ? TABS.filter(([k]) => k === 'research') : TABS;
   const shownTab = blocked ? 'research' : tab;
-  const step = blocked ? null : nextStep({ cards, stats, sending });
+  const step = blocked ? null : nextStep({ cards, stats, sending, leads: data.leads });
   const advice = blocked ? null : growthAdvice({ stats, settings: data.settings, events: data.events });
   const broken = brokenMailboxes(sending).length;
   const badge = { leads: stats?.by_status.to_approve || 0, research: data.recs.length };
@@ -170,12 +171,13 @@ export default function OutboundTab({ auth, clients = [], showToast }) {
             <OutboundLeads key={clientId} base={base} apollo={!!data.settings?.data_sources?.includes('apollo')} leads={data.leads} cards={cards} view={view} setView={setView} ownTool={sending?.sending_tool === 'titan'}
               alerts={sending?.reply_alerts}
               hideFind={step?.action?.type === 'run' && !cards.find(c => c.key === 'outbound_prospects')?.last_run}
-              isAdmin={isAdmin} act={act} post={post} showToast={showToast} reload={load} runProps={runProps} />
+              isAdmin={isAdmin} busy={busy} act={act} post={post} showToast={showToast} reload={load} runProps={runProps} />
           </div>
           <div hidden={shownTab !== 'mailboxes'}>
             <OutboundMailboxCard key={clientId} base={base} state={sending} isAdmin={isAdmin} showToast={showToast} reload={load} />
           </div>
           <div hidden={shownTab !== 'settings'}>
+            {sending?.sending_tool === 'titan' && <OutboundReplySettings key={`replies${clientId}`} base={base} state={sending.reply_assist} isAdmin={isAdmin} busy={busy} act={act} />}
             <OutboundSettings key={clientId} base={base} dnc={data.dnc} events={data.events} isAdmin={isAdmin} busy={busy} act={act} post={post} />
           </div>
         </>

@@ -4,7 +4,9 @@ import { API_BASE } from '../../api.js';
 import { api, card, muted } from './blogMonitorShared.js';
 import OutboundImportCard from './OutboundImportCard.jsx';
 import OutboundMeetingForm from './OutboundMeetingForm.jsx';
+import OutboundReplyPanel from './OutboundReplyPanel.jsx';
 import OutboundRunRow from './OutboundRunRow.jsx';
+import { draftWaiting } from './outboundState.js';
 import { TONE, btn, row, line, pill, when } from './outboundUi.jsx';
 
 /** The leads, one status at a time: read the drafts, approve or reject, and record what happened. */
@@ -13,7 +15,7 @@ export const VIEWS = [
   { id: 'to_approve', label: 'To approve', statuses: ['to_approve'], empty: 'New leads wait here for you to approve or reject.' },
   { id: 'approved', label: 'Ready to send', statuses: ['approved'], empty: 'Leads you approve show here until their first email goes.' },
   { id: 'in_sequence', label: 'In sequence', statuses: ['in_sequence'], empty: 'Companies being emailed show here.' },
-  { id: 'replied', label: 'Replied', statuses: ['replied', 'positive'], empty: 'Replies show here.' },
+  { id: 'replied', label: 'Replied', test: l => ['replied', 'positive'].includes(l.status) || draftWaiting(l), empty: 'Replies show here.' },
   { id: 'meetings', label: 'Meetings', statuses: ['meeting_booked', 'meeting_held', 'opportunity'], empty: 'Booked meetings show here.' },
   { id: 'to_call', label: 'To call', test: l => l.follow_up_status === 'open' && !CLOSED.includes(l.status), empty: 'Leads you choose to follow up by phone show here.' },
   { id: 'closed', label: 'Closed', statuses: ['won', 'lost', 'bounced', 'unsubscribed', 'rejected'], empty: 'Finished and rejected leads show here.' },
@@ -49,7 +51,7 @@ const Fact = ({ name, children }) => (
   </>
 );
 
-function LeadRow({ lead, open, apollo, onToggle, onDecide, onFollowUp, onSave, onEvent, meetingPeople, isAdmin }) {
+function LeadRow({ lead, open, apollo, onToggle, onDecide, onFollowUp, onSave, onEvent, meetingPeople, isAdmin, replyProps }) {
   const [seq, setSeq] = useState(lead.sequence);
   const [eventType, setEventType] = useState('reply');
   const [detail, setDetail] = useState('');
@@ -60,6 +62,8 @@ function LeadRow({ lead, open, apollo, onToggle, onDecide, onFollowUp, onSave, o
   const editable = lead.status === 'to_approve' && isAdmin;
   const edited = JSON.stringify(seq) !== JSON.stringify(lead.sequence);
   const banned = lead.phrase_hits || [];
+  const answer = draftWaiting(lead) && (lead.reply_draft.status === 'person' ? 'Needs you' : 'Answer to approve');
+  const goingOut = !!lead.reply_draft?.auto_send_at && lead.reply_draft.status === 'waiting';
   const problem = banned.length ? 'Banned phrase' : lead.email_status === 'invalid' ? 'Email does not work' : lead.email_status === 'risky' ? 'Risky email' : null;
   const edit = (i, k, v) => setSeq(seq.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
   const deciding = lead.status === 'to_approve';
@@ -99,6 +103,8 @@ function LeadRow({ lead, open, apollo, onToggle, onDecide, onFollowUp, onSave, o
           <span style={{ display: 'block', ...muted }}>{lead.contact_name || 'General address'}{lead.contact_title ? `, ${lead.contact_title}` : ''}</span>
         </span>
         <span style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+          {goingOut && <span style={{ fontSize: '0.8rem', color: TONE.info }}>Sending soon</span>}
+          {answer && <span style={{ fontSize: '0.8rem', color: TONE.warn }}>{answer}</span>}
           {problem && <span style={{ fontSize: '0.8rem', color: problem === 'Risky email' ? TONE.warn : TONE.bad }}>{problem}</span>}
           {lead.score && <span style={pill(SCORE[lead.score])}>{lead.score}</span>}
           <span style={muted}>{open ? 'Close' : 'Open'}</span>
@@ -106,7 +112,8 @@ function LeadRow({ lead, open, apollo, onToggle, onDecide, onFollowUp, onSave, o
       </button>
       {open && (
         <div style={{ maxWidth: '760px', paddingBottom: '8px' }}>
-          {lead.reply_note && (
+          <OutboundReplyPanel lead={lead} isAdmin={isAdmin} {...replyProps} />
+          {lead.reply_note && !lead.conversation && (
             <Section title="Their reply">
               <blockquote style={{ margin: 0, padding: '12px 16px', borderLeft: `3px solid ${TONE.ok}`, borderRadius: '0 8px 8px 0', background: 'rgba(74, 222, 128, 0.07)', fontSize: '1rem', lineHeight: 1.6, whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{lead.reply_note}</blockquote>
             </Section>
@@ -168,7 +175,7 @@ function LeadRow({ lead, open, apollo, onToggle, onDecide, onFollowUp, onSave, o
   );
 }
 
-export default function OutboundLeads({ base, apollo, leads, cards, view, setView, ownTool, alerts, hideFind, isAdmin, act, post, showToast, reload, runProps }) {
+export default function OutboundLeads({ base, apollo, leads, cards, view, setView, ownTool, alerts, hideFind, isAdmin, busy, act, post, showToast, reload, runProps }) {
   const [openLead, setOpenLead] = useState(null);
   const [importing, setImporting] = useState(false);
   const current = VIEWS.find(v => v.id === view);
@@ -219,7 +226,7 @@ export default function OutboundLeads({ base, apollo, leads, cards, view, setVie
         {rows.length === 0 && <p style={{ ...muted, textAlign: 'center', padding: '28px 0', margin: 0 }}>{current.empty}</p>}
         {rows.map(l => (
           <LeadRow key={l.id} lead={l} apollo={apollo} onFollowUp={followUp} open={openLead === l.id} onToggle={() => setOpenLead(openLead === l.id ? null : l.id)}
-            onDecide={decide} onSave={save} onEvent={record} meetingPeople={meetingPeople} isAdmin={isAdmin} />
+            onDecide={decide} onSave={save} onEvent={record} meetingPeople={meetingPeople} isAdmin={isAdmin} replyProps={{ busy, act, post, showToast }} />
         ))}
       </div>
       {find && !hideFind && <div style={{ ...card, padding: '2px 16px' }}><OutboundRunRow c={find} title="Find more prospects" first {...runProps} /></div>}

@@ -160,7 +160,7 @@ export function buildMeetingAlert(e, to) {
   const phones = [...new Set([oneLine(m?.phone), ...phonesIn(e.detail), ...phonesIn(said), oneLine(e.phone)].filter(Boolean))];
   const text = [
     `A meeting is booked with ${who}.${m ? ' Open the attached file to add it to your calendar.' : ''}`,
-    `Pressing Reply writes to ${to.join(' and ')}, not to them. They have not been sent an invite by the Ops Center.`,
+    `Pressing Reply writes to ${to.join(' and ')}, not to them. ${m?.invited ? 'They were sent a calendar invite.' : 'They have not been sent an invite by the Ops Center.'}`,
     '',
     m && `When: ${meetingWhen(m.at)} India time, ${m.minutes} minutes`,
     m?.how && `How: ${MEETING_HOW[m.how]}`,

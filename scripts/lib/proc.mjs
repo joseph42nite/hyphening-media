@@ -99,10 +99,13 @@ export const tail = (s, n = 600) => String(s || '').trim().slice(-n);
  * or a `permissionMode`. With neither, the run cannot read a file or fetch a
  * page — which is how the ads fleet's brand and landing cards came back empty.
  */
-export async function runClaude({ prompt, model, cwd, allowedTools, permissionMode, timeoutMs, bin = 'claude', env }) {
+export async function runClaude({ prompt, model, cwd, allowedTools, disallowedTools, noMcp, permissionMode, timeoutMs, bin = 'claude', env }) {
   const args = ['-p', '--output-format', 'text'];
   if (permissionMode) args.push('--permission-mode', permissionMode);
   if (allowedTools) args.push('--allowedTools', allowedTools);
+  // Wins over anything this Mac's own Claude settings allow.
+  if (disallowedTools) args.push('--disallowedTools', disallowedTools);
+  if (noMcp) args.push('--strict-mcp-config');
   if (model) args.push('--model', model);
   // CLAUDE_SEO_PYTHON reaches the skill's Bash calls through Claude's own
   // environment; without it claude-seo's tools refuse to start (lib/plugins.mjs).

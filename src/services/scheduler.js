@@ -17,6 +17,8 @@ import { handleQueueBlogRuns, handleQueueSeoNight, handleQueueSeoFixes } from '.
 import { draftDue as draftDueInvoices } from './accounts/billing.js';
 import { autoSendDue as autoSendInvoices } from './accounts/send.js';
 import { makeSalaries } from './accounts/payees.js';
+import { queueReplyRuns } from './growth.js';
+import { sendAutoReplies } from './outboundReplies.js';
 import { runOutboundSendTick, pollOutboundMailboxes } from './outboundTitan.js';
 
 /**
@@ -202,10 +204,13 @@ export function initScheduler() {
   cron.schedule('* * * * *', () => {
     if (process.env.NODE_APP_INSTANCE && process.env.NODE_APP_INSTANCE !== '0') return;
     runOutboundSendTick().catch(err => console.error('[SCHEDULER] Outbound Titan send failed:', err.message));
+    // Answers Claude may send without approval, for clients with that on.
+    sendAutoReplies().catch(err => console.error('[SCHEDULER] Outbound automatic answers failed:', err.message));
   });
   cron.schedule('*/5 * * * *', () => {
     if (process.env.NODE_APP_INSTANCE && process.env.NODE_APP_INSTANCE !== '0') return;
-    pollOutboundMailboxes().catch(err => console.error('[SCHEDULER] Outbound Titan inbox check failed:', err.message));
+    // Then Claude drafts answers to new replies, for clients with that on.
+    pollOutboundMailboxes().then(() => { if (queueReplyRuns()) pushRunSignal('growth'); }).catch(err => console.error('[SCHEDULER] Outbound Titan inbox check failed:', err.message));
   });
 
   // Clean expired sessions — daily at 3 AM

@@ -12,8 +12,9 @@
  *     submit_growth_result / fail_growth_run
  *   Proposals (Brain sections, learnings) wait for a person to apply them.
  *
- * A run is started by an admin pressing Run, which is the approval: nothing
- * here queues itself yet.
+ * A run is started by an admin pressing Run, which is the approval. The one
+ * exception is "Suggest replies": with drafting switched on for a client, a
+ * prospect's reply queues it (queueReplyRuns).
  */
 
 import db from '../../database.js';
@@ -21,6 +22,7 @@ import { getBrain, saveBrain, renderBrainMarkdown, missingSections, partlyUnknow
 import { getOutboundSettings, listSuppression, addLeadsFromRun, leadStats, serializeLead, usesApollo, MAX_PROSPECTS_PER_RUN } from './coldOutbound.js';
 import { apolloJob, leadsFromApollo } from './outboundApollo.js';
 import { phoneJob, queueWaitingPhones, releasePhones } from './outboundFollowUps.js';
+import { refreshReplies, replyJob, saveReplyDrafts } from './outboundReplies.js';
 import { addGapsFromRun, gapFacts } from './audienceGaps.js';
 import { addRecommendations, listRecommendations } from './growthTasks.js';
 import { agencyContacts, contextFor, competitorDomains, linkOutreachDomains, suggestCompetitors } from './marketingContext.js';
@@ -30,6 +32,7 @@ export { listRecommendations };
 export const STALE_RUN_MINUTES = 45;
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
 const PLUGIN = 'marketing-skills';
+const AUTO = 'a reply arrived'; // requested_by of a run nobody pressed
 const OUTBOUND_GROUPS = ['b2b_saas', 'b2b_services', 'ecommerce'];
 const sectionLabel = Object.fromEntries(BRAIN_SECTIONS.map((s) => [s.key, s.label]));
 
@@ -68,7 +71,7 @@ export const CARDS = [
   {
     key: 'outbound_replies', monitor: 'outbound', label: 'Suggest replies', skills: ['cold-email'],
     stale_after_days: 9999, groups: OUTBOUND_GROUPS, needs: ['flag:outbound', 'plugin', 'replies_waiting'],
-    about: 'Sorts each reply and drafts an answer for a person to send. Never replies by itself.',
+    about: 'Sorts each reply and drafts an answer. A person approves each one, unless automatic sending is on.',
   },
   {
     key: 'outbound_retro', monitor: 'outbound', label: 'Weekly review', skills: ['cold-email', 'marketing-loops'],
@@ -151,7 +154,7 @@ function requirement(key, ctx) {
     return ok ? null : { key, label: `Outbound setup: ${label}`, where: obWhere };
   }
   if (key === 'replies_waiting') {
-    const n = db.prepare("SELECT COUNT(*) n FROM outbound_leads WHERE client_id = ? AND status IN ('replied', 'positive')").get(client.id).n;
+    const n = db.prepare("SELECT (SELECT COUNT(*) FROM outbound_leads WHERE client_id = @id AND status IN ('replied', 'positive')) + (SELECT COUNT(*) FROM outbound_replies WHERE client_id = @id AND status = 'queued') n").get({ id: client.id }).n;
     return n ? null : { key, label: 'No replies waiting', where: 'Replies arrive from the sending tool, or mark one on a lead' };
   }
   if (key.startsWith('contacted:')) {
@@ -221,6 +224,13 @@ export function queueGrowthRun(clientId, cardKey, by = 'admin') {
   return { status: 200, run: shapeRun(db.prepare('SELECT * FROM growth_runs WHERE id = ?').get(r.lastInsertRowid)) };
 }
 
+/** After each inbox check: start a run for every client with replies waiting for a draft. Returns how many were queued. */
+export function queueReplyRuns(now = new Date()) {
+  let n = 0;
+  for (const clientId of refreshReplies(now)) if (queueGrowthRun(clientId, 'outbound_replies', AUTO).status === 200) n++;
+  return n;
+}
+
 export function cancelGrowthRun(clientId, runId) {
   const r = db.prepare("UPDATE growth_runs SET status = 'cancelled', finished_at = datetime('now') WHERE id = ? AND client_id = ? AND status = 'queued'").run(runId, clientId);
   return r.changes ? { status: 200 } : { status: 409, error: 'Only a queued run can be cancelled' };
@@ -269,8 +279,8 @@ function jobFor(run) {
   if (run.card_key === 'outbound_prospects') job.apollo = apolloJob(run.client_id, job.wanted);
   if (run.card_key === 'outbound_phones') job.phones = phoneJob(run.client_id);
   if (run.card_key === 'outbound_replies') {
-    job.replies = db.prepare("SELECT * FROM outbound_leads WHERE client_id = ? AND status IN ('replied', 'positive') ORDER BY last_event_at DESC LIMIT 25").all(run.client_id)
-      .map(serializeLead).map((l) => ({ lead_id: l.id, company: l.company, contact_name: l.contact_name, contact_title: l.contact_title, status: l.status, reply: l.reply_note, sequence: l.sequence }));
+    // A run someone started also covers replies nobody answered; an automatic one only what is queued.
+    Object.assign(job, replyJob(run.client_id, run.id, { all: run.requested_by !== AUTO }));
   }
   if (run.card_key === 'outbound_retro') {
     job.recent_events = db.prepare("SELECT type, detail, occurred_at FROM outbound_events WHERE client_id = ? AND occurred_at >= datetime('now', '-14 days') ORDER BY id DESC LIMIT 200").all(run.client_id);
@@ -327,7 +337,8 @@ export function submitGrowthResult(payload = {}) {
     if (run.card_key === 'outbound_phones') releasePhones(run.client_id, 'The lookup finished without an answer. Try again.');
     if (run.card_key === 'outbound_replies') {
       const drafts = (Array.isArray(result.drafts) ? result.drafts : []).slice(0, 25);
-      addRecommendations(run, drafts.map((d) => ({
+      const { rest } = saveReplyDrafts(run, drafts);
+      addRecommendations(run, rest.map((d) => ({
         title: `Reply to ${d.company || `lead #${d.lead_id}`}${d.category ? ` (${d.category})` : ''}`,
         detail: [d.suggested_reply, d.next_step && `Next: ${d.next_step}`].filter(Boolean).join('\n\n'),
         priority: d.category === 'positive' || d.category === 'meeting' ? 'high' : 'medium',

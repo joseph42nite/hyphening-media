@@ -62,3 +62,15 @@ describe('a mailbox in a few words', () => {
     expect(brokenMailboxes({ mailboxes: [refused, box()] })).toHaveLength(1);
   });
 });
+
+describe('answers drafted by Claude', () => {
+  const lead = (status, reply_draft, o = {}) => ({ status, reply_draft: reply_draft && { status: reply_draft }, ...o });
+  const title = (...leads) => nextStep({ cards: [], stats: stats({ replied: leads.length }), sending: null, leads }).title;
+  it('asks for the approval first, also on a lead with a meeting', () => {
+    expect(title(lead('meeting_booked', 'waiting'), lead('replied', null))).toBe('Approve 1 answer');
+  });
+  it('counts only replies that still need a person', () => {
+    expect(title(lead('replied', 'person'), lead('replied', 'dismissed', { reply_taken_by: 'joe' }), lead('replied', 'sent'))).toBe('Answer 2 replies');
+    expect(title(lead('replied', 'sent'), lead('replied', 'no_reply'), lead('replied', 'queued'))).toBe('Nothing needs you right now');
+  });
+});
