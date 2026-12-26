@@ -13,7 +13,7 @@ Everything about our work comes from pages live on hypheningmedia.com on that da
 | Sending tool | Ops Center (automatic) |
 | Countries to target | India |
 | How prospects book | They reply, we arrange it |
-| Postal address | Hyphening Marketing LLP, Nikoo, Bharatiya City, Bengaluru 560064 (confirm) |
+| Postal address | Nikoo 1, Bhartiya City, Bengaluru 560064 |
 | Opt-out line | Not relevant? Reply "unsubscribe" and I won't email again. |
 | New prospects a week | 10 for the first run, then 25 |
 
@@ -174,7 +174,7 @@ The report ends with the same offer: "Next step: 20 minutes to go through this t
 
 1. Buy the domains and point both at hypheningmedia.com.
 2. Create the mailboxes; set up SPF, DKIM and DMARC.
-3. Add the mailboxes in Outbound → Mailboxes, with each sender's name and role. Under Reply and meeting alerts, enter deepanjan@hypheningmedia.com and joseph@hypheningmedia.com, then test with one reply of our own.
+3. Add the mailboxes in Outbound → Mailboxes, with each sender's name and role. Under Reply and meeting alerts, enter deepanjan@hyphening.com and joseph@hyphening.com. The alerts come from these same mailboxes, in dry run too. Then test with one reply of our own.
 4. Turn on Outbound for Hyphening Media and run "Sending domain check".
 5. Run "Find prospects" for 10 clinics. Approve or reject each.
 6. Leave dry run on and read what it would have sent.

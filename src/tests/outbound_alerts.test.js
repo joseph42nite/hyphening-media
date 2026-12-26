@@ -258,3 +258,62 @@ describe('reading a reply', () => {
     expect(al.plainText('no headers or body')).toBe('');
   });
 });
+
+describe('which mailbox alerts come from', () => {
+  let from; let broken;
+  beforeEach(() => {
+    from = []; broken = new Set();
+    al._setSender(null);
+    titan._setFactories({ transport: async (box) => ({
+      sendMail: async (m) => { if (broken.has(box.id)) throw new Error('535 login failed'); from.push({ id: box.id, m }); return { rejected: [] }; },
+      close: () => {},
+    }) });
+  });
+  const second = (c) => titan.saveMailbox(c, { email: `second${n}@getmainco.test`, from_name: 'S', password: 'pw' }).mailbox.id;
+
+  it('uses the one the prospect wrote to, in dry run too, without touching its daily limit', async () => {
+    const { c, mb, email, inbound } = setup();
+    second(c);
+    expect(titan.isDryRun(c)).toBe(true);
+    const before = titan.sentToday(mb, NOW);
+    inbound('Yes please');
+    expect(await al.sendAlerts(NOW)).toEqual({ sent: 1, failed: 0 });
+    expect(from).toHaveLength(1);
+    expect(from[0].id).toBe(mb);
+    expect(from[0].m).toMatchObject({ to: TEAM, replyTo: [email, ...TEAM], from: { address: `j${n}@getmainco.test` } });
+    expect(from[0].m.from.name).toMatch(/^Alert test .* alerts$/);
+    expect(titan.sentToday(mb, NOW)).toBe(before);
+    expect(al.alertState(c).mail).toBe('mailbox');
+  });
+  it('sends a booking alert the same way, with the calendar file', async () => {
+    const { c, lead, mb } = setup();
+    second(c);
+    db.prepare('UPDATE outbound_leads SET mailbox_id = ? WHERE id = ?').run(mb, lead.id);
+    ob.recordEvent(c, { lead_id: lead.id, type: 'meeting_booked', source: 'booking', detail: 'Tuesday 11 am' });
+    await al.sendAlerts(new Date());
+    expect(from.map((x) => x.id)).toEqual([mb]);
+    expect(from[0].m.subject).toMatch(/^Meeting confirmed/);
+  });
+  it('tries the next mailbox when one fails, and keeps the alert if all do', async () => {
+    const { c, mb, inbound } = setup();
+    const other = second(c);
+    broken.add(mb);
+    inbound('Yes please');
+    expect(await al.sendAlerts(NOW)).toEqual({ sent: 1, failed: 0 });
+    expect(from.map((x) => x.id)).toEqual([other]);
+    broken.add(other);
+    inbound('One more question');
+    expect(await al.sendAlerts(NOW)).toEqual({ sent: 0, failed: 1 });
+    expect(al.alertState(c).problems[0]).toMatchObject({ status: 'pending', error: expect.stringContaining('535 login failed') });
+    broken.clear();
+    expect(await al.sendAlerts(later(6))).toEqual({ sent: 1, failed: 0 });
+  });
+  it('never uses another client\'s mailbox, or one that is switched off', async () => {
+    const a = setup(); const b = setup();
+    db.prepare('UPDATE outbound_mailboxes SET is_active = 0 WHERE id = ?').run(a.mb);
+    expect(al.alertState(a.c).mail).not.toBe('mailbox');
+    b.inbound('Yes please');
+    await al.sendAlerts(NOW);
+    expect(from.map((x) => x.id)).toEqual([b.mb]);
+  });
+});
