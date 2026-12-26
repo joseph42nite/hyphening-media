@@ -5,6 +5,7 @@ import * as titan from '../services/outboundTitan.js';
 import * as al from '../services/outboundAlerts.js';
 import * as rp from '../services/outboundReplies.js';
 import * as en from '../services/enquiryEmails.js';
+import { sendOverdueAlerts } from '../services/accounts/overdueAlerts.js';
 import { readCameFrom } from '../../frontend/src/utils/cameFrom.js';
 
 // One transaction rolled back at the end; nothing reaches a mail server.
@@ -201,6 +202,47 @@ describe('when they answer', () => {
     titan.applyInbound(c, box, { messageId: `<u${n}@x>`, fromAddress: e.email, subject: 'Re: hi', text: 'unsubscribe' }, at(60));
     await en.runEnquiryTick(days(2, 10));
     expect(mail).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the mailbox also sends invoices', () => {
+  it('leaves a client\'s mail alone, but still takes an answer to our own email and an unsubscribe', async () => {
+    const e = enquire(); await en.runEnquiryTick(at(4));
+    const ours = db.prepare("SELECT message_id FROM outbound_messages WHERE lead_id = ? AND kind = 'sent'").get(e.lead().id).message_id;
+    const inbound = (o) => titan.applyInbound(c, box, { messageId: `<i${Math.random()}@x>`, fromAddress: e.email, subject: 'Re: Invoice HM-1', text: 'I have paid', ...o }, at(60));
+    db.prepare("UPDATE leads SET status = 'Converted' WHERE id = ?").run(e.id);
+    expect(inbound({ inReplyTo: '<invoice@mainco.test>' })).toBeNull();
+    expect(e.lead().status).toBe('in_sequence');
+    expect(inbound({ inReplyTo: ours, text: 'Tuesday works' })).toMatchObject({ type: 'reply' });
+    expect(inbound({ text: 'unsubscribe' })).toMatchObject({ type: 'unsubscribe' });
+  });
+  it('treats the same mail as a reply while they are not a client', async () => {
+    const e = enquire(); await en.runEnquiryTick(at(4));
+    expect(titan.applyInbound(c, box, { messageId: '<new-thread@x>', fromAddress: e.email, subject: 'Hello', text: 'Can we talk?' }, at(60))).toMatchObject({ type: 'reply' });
+  });
+});
+
+describe('overdue invoices', () => {
+  it('emails the team the day after, weekly until paid, and again after a failure', async () => {
+    db.prepare("UPDATE invoices SET overdue_alert_on = '2027-02-01' WHERE status IN ('sent', 'partially_paid')").run();
+    const client = db.prepare("INSERT INTO crm_clients (name, client_type) VALUES ('Late Payer', 'marketing')").run().lastInsertRowid;
+    const inv = db.prepare("INSERT INTO invoices (client_id, invoice_no, status, description, subtotal_paise, total_paise, amount_paid_paise, due_on) VALUES (?, 'HM-LATE', 'partially_paid', 'Work', 1000000, 1000000, 400000, '2027-02-10')").run(client).lastInsertRowid;
+    expect(await sendOverdueAlerts(db, '2027-02-10')).toBe(0);
+    team.mockRejectedValueOnce(new Error('down'));
+    await expect(sendOverdueAlerts(db, '2027-02-11')).rejects.toThrow('down');
+    expect(await sendOverdueAlerts(db, '2027-02-11')).toBe(1);
+    const [m, from] = team.mock.calls[1];
+    expect(m).toMatchObject({ to: TEAM, subject: 'Overdue: Late Payer owes INR 6,000.00, 1 day late' });
+    expect(m.text).toContain('Invoice HM-LATE: INR 6,000.00 unpaid of INR 10,000.00');
+    expect(from).toEqual({ clientId: c, mailboxId: box });
+    expect(await sendOverdueAlerts(db, '2027-02-11')).toBe(0);
+    expect(await sendOverdueAlerts(db, '2027-02-17')).toBe(0);
+    expect(await sendOverdueAlerts(db, '2027-02-18')).toBe(1);
+    db.prepare("UPDATE invoices SET due_on = '2027-02-20' WHERE id = ?").run(inv); // more time given
+    expect(await sendOverdueAlerts(db, '2027-02-20')).toBe(0);
+    expect(await sendOverdueAlerts(db, '2027-02-21')).toBe(1);
+    db.prepare("UPDATE invoices SET status = 'paid' WHERE id = ?").run(inv);
+    expect(await sendOverdueAlerts(db, '2027-03-30')).toBe(0);
   });
 });
 

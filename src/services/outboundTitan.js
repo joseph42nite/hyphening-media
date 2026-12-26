@@ -436,6 +436,14 @@ export function classifyInbound(msg) {
   return { type: UNSUB_RE.test(ownWords(msg.text)) || /^\s*unsubscribe\s*$/i.test(subject) ? 'unsubscribe' : 'reply' };
 }
 
+/** Mail to the enquiry mailbox from a lead who is now a client. */
+function isClientMail(mailboxId, lead) {
+  if (db.prepare('SELECT purpose FROM outbound_mailboxes WHERE id = ?').get(mailboxId)?.purpose !== 'enquiry') return false;
+  return lead.status === 'won'
+    || !!db.prepare("SELECT 1 FROM leads WHERE outbound_lead_id = ? AND status = 'Converted'").get(lead.id)
+    || !!db.prepare('SELECT 1 FROM crm_clients WHERE id != ? AND LOWER(TRIM(contact_email)) = ?').get(lead.client_id, normEmail(lead.contact_email));
+}
+
 /**
  * Record one inbound email. Matched to a lead by In-Reply-To/References (our
  * Message-IDs), else by the sender's address; then recorded with recordEvent
@@ -456,6 +464,9 @@ export function applyInbound(clientId, mailboxId, msg, now = new Date()) {
   const thread = [msg.inReplyTo, ...(msg.references || [])].filter(Boolean).flatMap(v => String(v).match(MSGID_RE) || []);
   const lead = kind.type === 'bounce' ? (byIds([...kind.ids, ...thread]) || byEmail(kind.email)) : (byIds(thread) || byEmail(msg.fromAddress));
   if (!lead) return null;
+  // Invoices go out from the enquiry mailbox too. Once they are a client, mail that doesn't answer one of
+  // our emails here is about that work, not their old enquiry. An unsubscribe always counts.
+  if (kind.type !== 'unsubscribe' && !byIds([...(kind.ids || []), ...thread]) && isClientMail(mailboxId, lead)) return null;
 
   // Their own words only: without the "On ... wrote:" line and the email they answered.
   const snippet = (ownWords(msg.text) || String(msg.text || '')).replace(/\s+/g, ' ').trim().slice(0, 500);

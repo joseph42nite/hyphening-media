@@ -16,6 +16,7 @@ import { checkHandoffPublished } from './blogRuns.js';
 import { handleQueueBlogRuns, handleQueueSeoNight, handleQueueSeoFixes } from '../webhooks/agentPipelines.js';
 import { draftDue as draftDueInvoices } from './accounts/billing.js';
 import { autoSendDue as autoSendInvoices } from './accounts/send.js';
+import { sendOverdueAlerts } from './accounts/overdueAlerts.js';
 import { makeSalaries } from './accounts/payees.js';
 import { queueReplyRuns } from './growth.js';
 import { sendAutoReplies } from './outboundReplies.js';
@@ -192,6 +193,19 @@ export function initScheduler() {
       for (const f of failed) console.warn(`[SCHEDULER] Invoice ${f.invoice_no || `draft #${f.id}`} not sent automatically: ${f.error}`);
     } catch (err) {
       console.error('[SCHEDULER] Automatic invoice sending failed:', err.message);
+    }
+  }, { timezone: 'Asia/Kolkata' });
+
+  // Overdue invoices: email the team the day after the due date, then weekly
+  // (accounts/overdueAlerts.js). Hourly 10:00-18:00 IST only so that a failed
+  // email is tried again; each invoice is reported once a week.
+  cron.schedule('0 10-18 * * *', async () => {
+    if (process.env.NODE_APP_INSTANCE && process.env.NODE_APP_INSTANCE !== '0') return;
+    try {
+      const n = await sendOverdueAlerts(db);
+      if (n) console.log(`[SCHEDULER] Overdue invoices reported to the team: ${n}`);
+    } catch (err) {
+      console.error('[SCHEDULER] Overdue invoice alert failed:', err.message);
     }
   }, { timezone: 'Asia/Kolkata' });
 
