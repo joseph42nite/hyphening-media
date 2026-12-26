@@ -3366,6 +3366,18 @@ function wireCursor() {
   })();
 }
 
+// Which ad or link brought them. Same rules as frontend/src/utils/cameFrom.js.
+function cameFrom() {
+  try {
+    var q = new URLSearchParams(window.location.search);
+    var click = q.has('fbclid') ? 'meta' : (q.has('gclid') || q.has('gbraid') || q.has('wbraid')) ? 'google' : '';
+    var found = { source: q.get('utm_source') || '', medium: q.get('utm_medium') || '', campaign: q.get('utm_campaign') || '', content: q.get('utm_content') || '', click: click, page: window.location.pathname };
+    if (found.source || found.medium || found.campaign || found.content || click) window.sessionStorage.setItem('hm_came_from', JSON.stringify(found));
+    return JSON.parse(window.sessionStorage.getItem('hm_came_from')) || undefined;
+  } catch (e) { return undefined; }
+}
+cameFrom();
+
 function wirePartnerForm() {
   const form = document.getElementById('partnerForm');
   const status = document.getElementById('partnerStatus');
@@ -3411,6 +3423,7 @@ function wirePartnerForm() {
           source: 'kage',
           token: formToken,
           website_url: document.getElementById('pWebsiteUrl')?.value || '',
+          came_from: cameFrom(),
         }),
       });
       if (!res.ok) {

@@ -99,6 +99,30 @@ function sortLeadsForTab(status, list) {
 }
 
 // Which website form a lead came from. Sources are allowed in src/routes/publicLeads.js.
+/** The ad or link that brought a website enquiry, as "Meta ad: campaign". */
+const cameFromLabel = (json) => {
+  try {
+    const c = JSON.parse(json);
+    const from = c.click === 'meta' ? 'Meta ad' : c.click === 'google' ? 'Google ad' : c.source || c.medium;
+    return [from, c.campaign].filter(Boolean).join(': ') || null;
+  } catch { return null; }
+};
+
+/** How far our automatic emails got. Any status but New stops them. */
+const enquiryEmailsLabel = (json, leadStatus) => {
+  let e;
+  try { e = JSON.parse(json); } catch { return null; }
+  if (!e) return null;
+  if (e.status === 'unsubscribed') return 'Unsubscribed';
+  if (e.status === 'bounced') return 'Email bounced';
+  if (e.status === 'meeting_booked') return 'Call booked';
+  if (['replied', 'positive'].includes(e.status)) return 'Replied: see Outbound';
+  const sent = `${e.sent} email${e.sent === 1 ? '' : 's'} sent`;
+  if (e.stopped) return `${sent}, then stopped`;
+  if (!['approved', 'in_sequence'].includes(e.status)) return null;
+  return e.sent ? sent : leadStatus === 'New' ? 'Email going out' : null;
+};
+
 const WEBSITE_FORM_LABELS = {
   'website:footer': 'Homepage contact form',
   'website:kage': 'Kage partner form',
@@ -906,6 +930,9 @@ export default function LeadsTab({
                           >
                             <Globe size={11} /> {WEBSITE_FORM_LABELS[lead.source] || 'Website form'}
                           </span>
+                          {[[cameFromLabel(lead.came_from), 'What brought them to the website'], [enquiryEmailsLabel(lead.enquiry_emails, lead.status), 'Our automatic emails. Changing the status from New stops them.']].map(([label, title]) => label && (
+                            <span key={title} title={title} style={{ fontSize: '0.68rem', fontWeight: 700, padding: '2px 6px', borderRadius: '4px', background: 'rgba(165, 180, 252, 0.14)', color: '#a5b4fc', border: '1px solid rgba(165, 180, 252, 0.35)' }}>{label}</span>
+                          ))}
                           {lead.spam_reason && (lead.status === 'Spam' ? (
                             <span title={lead.spam_reason} style={{ fontSize: '0.68rem', fontWeight: 700, padding: '2px 6px', borderRadius: '4px', background: 'rgba(239, 68, 68, 0.15)', color: '#f87171' }}>
                               Spam: {lead.spam_reason}

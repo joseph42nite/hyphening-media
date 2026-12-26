@@ -19,6 +19,7 @@ import { autoSendDue as autoSendInvoices } from './accounts/send.js';
 import { makeSalaries } from './accounts/payees.js';
 import { queueReplyRuns } from './growth.js';
 import { sendAutoReplies } from './outboundReplies.js';
+import { runEnquiryTick } from './enquiryEmails.js';
 import { runOutboundSendTick, pollOutboundMailboxes } from './outboundTitan.js';
 
 /**
@@ -204,6 +205,8 @@ export function initScheduler() {
   cron.schedule('* * * * *', () => {
     if (process.env.NODE_APP_INSTANCE && process.env.NODE_APP_INSTANCE !== '0') return;
     runOutboundSendTick().catch(err => console.error('[SCHEDULER] Outbound Titan send failed:', err.message));
+    // Website enquiries: tell the team, then the automatic emails (enquiryEmails.js). Off until turned on.
+    runEnquiryTick().catch(err => console.error('[SCHEDULER] Enquiry emails failed:', err.message));
     // Answers Claude may send without approval, for clients with that on.
     sendAutoReplies().catch(err => console.error('[SCHEDULER] Outbound automatic answers failed:', err.message));
   });

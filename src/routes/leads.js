@@ -88,7 +88,9 @@ router.get('/', authorize(...LEADS_ROLES), (req, res) => {
   try {
     const { status, q, due, industry, include_spam } = req.query;
 
-    let query = 'SELECT * FROM leads WHERE 1=1';
+    // enquiry_emails: how far our automatic emails to a website enquiry got (services/enquiryEmails.js).
+    let query = `SELECT *, (SELECT json_object('status', o.status, 'sent', o.send_step, 'stopped', o.send_stopped)
+      FROM outbound_leads o WHERE o.id = leads.outbound_lead_id AND o.origin = 'enquiry') AS enquiry_emails FROM leads WHERE 1=1`;
     const params = [];
 
     if (status && status !== 'all') {

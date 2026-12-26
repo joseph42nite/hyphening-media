@@ -86,7 +86,7 @@ function randomGapMs() {
 }
 
 // ------------------------------------------------------------ switches
-const forcedDryRun = () => /^(1|true|yes)$/i.test(process.env.OUTBOUND_DRY_RUN || '');
+export const forcedDryRun = () => /^(1|true|yes)$/i.test(process.env.OUTBOUND_DRY_RUN || '');
 
 export function isDryRun(clientId) {
   return forcedDryRun() || getOutboundSettings(clientId).dry_run;
@@ -139,32 +139,37 @@ const mailboxKey = () => process.env.OUTBOUND_MAILBOX_KEY || process.env.CLIENT_
 /** The saved login, or null for "use the address". An older save could store an empty login as the text "null". */
 const loginName = (m) => (m.username && m.username !== 'null' ? m.username : null);
 
-function publicMailbox(m, clientCap, now = new Date()) {
+export function publicMailbox(m, clientCap, now = new Date()) {
   const { password_enc, ...rest } = m;
   return { ...rest, username: loginName(m), has_password: !!password_enc, cap_today: dailyCap(m, clientCap, now), sent_today: sentToday(m.id, now) };
 }
 
 export function listMailboxes(clientId, now = new Date()) {
   const cap = getOutboundSettings(clientId).daily_cap_per_mailbox;
-  return db.prepare('SELECT * FROM outbound_mailboxes WHERE client_id = ? ORDER BY id').all(clientId).map(m => publicMailbox(m, cap, now));
+  return db.prepare("SELECT * FROM outbound_mailboxes WHERE client_id = ? AND purpose = 'cold' ORDER BY id").all(clientId).map(m => publicMailbox(m, cap, now));
 }
 
-/** Add or edit. Refuses the client's website domain, as the sending domains do. The password is stored encrypted. */
-export function saveMailbox(clientId, body = {}, mailboxId = null) {
+/**
+ * Add or edit. Refuses the client's website domain, as the sending domains do,
+ * except for the mailbox that answers website enquiries (enquiryEmails.js).
+ * The password is stored encrypted.
+ */
+export function saveMailbox(clientId, body = {}, mailboxId = null, { purpose = 'cold' } = {}) {
   const client = db.prepare('SELECT id, website_url FROM crm_clients WHERE id = ?').get(clientId);
   if (!client) return { status: 404, error: 'Client not found' };
   const cur = mailboxId ? db.prepare('SELECT * FROM outbound_mailboxes WHERE id = ? AND client_id = ?').get(mailboxId, clientId) : {};
   if (mailboxId && !cur) return { status: 404, error: 'Mailbox not found' };
   const pick = (k, d) => (body[k] != null && body[k] !== '' ? body[k] : (cur[k] ?? d));
+  const forEnquiries = (cur.purpose || purpose) === 'enquiry';
   const int = (v, d) => (Number.isFinite(parseInt(v, 10)) ? Math.max(0, parseInt(v, 10)) : d);
   const m = {
     email: normEmail(pick('email', '')),
     from_name: String(pick('from_name', '')).trim().slice(0, 120),
     from_title: body.from_title !== undefined ? (String(body.from_title ?? '').trim().slice(0, 120) || null) : (cur.from_title ?? null),
     username: body.username !== undefined ? loginName({ username: String(body.username ?? '').trim() }) : loginName(cur),
-    smtp_host: String(pick('smtp_host', 'smtp.titan.email')).trim(),
+    smtp_host: String(pick('smtp_host', forEnquiries ? 'smtp.gmail.com' : 'smtp.titan.email')).trim(),
     smtp_port: int(pick('smtp_port', 465), 465),
-    imap_host: String(pick('imap_host', 'imap.titan.email')).trim(),
+    imap_host: String(pick('imap_host', forEnquiries ? 'imap.gmail.com' : 'imap.titan.email')).trim(),
     imap_port: int(pick('imap_port', 993), 993),
     start_date: /^\d{4}-\d{2}-\d{2}$/.test(String(pick('start_date', ''))) ? pick('start_date', '') : (cur.start_date || istParts().date),
     cap_start: int(pick('cap_start', 5), 5),
@@ -175,7 +180,7 @@ export function saveMailbox(clientId, body = {}, mailboxId = null) {
   if (!m.from_name) return { status: 400, error: 'Who the emails come from (from name) is required' };
   const main = normDomain(client.website_url);
   const domain = normDomain(m.email);
-  if (main && (domain === main || domain.endsWith(`.${main}`))) {
+  if (!forEnquiries && main && (domain === main || domain.endsWith(`.${main}`))) {
     return { status: 400, error: `Don't send cold email from ${main}: use a mailbox on a separate sending domain` };
   }
   let passwordEnc = cur.password_enc || null;
@@ -193,9 +198,9 @@ export function saveMailbox(clientId, body = {}, mailboxId = null) {
         cap_step = @cap_step, is_active = @is_active, password_enc = @password_enc WHERE id = @id`).run({ ...m, password_enc: passwordEnc, id: mailboxId });
       if (loginChanged) db.prepare('UPDATE outbound_mailboxes SET last_test_at = NULL, last_test_result = NULL, last_poll_error = NULL WHERE id = ?').run(mailboxId);
     } else {
-      mailboxId = db.prepare(`INSERT INTO outbound_mailboxes (client_id, email, from_name, from_title, username, smtp_host, smtp_port, imap_host, imap_port,
-        start_date, cap_start, cap_step, is_active, password_enc) VALUES (@client_id, @email, @from_name, @from_title, @username, @smtp_host, @smtp_port,
-        @imap_host, @imap_port, @start_date, @cap_start, @cap_step, @is_active, @password_enc)`).run({ ...m, client_id: clientId, password_enc: passwordEnc }).lastInsertRowid;
+      mailboxId = db.prepare(`INSERT INTO outbound_mailboxes (client_id, purpose, email, from_name, from_title, username, smtp_host, smtp_port, imap_host, imap_port,
+        start_date, cap_start, cap_step, is_active, password_enc) VALUES (@client_id, @purpose, @email, @from_name, @from_title, @username, @smtp_host, @smtp_port,
+        @imap_host, @imap_port, @start_date, @cap_start, @cap_step, @is_active, @password_enc)`).run({ ...m, client_id: clientId, purpose: forEnquiries ? 'enquiry' : 'cold', password_enc: passwordEnc }).lastInsertRowid;
     }
   } catch (err) {
     if (/UNIQUE/.test(err.message)) return { status: 409, error: 'That mailbox is already added' };
@@ -285,7 +290,7 @@ export function buildEmail(clientId, lead, mailbox, step, kinds = ['sent']) {
   const own = String(s.subject || '').trim();
   const subject = step === 1 ? own : (!own || own.replace(/^re:\s*/i, '') === first ? `Re: ${first}` : own);
   const unsub = unsubscribeUrl(clientId, lead.id);
-  const footer = emailFooter(settings, { name: mailbox.from_name, title: mailbox.from_title });
+  const footer = emailFooter(settings, { name: mailbox.from_name, title: mailbox.from_title }, { enquiry: lead.origin === 'enquiry' });
   const text = `${s.body}\n\n${footer}`;
   const headers = unsub ? { 'List-Unsubscribe': `<${unsub}>, <mailto:${mailbox.email}?subject=unsubscribe>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : {};
   const references = earlier.map(e => e.message_id);
@@ -297,16 +302,16 @@ export function buildEmail(clientId, lead, mailbox, step, kinds = ['sent']) {
 }
 
 export const logMessage = (row) => db.prepare(`
-  INSERT INTO outbound_messages (client_id, lead_id, mailbox_id, step, direction, kind, message_id, subject, body, error, created_at, alert_status, alert_from, alert_text)
-  VALUES (@client_id, @lead_id, @mailbox_id, @step, @direction, @kind, @message_id, @subject, @body, @error, @created_at, @alert_status, @alert_from, @alert_text)
-`).run({ alert_status: null, alert_from: null, alert_text: null, lead_id: null, mailbox_id: null, step: null, message_id: null, subject: null, body: null, error: null, ...row }).lastInsertRowid;
+  INSERT INTO outbound_messages (client_id, lead_id, mailbox_id, step, direction, kind, message_id, subject, body, error, created_at, alert_status, alert_from, alert_text, slots)
+  VALUES (@client_id, @lead_id, @mailbox_id, @step, @direction, @kind, @message_id, @subject, @body, @error, @created_at, @alert_status, @alert_from, @alert_text, @slots)
+`).run({ slots: null, alert_status: null, alert_from: null, alert_text: null, lead_id: null, mailbox_id: null, step: null, message_id: null, subject: null, body: null, error: null, ...row }).lastInsertRowid;
 
 // ------------------------------------------------------------ sending
 /** The next lead this mailbox may write to: its own follow-ups first, else someone approved and not yet written to. */
 function nextLead(clientId, mailbox, now, dryRun) {
   const rows = db.prepare(`
     SELECT * FROM outbound_leads
-    WHERE client_id = ? AND send_stopped IS NULL AND email_status != 'invalid'
+    WHERE client_id = ? AND origin = 'outbound' AND send_stopped IS NULL AND email_status != 'invalid'
       AND ((status = 'approved' AND send_step = 0 AND mailbox_id IS NULL)
         OR (status = 'in_sequence' AND send_step >= 1 AND mailbox_id = ? AND next_send_at IS NOT NULL AND next_send_at <= ?))
     ORDER BY send_step DESC, COALESCE(next_send_at, approved_at), id
@@ -329,7 +334,8 @@ function nextLead(clientId, mailbox, now, dryRun) {
 const isHardBounce = (err) => (err?.responseCode >= 550 && err?.responseCode < 560)
   || /user unknown|no such user|mailbox (unavailable|not found)|does not exist|recipient address rejected/i.test(err?.message || '');
 
-async function sendStep(clientId, mailbox, lead, now, dryRun) {
+/** Send one step. `slots`: the call times it offers (enquiryEmails.js). Returns 'sent', 'dry_run' or 'failed'. */
+export async function sendStep(clientId, mailbox, lead, now, dryRun, { slots = [] } = {}) {
   const step = lead.send_step + 1;
   const email = buildEmail(clientId, lead, mailbox, step, dryRun ? ['dry_run'] : ['sent']);
   const base = { client_id: clientId, lead_id: lead.id, mailbox_id: mailbox.id, step, direction: 'out', message_id: email.messageId, subject: email.subject, body: email.text, created_at: sqlTime(now) };
@@ -345,7 +351,7 @@ async function sendStep(clientId, mailbox, lead, now, dryRun) {
       inReplyTo: email.inReplyTo || undefined, references: email.references.length ? email.references : undefined,
     });
     t.close?.();
-    logMessage({ ...base, kind: 'sent', message_id: info?.messageId || email.messageId });
+    logMessage({ ...base, kind: 'sent', message_id: info?.messageId || email.messageId, slots: slots.length ? JSON.stringify(slots) : null });
     recordEvent(clientId, { lead_id: lead.id, type: 'sent', detail: `Step ${step} from ${mailbox.email}`, source: 'sending_tool' });
     const seq = parseSeq(lead.sequence);
     const next = seq[step];
@@ -374,7 +380,7 @@ export async function sendDueForClient(clientId, now = new Date()) {
   if (settings.paused) { out.reason = 'paused'; return out; }
   if (!isSendingWindow(now)) { out.reason = 'outside sending hours'; return out; }
   const dryRun = isDryRun(clientId);
-  const boxes = db.prepare('SELECT * FROM outbound_mailboxes WHERE client_id = ? AND is_active = 1').all(clientId)
+  const boxes = db.prepare("SELECT * FROM outbound_mailboxes WHERE client_id = ? AND is_active = 1 AND purpose = 'cold'").all(clientId)
     .filter(m => dryRun || m.password_enc)
     .map(m => ({ m, used: sentToday(m.id, now), cap: dailyCap(m, settings.daily_cap_per_mailbox, now) }))
     .filter(x => x.used < x.cap && (!x.m.next_send_at || x.m.next_send_at <= now.toISOString()))
