@@ -103,6 +103,7 @@ function LeadRow({ lead, open, apollo, onToggle, onDecide, onFollowUp, onSave, o
           <span style={{ display: 'block', ...muted }}>{lead.contact_name || 'General address'}{lead.contact_title ? `, ${lead.contact_title}` : ''}</span>
         </span>
         <span style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+          {lead.origin === 'enquiry' && <span style={{ fontSize: '0.8rem', color: TONE.info }}>Website enquiry</span>}
           {goingOut && <span style={{ fontSize: '0.8rem', color: TONE.info }}>Sending soon</span>}
           {answer && <span style={{ fontSize: '0.8rem', color: TONE.warn }}>{answer}</span>}
           {problem && <span style={{ fontSize: '0.8rem', color: problem === 'Risky email' ? TONE.warn : TONE.bad }}>{problem}</span>}
@@ -129,7 +130,7 @@ function LeadRow({ lead, open, apollo, onToggle, onDecide, onFollowUp, onSave, o
               {lead.follow_up_status && <Fact name="Follow-up">{lead.follow_up_status === 'in_leads' ? 'in the Leads section' : lead.follow_up_status === 'done' ? 'called' : `call on ${day(lead.follow_up_date)}`}</Fact>}
               {lead.meeting && <Fact name="Meeting">{[meetingTime(lead.meeting.at), HOW[lead.meeting.how], lead.meeting.place, lead.meeting.phone].filter(Boolean).join(' · ')}</Fact>}
               {lead.why_prospect && <Fact name="Why them">{lead.why_prospect}</Fact>}
-              {lead.signal && <Fact name="Why now">{lead.signal}</Fact>}
+              {lead.signal && <Fact name={lead.origin === 'enquiry' ? 'They wrote' : 'Why now'}>{lead.signal}</Fact>}
               <Fact name="Status">{status.charAt(0).toUpperCase() + status.slice(1)}{lead.last_event_at && <span style={muted}> · last activity {when(lead.last_event_at)}</span>}</Fact>
               {place && <Fact name="Where">{place}</Fact>}
               {lead.source_urls.length > 0 && <Fact name="Sources">{lead.source_urls.map((u, i) => <React.Fragment key={u}>{i > 0 && ' · '}<a href={u} target="_blank" rel="noreferrer noopener">source {i + 1}</a></React.Fragment>)}</Fact>}

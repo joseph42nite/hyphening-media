@@ -319,8 +319,9 @@ function onDomains(list, email, domain) {
  * { stop: reason } ends it; { hold: reason } waits, because a competitor a run
  * only suggested is still for a person to decide. Null: fine to send.
  */
-export function sendBlock(clientId, email, domain) {
+export function sendBlock(clientId, email, domain, { enquiry = false } = {}) {
   if (isSuppressed(clientId, email, domain)) return { stop: 'on the do-not-contact list' };
+  if (enquiry) return null; // they wrote to us first, so only their own "stop" counts
   if (onDomains(competitorDomains(clientId, { decided: true }), email, domain)) return { stop: 'a competitor' };
   if (onDomains(competitorDomains(clientId), email, domain)) return { hold: 'suggested as a competitor' };
   const known = agencyBlock(clientId, email, domain);
@@ -355,10 +356,10 @@ export function listLeads(clientId, { status } = {}) {
     .map((l) => (l.status === 'to_approve' ? { ...l, phrase_hits: phraseHits(clientId, l.sequence) } : l));
 }
 
-/** Counts by status, plus the funnel numbers the monitor shows. */
+/** Counts by status, plus the funnel numbers the monitor shows. Cold leads only: enquiries would flatter the reply rate. */
 export function leadStats(clientId) {
   const by = Object.fromEntries(LEAD_STATUSES.map((s) => [s, 0]));
-  for (const r of db.prepare('SELECT status, COUNT(*) n FROM outbound_leads WHERE client_id = ? GROUP BY status').all(clientId)) by[r.status] = r.n;
+  for (const r of db.prepare('SELECT status, COUNT(*) n FROM outbound_leads WHERE client_id = ? AND origin = \'outbound\' GROUP BY status').all(clientId)) by[r.status] = r.n;
   const contacted = ['in_sequence', 'replied', 'positive', 'meeting_booked', 'meeting_held', 'opportunity', 'won', 'lost', 'bounced', 'unsubscribed']
     .reduce((n, s) => n + by[s], 0);
   const replied = ['replied', 'positive', 'meeting_booked', 'meeting_held', 'opportunity', 'won', 'lost'].reduce((n, s) => n + by[s], 0);
@@ -556,12 +557,12 @@ export function listEvents(clientId, limit = 50) {
  * `sender` is the mailbox's own { name, title }; without one (the CSV export
  * for another sending tool) it is the name and role from Outbound setup.
  */
-export function emailFooter(settings, sender = { name: settings.sender_name, title: settings.sender_title }) {
+export function emailFooter(settings, sender = { name: settings.sender_name, title: settings.sender_title }, { enquiry = false } = {}) {
   const client = settings.client_id ? db.prepare('SELECT name, website_url FROM crm_clients WHERE id = ?').get(settings.client_id) : null;
   // The website is plain words, not a link: the first email carries no links.
   const company = [client?.name, normDomain(client?.website_url)].filter(Boolean).join(' · ');
   return [sender.name && `${sender.name}${sender.title ? `, ${sender.title}` : ''}`,
-    company, settings.postal_address, settings.opt_out_text || 'Not relevant? Reply "unsubscribe" and I won\'t email again.'].filter(Boolean).join('\n');
+    company, settings.postal_address, enquiry ? `You sent us an enquiry${client?.website_url ? ` on ${normDomain(client.website_url)}` : ''}. Reply "unsubscribe" and we won't email again.` : settings.opt_out_text || 'Not relevant? Reply "unsubscribe" and I won\'t email again.'].filter(Boolean).join('\n');
 }
 
 const csvCell = (v) => {
@@ -579,7 +580,7 @@ const csvCell = (v) => {
  */
 export function exportApprovedCsv(clientId, { markInSequence = false, by = 'staff' } = {}) {
   const settings = getOutboundSettings(clientId);
-  const leads = db.prepare("SELECT * FROM outbound_leads WHERE client_id = ? AND status = 'approved' ORDER BY id").all(clientId).map(serializeLead)
+  const leads = db.prepare("SELECT * FROM outbound_leads WHERE client_id = ? AND origin = 'outbound' AND status = 'approved' ORDER BY id").all(clientId).map(serializeLead)
     .filter((l) => !sendBlock(clientId, l.contact_email, l.domain));
   const steps = Math.max(1, ...leads.map((l) => l.sequence.length));
   const footer = emailFooter(settings);

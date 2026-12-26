@@ -7,6 +7,7 @@ import OutboundContextCard from './OutboundContextCard.jsx';
 import OutboundTasksCard from './OutboundTasksCard.jsx';
 import OutboundRunRow from './OutboundRunRow.jsx';
 import PluginVersionsPanel from './PluginVersionsPanel.jsx';
+import OutboundEnquiries from './OutboundEnquiries.jsx';
 import OutboundReplySettings from './OutboundReplySettings.jsx';
 import OutboundSettings from './OutboundSettings.jsx';
 import { nextStep, growthAdvice, brokenMailboxes } from './outboundState.js';
@@ -178,6 +179,7 @@ export default function OutboundTab({ auth, clients = [], showToast }) {
           </div>
           <div hidden={shownTab !== 'settings'}>
             {sending?.sending_tool === 'titan' && <OutboundReplySettings key={`replies${clientId}`} base={base} state={sending.reply_assist} isAdmin={isAdmin} busy={busy} act={act} />}
+            {sending?.enquiries && <OutboundEnquiries key={`enquiries${clientId}`} base={base} state={sending.enquiries} isAdmin={isAdmin} busy={busy} act={act} reload={load} />}
             <OutboundSettings key={clientId} base={base} dnc={data.dnc} events={data.events} isAdmin={isAdmin} busy={busy} act={act} post={post} />
           </div>
         </>

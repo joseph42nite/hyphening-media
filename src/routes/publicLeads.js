@@ -5,8 +5,8 @@
  *   GET  /api/public/leads/token  → signed load-time token for the form
  *   POST /api/public/leads        → validate, bot-check, save
  *
- * Leads land in the dashboard's Leads tab; nothing is emailed (007's decision,
- * 2026-11-03). Bot-flagged submissions get the same success response as real
+ * Leads land in the dashboard's Leads tab. The team alert and the automatic
+ * emails, when turned on, are sent by services/enquiryEmails.js. Bot-flagged submissions get the same success response as real
  * ones so a bot can't learn which check caught it.
  */
 
@@ -21,6 +21,7 @@ import {
   detectSpamContent,
   checkDomainAge,
 } from '../services/leadSpam.js';
+import { cleanCameFrom } from '../services/enquiryEmails.js';
 import { lookupDomainCreated } from '../services/domainAge.js';
 import { PILLARS_BY_SLUG } from '../../frontend/src/data/pillarsData.js';
 
@@ -85,8 +86,8 @@ router.post('/', async (req, res) => {
 
     const info = db.prepare(`
       INSERT INTO leads (
-        client_name, company_name, email, phone, notes, industry, status, source, spam_reason, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+        client_name, company_name, email, phone, notes, industry, status, source, spam_reason, came_from, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
     `).run(
       data.name,
       data.company || null,
@@ -96,7 +97,8 @@ router.post('/', async (req, res) => {
       data.focus || null,
       spamReason ? 'Spam' : 'New',
       source,
-      spamReason
+      spamReason,
+      cleanCameFrom(body.came_from)
     );
     const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(info.lastInsertRowid);
 

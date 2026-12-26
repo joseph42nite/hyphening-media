@@ -141,6 +141,8 @@ async function deliver(message, { clientId, mailboxId }) {
 // Swappable in tests, so nothing reaches a real mail server.
 let sendMail = deliver;
 export function _setSender(fn) { sendMail = fn || deliver; }
+/** Any other email to the team (enquiryEmails.js), sent the same way. */
+export const sendTeamMail = (message, from) => sendMail(message, from);
 
 const list = (json) => { try { return JSON.parse(json || '[]') || []; } catch { return []; } };
 const settingsOf = (clientId) => db.prepare('SELECT reply_alert_emails, meeting_alert_emails FROM outbound_settings WHERE client_id = ?').get(clientId);

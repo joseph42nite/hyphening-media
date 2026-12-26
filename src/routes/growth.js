@@ -28,6 +28,7 @@ import { listRecommendations, closeGrowthTask, reopenGrowthTask, setGrowthTaskKi
 import { contextFor, listCompetitorSuggestions, approvedCompetitors, decideCompetitor } from '../services/marketingContext.js';
 import { titanState, setSendSwitches, saveMailbox, testMailbox } from '../services/outboundTitan.js';
 import { askForDraft, holdReply, replySettings, saveReplySettings, sendReply, takeLead, withReplies } from '../services/outboundReplies.js';
+import { enquiryState, saveEnquirySettings } from '../services/enquiryEmails.js';
 import { approveLead, startFollowUp, finishFollowUp } from '../services/outboundFollowUps.js';
 import { importLeads } from '../services/outboundImport.js';
 import db from '../../database.js';
@@ -218,7 +219,14 @@ router.get('/:id/outbound/export.csv', authorize('admin'), guard((req, res) => {
 // ------------------------------------------------------------ Titan sending (outboundTitan.js)
 
 /** Dry run and pause, the client's mailboxes with today's sends and cap, what is still missing, the latest emails. */
-router.get('/:id/outbound/titan', authorize(...READ), guard((req, res) => res.json({ ...titanState(id(req)), reply_assist: replySettings(id(req)) })));
+router.get('/:id/outbound/titan', authorize(...READ), guard((req, res) => res.json({ ...titanState(id(req)), reply_assist: replySettings(id(req)), enquiries: enquiryState(id(req)) })));
+
+/** { on?, emails?, mailbox? }: automatic emails to people who send an enquiry on our website (enquiryEmails.js). */
+router.put('/:id/outbound/enquiries', authorize('admin'), guard((req, res) => {
+  const r = saveEnquirySettings(id(req), { on: req.body?.on, emails: req.body?.emails, mailbox: req.body?.mailbox }, who(req));
+  if (r.status === 200) audit(req, 'outbound_enquiry_emails', 'outbound_settings', { on: r.enquiries.on, wording_changed: !!req.body?.emails, mailbox: req.body?.mailbox?.email, password_changed: !!req.body?.mailbox?.password });
+  send(res, r);
+}));
 
 /** { dry_run?, paused?, reply_alert_emails?, meeting_alert_emails? }: only an admin turns dry run off, pauses, or sets who gets alerts. */
 router.put('/:id/outbound/titan', authorize('admin'), guard((req, res) => {

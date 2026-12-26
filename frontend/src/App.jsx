@@ -6,6 +6,9 @@ import Dashboard from './views/Dashboard.jsx';
 import CinematographerScripts from './views/CinematographerScripts.jsx';
 import ClientPortal from './views/ClientPortal.jsx';
 import ToastStack from './components/Toast.jsx';
+import { rememberCameFrom } from './utils/cameFrom.js';
+
+rememberCameFrom(); // before the router changes the address
 
 // Lazy-load Landing page — never fetched on mobile (saves ~60KB + game canvas)
 const Landing = React.lazy(() => import('./views/Landing.jsx'));

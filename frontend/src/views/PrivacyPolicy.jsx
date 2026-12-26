@@ -29,7 +29,7 @@ export default function PrivacyPolicy() {
       <UL items={[
         'your name, email address and phone number (required);',
         'your company name and a message (optional);',
-        'which page or form the enquiry came from, and when it was sent.',
+        'which page or form the enquiry came from, the ad or link that brought you, and when it was sent.',
       ]} />
       <P>
         To keep spam out, we may also check how long ago your email address's domain was
@@ -76,7 +76,8 @@ export default function PrivacyPolicy() {
       <P>
         By submitting an enquiry form you consent to us using the details you give for these
         purposes. We do not sell your personal data, and we do not add you to a marketing
-        mailing list just because you sent an enquiry.
+        mailing list just because you sent an enquiry. We may send a few emails about the enquiry
+        itself, and you can stop them at any time by replying.
       </P>
 
       <H2>3. Who we share it with</H2>

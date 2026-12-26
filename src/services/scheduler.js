@@ -16,9 +16,11 @@ import { checkHandoffPublished } from './blogRuns.js';
 import { handleQueueBlogRuns, handleQueueSeoNight, handleQueueSeoFixes } from '../webhooks/agentPipelines.js';
 import { draftDue as draftDueInvoices } from './accounts/billing.js';
 import { autoSendDue as autoSendInvoices } from './accounts/send.js';
+import { sendOverdueAlerts } from './accounts/overdueAlerts.js';
 import { makeSalaries } from './accounts/payees.js';
 import { queueReplyRuns } from './growth.js';
 import { sendAutoReplies } from './outboundReplies.js';
+import { runEnquiryTick } from './enquiryEmails.js';
 import { runOutboundSendTick, pollOutboundMailboxes } from './outboundTitan.js';
 
 /**
@@ -194,6 +196,19 @@ export function initScheduler() {
     }
   }, { timezone: 'Asia/Kolkata' });
 
+  // Overdue invoices: email the team the day after the due date, then weekly
+  // (accounts/overdueAlerts.js). Hourly 10:00-18:00 IST only so that a failed
+  // email is tried again; each invoice is reported once a week.
+  cron.schedule('0 10-18 * * *', async () => {
+    if (process.env.NODE_APP_INSTANCE && process.env.NODE_APP_INSTANCE !== '0') return;
+    try {
+      const n = await sendOverdueAlerts(db);
+      if (n) console.log(`[SCHEDULER] Overdue invoices reported to the team: ${n}`);
+    } catch (err) {
+      console.error('[SCHEDULER] Overdue invoice alert failed:', err.message);
+    }
+  }, { timezone: 'Asia/Kolkata' });
+
   // Outbound, sending tool "Titan (automatic)" (outboundTitan.js): every
   // minute, send what is due; the service keeps to Mon-Fri 10:00-18:00 IST,
   // approved leads, the do-not-contact list, warm-up caps, random gaps, the
@@ -204,6 +219,8 @@ export function initScheduler() {
   cron.schedule('* * * * *', () => {
     if (process.env.NODE_APP_INSTANCE && process.env.NODE_APP_INSTANCE !== '0') return;
     runOutboundSendTick().catch(err => console.error('[SCHEDULER] Outbound Titan send failed:', err.message));
+    // Website enquiries: tell the team, then the automatic emails (enquiryEmails.js). Off until turned on.
+    runEnquiryTick().catch(err => console.error('[SCHEDULER] Enquiry emails failed:', err.message));
     // Answers Claude may send without approval, for clients with that on.
     sendAutoReplies().catch(err => console.error('[SCHEDULER] Outbound automatic answers failed:', err.message));
   });

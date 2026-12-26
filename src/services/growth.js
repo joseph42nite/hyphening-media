@@ -143,7 +143,7 @@ function requirement(key, ctx) {
     let ok;
     // The Ops Center signs each email with the name and role of the mailbox that sends it.
     if (k === 'sender_name' && ob.sending_tool === 'titan') {
-      return db.prepare('SELECT 1 FROM outbound_mailboxes WHERE client_id = ? AND is_active = 1').get(client.id) ? null
+      return db.prepare('SELECT 1 FROM outbound_mailboxes WHERE client_id = ? AND is_active = 1 AND purpose = \'cold\'').get(client.id) ? null
         : { key, label: 'A mailbox to send from', where: 'Outbound → Mailboxes' };
     }
     // Replies come back to the mailbox that sent the email, so no separate reply address is needed.

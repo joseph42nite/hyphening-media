@@ -29,7 +29,7 @@ import db from '../../database.js';
 import { getOutboundSettings, normDomain, normEmail, phraseHits, recordEvent, sendBlock } from './coldOutbound.js';
 import { meetingEmails, phonesIn } from './outboundAlerts.js';
 import { meetingIcs, meetingWhen, MEETING_HOW } from './outboundMeeting.js';
-import { emailHtml, isDryRun, logMessage, openTransport } from './outboundTitan.js';
+import { emailHtml, forcedDryRun, isDryRun, logMessage, openTransport } from './outboundTitan.js';
 
 const IST_MS = 330 * 60 * 1000;
 const DAY = 86400000;
@@ -236,7 +236,11 @@ const conversation = (leadId) => db.prepare(`
   WHERE lead_id = ? AND ((direction = 'out' AND kind = 'sent') OR (direction = 'in' AND kind IN ('reply', 'auto_reply'))) ORDER BY id DESC LIMIT 20
 `).all(leadId).reverse().map((m) => ({ from: m.direction === 'out' ? 'us' : 'them', at: m.created_at, subject: m.subject, text: m.alert_text || m.body || '' }));
 
-const offeredTo = (leadId) => db.prepare("SELECT slots FROM outbound_replies WHERE lead_id = ? AND status = 'sent'").all(leadId).flatMap((x) => parse(x.slots, []));
+/** Times this lead was offered, in an answer or in an automatic enquiry email. */
+const offeredTo = (leadId) => db.prepare(`
+  SELECT slots FROM outbound_replies WHERE lead_id = @id AND status = 'sent'
+  UNION ALL SELECT slots FROM outbound_messages WHERE lead_id = @id AND direction = 'out' AND kind = 'sent' AND slots IS NOT NULL
+`).all({ id: leadId }).flatMap((x) => parse(x.slots, []));
 
 /** Pressing Run also drafts for everyone still without an answer, whether or not drafting on its own is on. */
 function queueUnanswered(clientId) {
@@ -265,6 +269,8 @@ export function replyJob(clientId, runId, { all = false, now = new Date() } = {}
         staff_note: r.staff_note, conversation: thread.some((m) => m.from === 'them') ? thread : [...thread, { from: 'them', text: l.reply_note || '' }],
         times_offered: offeredTo(l.id).map((at) => ({ at, words: slotWords(at) })),
         phone: l.phone || null,
+        // They filled in our website form; `signal` is what they typed there.
+        ...(l.origin === 'enquiry' ? { source: 'website enquiry', enquiry_message: l.signal || null } : {}),
       };
     }),
   };
@@ -347,11 +353,13 @@ export async function sendReply(clientId, replyId, { body: edited } = {}, by = '
   const settings = getOutboundSettings(clientId);
   if (settings.sending_tool !== 'titan') return no('The sending tool is not the Ops Center');
   if (settings.paused) return no('Sending is paused. Resume it in Mailboxes first.');
-  if (isDryRun(clientId)) return no('Dry run is on, so nothing is sent. Turn it off in Mailboxes first.');
+  // Dry run is for cold email. Someone who wrote to us first still gets an answer.
+  const enquiry = lead.origin === 'enquiry';
+  if (enquiry ? forcedDryRun() : isDryRun(clientId)) return no('Dry run is on, so nothing is sent. Turn it off in Mailboxes first.');
   const box = db.prepare('SELECT * FROM outbound_mailboxes WHERE id = ? AND client_id = ? AND is_active = 1').get(incoming.mailbox_id, clientId);
   if (!box?.password_enc) return no('The mailbox they wrote to is not in use');
   const to = normEmail(incoming.alert_from) || lead.contact_email;
-  const block = sendBlock(clientId, to, lead.domain) || sendBlock(clientId, lead.contact_email, lead.domain);
+  const block = sendBlock(clientId, to, lead.domain, { enquiry }) || sendBlock(clientId, lead.contact_email, lead.domain, { enquiry });
   if (block) return no(`Not sent: they are ${block.stop || block.hold}`);
 
   const body = clip(edited ?? row.body, 5000).replace(/\r\n/g, '\n');
