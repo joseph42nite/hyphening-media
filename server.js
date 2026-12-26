@@ -475,6 +475,10 @@ if (IS_PROD || fs.existsSync(frontendPath)) {
     }
     res.set('Cache-Control', 'no-cache').sendFile(path.join(frontendPath, 'landing-pages', `${req.params.slug}.html`));
   });
+  // Replaced by .webp copies a tenth of the size; keep the old addresses working.
+  app.get(['/capabilities/campaign-management.png', '/capabilities/video-production.png'], (req, res) => {
+    res.redirect(301, req.path.replace(/\.png$/, '.webp'));
+  });
   app.use(express.static(frontendPath, {
     // "/" must not be answered with dist/index.html straight off disk: that
     // short-circuits the SPA fallback below, and with it the canonical tag it
@@ -573,8 +577,8 @@ if (IS_PROD || fs.existsSync(frontendPath)) {
         <p>A content marketing agency in Bengaluru for D2C, B2B, F&amp;B and healthcare brands.</p>
         <p class="lead">Hyphening Media is a Bengaluru-based creative operations agency for ambitious D2C, B2B, F&B, and healthcare brands that want content to produce customers, not just views. We script, shoot, produce and measure the work ourselves, so a campaign and its numbers sit under one roof. For healthcare brands, every piece is built inside advertising rules, not around them.</p>
         <p>A follower count and a bank balance have one thing in common: neither tells you why it changed. We report CTR, conversions and organic reach, and we leave out the numbers that only look good.</p>
-        <img src="/media/japenese-image.webp" alt="Manga-style illustration of the Hyphening Media philosophy of discipline and craft" width="1402" height="1122" loading="lazy" decoding="async" />
-        <img src="/media/sakura-lady.webp" alt="Illustrated woman beneath sakura branches, Hyphening Media brand artwork" width="2172" height="724" loading="lazy" decoding="async" />
+        <img src="/media/japenese-image.webp" srcset="/media/japenese-image-1024.webp 1024w, /media/japenese-image.webp 1402w" sizes="(min-width:1532px) 1330px, 88vw" alt="Manga-style illustration of the Hyphening Media philosophy of discipline and craft" width="1402" height="1122" loading="lazy" decoding="async" />
+        <img src="/media/sakura-lady.webp" srcset="/media/sakura-lady-640.webp 640w, /media/sakura-lady-1024.webp 1024w, /media/sakura-lady-1600.webp 1600w, /media/sakura-lady.webp 2172w" sizes="(max-width:820px) 100vw, 94vw" alt="Illustrated woman beneath sakura branches, Hyphening Media brand artwork" width="2172" height="724" loading="lazy" decoding="async" />
 
         ${servicesHtml}
 
