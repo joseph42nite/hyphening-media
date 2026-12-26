@@ -7,6 +7,37 @@ import { mailboxStatus } from './outboundState.js';
 const Field = ({ name, children }) => <label style={{ display: 'block', minWidth: 0 }}><span style={{ ...muted, display: 'block', marginBottom: '4px' }}>{name}</span>{children}</label>;
 const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))', gap: '12px' };
 
+/** People who wrote before the emails were turned on: one late email, sent only when an admin presses the button. */
+function OlderEnquiries({ base, state, isAdmin, waiting, act }) {
+  const [mail, setMail] = useState(state.late_email);
+  const [left, setLeft] = useState([]); // unticked
+  const people = state.older.filter(p => !left.includes(p.id));
+  if (!state.older.length) return null;
+  const count = `${people.length} ${people.length === 1 ? 'person' : 'people'}`;
+  const send = () => {
+    if (!window.confirm(`Email ${count} now? ${people.map(p => p.name).join(', ')}. They get this email within a few minutes, then the usual follow-ups until they reply.`)) return;
+    act('enquiries', () => api(`${base}/outbound/enquiries/older`, { method: 'POST', body: JSON.stringify({ ids: people.map(p => p.id), ...mail }) }), (d) => `Emailing ${d.started} now`);
+  };
+  return (
+    <details style={{ borderTop: '1px solid var(--border-color)', padding: '12px 0', marginTop: '16px' }}>
+      <summary style={{ cursor: 'pointer', fontSize: '0.9rem' }}><strong>Earlier enquiries nobody has answered ({state.older.length})</strong></summary>
+      <p style={{ ...muted, margin: '8px 0' }}>They wrote before the emails were on and are still New in Leads. Calling is better; mark the ones you call as Contacted and they drop off this list.</p>
+      {state.older.map(p => (
+        <label key={p.id} style={{ display: 'flex', gap: '8px', alignItems: 'baseline', fontSize: '0.88rem', padding: '4px 0', overflowWrap: 'anywhere' }}>
+          <input type="checkbox" disabled={!isAdmin} checked={!left.includes(p.id)} onChange={() => setLeft(left.includes(p.id) ? left.filter(x => x !== p.id) : [...left, p.id])} />
+          <span>{p.name} <span style={muted}>{[p.date, p.phone, p.email].filter(Boolean).join(' · ')}</span></span>
+        </label>
+      ))}
+      <div style={{ display: 'grid', gap: '8px', margin: '10px 0' }}>
+        <Field name="Subject"><input className="form-control" disabled={!isAdmin} value={mail.subject} onChange={e => setMail({ ...mail, subject: e.target.value })} /></Field>
+        <textarea className="form-control" aria-label="Email to earlier enquiries" rows={9} style={{ lineHeight: 1.6 }} disabled={!isAdmin} value={mail.body} onChange={e => setMail({ ...mail, body: e.target.value })} />
+      </div>
+      {isAdmin && <button className="btn btn-primary" style={btn} disabled={waiting || !state.on || state.paused || !people.length} onClick={send}>Email {count}</button>}
+      {!state.on && <span style={{ ...muted, marginLeft: '10px' }}>Turn on the emails first.</span>}
+    </details>
+  );
+}
+
 export default function OutboundEnquiries({ base, state, isAdmin, busy, act, reload }) {
   const saved = JSON.stringify(state?.emails || []);
   const [emails, setEmails] = useState(state?.emails || []);
@@ -26,7 +57,7 @@ export default function OutboundEnquiries({ base, state, isAdmin, busy, act, rel
     return d;
   }, 'Sending and inbox both work');
   const turnOn = () => {
-    if (!window.confirm(`Email everyone who sends an enquiry on the website from now on? They get ${emails.length} email${emails.length === 1 ? '' : 's'} from ${m?.email}, until they reply. Earlier enquiries are not emailed.`)) return;
+    if (!window.confirm(`Email everyone who sends an enquiry on the website from now on? They get ${emails.length} email${emails.length === 1 ? '' : 's'} from ${m?.email}, until they reply. Earlier enquiries are only emailed if you choose to, below.`)) return;
     put({ on: true }, 'New enquiries now get an email');
   };
 
@@ -86,6 +117,7 @@ export default function OutboundEnquiries({ base, state, isAdmin, busy, act, rel
             : <button className="btn btn-primary" style={btn} disabled={waiting || changed || state.missing.length > 0} onClick={turnOn}>Turn on</button>}
         </div>
       )}
+      <OlderEnquiries base={base} state={state} isAdmin={isAdmin} waiting={waiting} act={act} />
       <More>
         <p style={{ margin: '0 0 8px' }}>{'{{first_name}}'} is their name, {'{{service}}'} is the service page they wrote from, and {'{{times}}'} is up to three free call times from the meeting hours above. If no times are free, that paragraph is left out. The name, company, address and an unsubscribe line are added below each email.</p>
         <p style={{ margin: 0 }}>The emails stop when they reply, unsubscribe, or someone changes the lead from New in the Leads tab. Turning this off stops the emails that are still to come as well. Spam, leads marked "Check", current clients and people Outbound already wrote to get no automatic emails. Follow-ups go out Monday to Friday, 10 am to 6 pm.</p>

@@ -175,6 +175,38 @@ describe('a new enquiry', () => {
   });
 });
 
+describe('people who wrote before it was on', () => {
+  const late = (o = {}) => en.emailOlderEnquiries(c, { ...en.LATE_EMAIL, ...o }, NOW);
+  const listed = () => en.enquiryState(c).older.map((p) => p.id);
+  it('lists only untouched ones, and emails only those chosen, once, when it is on', async () => {
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+    try {
+      const a = enquire({ when: days(-9) }); const b = enquire({ when: days(-8) });
+      const twice = enquire({ when: days(-7), email: a.email });
+      enquire({ when: days(-9), spam: 'new domain' }); enquire({ when: days(-9), status: 'Contacted' });
+      enquire({ when: days(-90) }); enquire({ when: days(-9), email: 'boss@client.test' }); enquire();
+      expect(listed().sort()).toEqual([b.id, twice.id].sort());
+      db.prepare('UPDATE outbound_settings SET enquiry_since = NULL WHERE client_id = ?').run(c);
+      expect(late({ ids: listed() }).error).toMatch(/Turn on/);
+      db.prepare('UPDATE outbound_settings SET enquiry_since = ? WHERE client_id = ?').run(sql(days(-1)), c);
+      db.prepare("UPDATE leads SET status = 'Lost', notified_at = 'x' WHERE created_at = ?").run(sql(NOW));
+      expect(late({ ids: [] }).error).toMatch(/Nobody/);
+      expect(late({ ids: [b.id], body: 'Hi {{nope}}' }).error).toMatch(/nope/);
+      expect(late({ ids: [b.id, 999999] })).toMatchObject({ status: 200, started: 1 });
+      expect(late({ ids: [b.id] }).error).toMatch(/Nobody/);
+      await en.runEnquiryTick(at(1));
+      expect(team).not.toHaveBeenCalled();
+      expect(mail).toHaveBeenCalledTimes(1);
+      expect(mail.mock.calls[0][0].to).toBe(b.email);
+      expect(mail.mock.calls[0][0].text).toMatch(/^Hi Asha,\n\nYou wrote to us about web development on 10 January, and I'm sorry/);
+      expect(mail.mock.calls[0][0].text).not.toContain('{{');
+      await en.runEnquiryTick(days(2, 10));
+      expect(mail.mock.calls[1][0].text).toMatch(/my last email reached you/);
+      expect(listed()).toEqual([twice.id]);
+    } finally { vi.useRealTimers(); }
+  });
+});
+
 describe('when they answer', () => {
   it('stops, drafts and books an offered time, even while cold email is in dry run', async () => {
     const e = enquire();
