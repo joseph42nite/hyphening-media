@@ -62,7 +62,7 @@ h1{margin-bottom:20px;font-size:clamp(2rem,4.2vw,2.6rem);font-weight:500;line-he
 .sec h3{margin:24px 0 0;font-size:1.05rem;font-weight:600}
 .sec h3+p{margin-top:6px}
 .sec p strong{color:#dfe7e0}
-.sec ul:not(.steps){margin:14px 0 0;padding-left:20px;line-height:1.7;color:#b9c4bc}
+.sec ul:not(.steps),.sec ol:not(.steps){margin:14px 0 0;padding-left:20px;line-height:1.7;color:#b9c4bc}
 .sec li::marker{color:#e0231c}
 .steps{list-style:none;margin:24px 0 0;padding:0;display:flex;flex-direction:column;gap:14px;counter-reset:step}
 .steps li{position:relative;padding:20px 24px 20px 72px;background:rgba(12,17,22,.5);border:1px solid rgba(223,231,224,.08);border-radius:14px;counter-increment:step}
