@@ -1693,12 +1693,13 @@ body[data-layout-footer="b"] .foot-base span:last-child{ text-align:right; }
 }
 .sec > *:not(.fg), .foot > *:not(.fg){ position:relative; z-index:2; }
 .fg-el{ position:absolute; display:block; opacity:0; }
-.fg-el > img{
+.fg-el picture{ display:contents; }
+.fg-el img{
   width:100%; height:auto;   /* the width/height attrs hold the box before the lazy image lands */
   opacity:1;
   filter:saturate(.88) brightness(.86);
 }
-.fg-el--flip > img{ transform:scaleX(-1); }
+.fg-el--flip img{ transform:scaleX(-1); }
 /* each piece waits off the edge it is anchored to until its chapter is called */
 [data-fg-in="up"]   { transform:translate3d(0,13%,0); }
 [data-fg-in="left"] { transform:translate3d(-11%,6%,0); }
@@ -1708,7 +1709,7 @@ body[data-layout-footer="b"] .foot-base span:last-child{ text-align:right; }
   from{ transform:rotate(-.45deg) translate3d(0,2px,0); }
   to  { transform:rotate(.45deg)  translate3d(0,-6px,0); }
 }
-.fg-el--sway > img{ animation:fg-sway 21s var(--ease-io) infinite alternate; transform-origin:0% 45%; }
+.fg-el--sway img{ animation:fg-sway 21s var(--ease-io) infinite alternate; transform-origin:0% 45%; }
 
 /* The active chapter owns a bottom-anchored near plane. Its former stage is
    retained only long enough to dissolve into the next chapter's scene. */
@@ -1765,8 +1766,8 @@ body[data-layout-footer="b"] .foot-base span:last-child{ text-align:right; }
 [data-fg="pathways"] .fg-lantern{ left:-1%;  bottom:-96px;  width:clamp(120px,13vw,215px); }
 [data-fg="pathways"] .fg-bush   { right:-4%; bottom:-38px;  width:clamp(250px,30vw,530px); }
 /* the lantern is the one lit object in the library — it keeps its ember */
-[data-fg="pathways"] .fg-lantern > img{ filter:saturate(.96) brightness(1); }
-[data-fg="pathways"] .fg-leaves > img{ transform-origin:100% 40%; }
+[data-fg="pathways"] .fg-lantern img{ filter:saturate(.96) brightness(1); }
+[data-fg="pathways"] .fg-leaves img{ transform-origin:100% 40%; }
 
 /* — III · sacred craft: basalt and a low wall fragment bracket the atlas and
      a stand of grass ties them together, all three below the plate grid */
@@ -1814,7 +1815,7 @@ body[data-layout-footer="b"] .foot-base span:last-child{ text-align:right; }
   [data-fg="foot"] .fg-grass { right:-12%; bottom:-30px; width:min(74vw,380px); }
 }
 @media (prefers-reduced-motion:reduce){
-  .fg-el--sway > img{ animation:none; }
+  .fg-el--sway img{ animation:none; }
   .fg.fg-retiring .fg-el{ transition:none !important; filter:none !important; }
 }
 
@@ -1992,7 +1993,7 @@ html.in-iframe #nav{
       <img src="secret-pathways-assets/foreground/png/pine-tree.webp" alt="" width="1024" height="1438" loading="lazy" decoding="async">
     </span>
     <span class="fg-el fg-grass" data-fg-in="up">
-      <img src="secret-pathways-assets/foreground/png/tall-grass.webp" alt="" width="1717" height="916" loading="lazy" decoding="async">
+      <picture><source media="(max-width:820px)" srcset="secret-pathways-assets/foreground/png/tall-grass-640.webp"><img src="secret-pathways-assets/foreground/png/tall-grass-1024.webp" alt="" width="1024" height="546" loading="lazy" decoding="async"></picture>
     </span>
   </div>
   <div class="sec-head" data-rv="fade">
@@ -2022,7 +2023,7 @@ html.in-iframe #nav{
   <div class="chapter-art-banner">
     <picture>
       <source media="(max-width: 768px)" srcset="/media/japanese-image-mobile.webp" width="853" height="1844">
-      <img src="/media/japenese-image.webp" alt="Manga-style illustration of the Hyphening Media philosophy of discipline and craft" class="chapter-art-img" width="1402" height="1122" loading="lazy" decoding="async">
+      <img src="/media/japenese-image.webp" srcset="/media/japenese-image-1024.webp 1024w, /media/japenese-image.webp 1402w" sizes="(min-width:1532px) 1330px, 88vw" alt="Manga-style illustration of the Hyphening Media philosophy of discipline and craft" class="chapter-art-img" width="1402" height="1122" loading="lazy" decoding="async">
     </picture>
   </div>
 </section>
@@ -2032,7 +2033,7 @@ html.in-iframe #nav{
   <!-- foreground: the garden frames the mosaic from the sides and the two lower corners -->
   <div class="fg" data-fg="pathways" aria-hidden="true">
     <span class="fg-el fg-sakura fg-el--sway" data-fg-in="left">
-      <img src="secret-pathways-assets/foreground/png/sakura-branch.webp" alt="" width="1536" height="1024" loading="lazy" decoding="async">
+      <picture><source media="(max-width:820px)" srcset="secret-pathways-assets/foreground/png/sakura-branch-640.webp"><img src="secret-pathways-assets/foreground/png/sakura-branch-1024.webp" alt="" width="1024" height="683" loading="lazy" decoding="async"></picture>
     </span>
     <span class="fg-el fg-leaves fg-el--sway" data-fg-in="right">
       <img src="secret-pathways-assets/foreground/png/maple-leaves.webp" alt="" width="1536" height="1024" loading="lazy" decoding="async">
@@ -2041,7 +2042,7 @@ html.in-iframe #nav{
       <img src="secret-pathways-assets/foreground/png/stone-lantern.webp" alt="" width="1024" height="1499" loading="lazy" decoding="async">
     </span>
     <span class="fg-el fg-bush" data-fg-in="up">
-      <img src="secret-pathways-assets/foreground/png/garden-bush.webp" alt="" width="1717" height="876" loading="lazy" decoding="async">
+      <picture><source media="(max-width:820px)" srcset="secret-pathways-assets/foreground/png/garden-bush-640.webp"><img src="secret-pathways-assets/foreground/png/garden-bush-1024.webp" alt="" width="1024" height="522" loading="lazy" decoding="async"></picture>
     </span>
   </div>
   <div class="sec-head" data-rv="fade">
@@ -2121,7 +2122,7 @@ html.in-iframe #nav{
       <img src="secret-pathways-assets/foreground/png/basalt-stones.webp" alt="" width="1536" height="996" loading="lazy" decoding="async">
     </span>
     <span class="fg-el fg-grass" data-fg-in="up">
-      <img src="secret-pathways-assets/foreground/png/tall-grass.webp" alt="" width="1717" height="916" loading="lazy" decoding="async">
+      <picture><source media="(max-width:820px)" srcset="secret-pathways-assets/foreground/png/tall-grass-640.webp"><img src="secret-pathways-assets/foreground/png/tall-grass-1024.webp" alt="" width="1024" height="546" loading="lazy" decoding="async"></picture>
     </span>
   </div>
   <div class="sec-head" data-rv="fade">
@@ -2233,7 +2234,7 @@ html.in-iframe #nav{
   </div>
 
   <div class="sakura-art-banner" data-rv="up">
-    <img src="/media/sakura-lady.webp" alt="Illustrated woman beneath sakura branches, Hyphening Media brand artwork" class="sakura-art-img" width="2172" height="724" loading="lazy" decoding="async">
+    <img src="/media/sakura-lady.webp" srcset="/media/sakura-lady-640.webp 640w, /media/sakura-lady-1024.webp 1024w, /media/sakura-lady-1600.webp 1600w, /media/sakura-lady.webp 2172w" sizes="(max-width:820px) 100vw, 94vw" alt="Illustrated woman beneath sakura branches, Hyphening Media brand artwork" class="sakura-art-img" width="2172" height="724" loading="lazy" decoding="async">
     <div class="sakura-art-scrim-top"></div>
     <div class="sakura-art-scrim-bottom"></div>
   </div>
@@ -2675,10 +2676,10 @@ html.in-iframe #nav{
       <img src="secret-pathways-assets/foreground/png/shrine-ruins.webp" alt="" width="1536" height="1001" loading="lazy" decoding="async">
     </span>
     <span class="fg-el fg-grass" data-fg-in="up">
-      <img src="secret-pathways-assets/foreground/png/tall-grass.webp" alt="" width="1717" height="916" loading="lazy" decoding="async">
+      <picture><source media="(max-width:820px)" srcset="secret-pathways-assets/foreground/png/tall-grass-640.webp"><img src="secret-pathways-assets/foreground/png/tall-grass-1024.webp" alt="" width="1024" height="546" loading="lazy" decoding="async"></picture>
     </span>
     <span class="fg-el fg-sakura" data-fg-in="left">
-      <img src="secret-pathways-assets/foreground/png/sakura-branch.webp" alt="" width="1536" height="1024" loading="lazy" decoding="async">
+      <picture><source media="(max-width:820px)" srcset="secret-pathways-assets/foreground/png/sakura-branch-640.webp"><img src="secret-pathways-assets/foreground/png/sakura-branch-1024.webp" alt="" width="1024" height="683" loading="lazy" decoding="async"></picture>
     </span>
   </div>
   <div class="eyebrow" data-rv="fade">Trusted Partners · Partnership Inquiry</div>
@@ -2735,10 +2736,10 @@ html.in-iframe #nav{
   <!-- foreground: one planting along the lower edge of the colophon -->
   <div class="fg" data-fg="foot" aria-hidden="true">
     <span class="fg-el fg-bush" data-fg-in="up">
-      <img src="secret-pathways-assets/foreground/png/garden-bush.webp" alt="" width="1717" height="876" loading="lazy" decoding="async">
+      <picture><source media="(max-width:820px)" srcset="secret-pathways-assets/foreground/png/garden-bush-640.webp"><img src="secret-pathways-assets/foreground/png/garden-bush-1024.webp" alt="" width="1024" height="522" loading="lazy" decoding="async"></picture>
     </span>
     <span class="fg-el fg-grass" data-fg-in="up">
-      <img src="secret-pathways-assets/foreground/png/tall-grass.webp" alt="" width="1717" height="916" loading="lazy" decoding="async">
+      <picture><source media="(max-width:820px)" srcset="secret-pathways-assets/foreground/png/tall-grass-640.webp"><img src="secret-pathways-assets/foreground/png/tall-grass-1024.webp" alt="" width="1024" height="546" loading="lazy" decoding="async"></picture>
     </span>
     <span class="fg-el fg-stones" data-fg-in="up">
       <img src="secret-pathways-assets/foreground/png/basalt-stones.webp" alt="" width="1536" height="996" loading="lazy" decoding="async">
