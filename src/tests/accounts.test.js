@@ -581,8 +581,10 @@ describe('routes', () => {
     const b = makeClient();
     portalA = `portal-test-${Math.random().toString(36).slice(2)}`;
     db.prepare('UPDATE crm_clients SET portal_token = ?, portal_enabled = 1, portal_pin = NULL WHERE id = ?').run(portalA, a);
-    invoiceA = issued(a);
-    invoiceB = issued(b);
+    // Issued on the real date: the routes check "overdue" against the clock, not TODAY.
+    const issuedNow = (clientId) => billing.approveInvoice(db, billing.createDraft(db, clientId).id, { today: util.todayIST() });
+    invoiceA = issuedNow(a);
+    invoiceB = issuedNow(b);
     draftA = billing.createDraft(db, a, { amount: '1000', description: 'Unapproved draft' });
   });
   afterAll(() => server?.close());
