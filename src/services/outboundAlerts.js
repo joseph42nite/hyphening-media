@@ -2,9 +2,11 @@
  * Tells the team when a prospect replies to outbound email or books a meeting,
  * so a person takes over. For replies, outboundTitan.js reads the inboxes and marks each real reply (not
  * bounces, out-of-office or unsubscribes) as pending; this sends the alert to
- * the client's "Send alerts to" addresses through mailer.js. It never writes
- * to the prospect. A failed alert stays pending, is retried, and shows on the
- * Outbound tab.
+ * the client's "Send alerts to" addresses from the client's own outbound
+ * mailboxes, or through mailer.js if it has none. It never writes to the
+ * prospect. A failed alert stays pending, is retried, and shows on the Outbound
+ * tab. Alerts go out in dry run and while paused too, and don't use up a
+ * mailbox's daily limit.
  *
  * Bookings (coldOutbound.recordEvent, from the booking tool or by hand) are
  * marked pending the same way. They go to the people named for that meeting,
@@ -114,9 +116,31 @@ export function buildAlert(m, to) {
   return { to, replyTo: [m.alert_from, ...to], subject: oneLine(`${who} ${meet ? 'wants to meet' : 'replied'}: ${m.subject || ''}`).replace(/:$/, '').slice(0, 200), text };
 }
 
+/** The client's mailboxes that can send, the one the prospect wrote to first. */
+const alertMailboxes = (clientId, preferId = null) => db.prepare(`
+  SELECT * FROM outbound_mailboxes WHERE client_id = ? AND is_active = 1 AND password_enc IS NOT NULL ORDER BY (id IS ?) DESC, id
+`).all(clientId, preferId);
+
+/** Send one alert from the first of the client's mailboxes that works. */
+async function deliver(message, { clientId, mailboxId }) {
+  const boxes = alertMailboxes(clientId, mailboxId);
+  if (!boxes.length) return realSendMail(message);
+  // Loaded here because outboundTitan.js imports this file.
+  const { openTransport, mailError } = await import('./outboundTitan.js');
+  const name = oneLine(db.prepare('SELECT name FROM crm_clients WHERE id = ?').get(clientId)?.name);
+  const errors = [];
+  for (const box of boxes) {
+    try {
+      const t = await openTransport(box);
+      try { return await t.sendMail({ ...message, from: { name: `${name} alerts`, address: box.email } }); } finally { t.close?.(); }
+    } catch (err) { errors.push(`${box.email}: ${mailError(err)}`); }
+  }
+  throw new Error(errors.join('; '));
+}
+
 // Swappable in tests, so nothing reaches a real mail server.
-let sendMail = realSendMail;
-export function _setSender(fn) { sendMail = fn || realSendMail; }
+let sendMail = deliver;
+export function _setSender(fn) { sendMail = fn || deliver; }
 
 const list = (json) => { try { return JSON.parse(json || '[]') || []; } catch { return []; } };
 const settingsOf = (clientId) => db.prepare('SELECT reply_alert_emails, meeting_alert_emails FROM outbound_settings WHERE client_id = ?').get(clientId);
@@ -192,7 +216,7 @@ const KINDS = [
     SELECT m.*, l.company, l.domain, l.contact_name, l.contact_email, b.email AS mailbox
     FROM outbound_messages m LEFT JOIN outbound_leads l ON l.id = m.lead_id LEFT JOIN outbound_mailboxes b ON b.id = m.mailbox_id` },
   { table: 'outbound_events', build: buildMeetingAlert, toWhom: (m) => (m.alert_to ? list(m.alert_to) : meetingEmails(m.client_id)), rows: `
-    SELECT m.*, l.company, l.domain, l.contact_name, l.contact_email, l.phone
+    SELECT m.*, l.company, l.domain, l.contact_name, l.contact_email, l.phone, l.mailbox_id
     FROM outbound_events m LEFT JOIN outbound_leads l ON l.id = m.lead_id` },
 ];
 
@@ -210,7 +234,7 @@ export async function sendAlerts(now = new Date()) {
         // The addresses were removed since: nobody to tell.
         if (!to.length) { db.prepare(`UPDATE ${table} SET alert_status = NULL, alert_error = NULL WHERE id = ?`).run(m.id); continue; }
         try {
-          const info = await sendMail(build(m, to));
+          const info = await sendMail(build(m, to), { clientId: m.client_id, mailboxId: m.mailbox_id });
           const missed = info?.rejected?.length ? `Not accepted for ${info.rejected.join(', ')}` : null;
           db.prepare(`UPDATE ${table} SET alert_status = 'sent', alert_attempts = alert_attempts + 1, alert_error = ? WHERE id = ?`).run(missed, m.id);
           out.sent++;
@@ -232,7 +256,7 @@ export function alertState(clientId) {
   return {
     emails: alertEmails(clientId),
     meeting_emails: list(settingsOf(clientId)?.meeting_alert_emails),
-    mail: mailMode(),
+    mail: alertMailboxes(clientId).length ? 'mailbox' : mailMode(),
     problems: KINDS.flatMap(({ table }) => db.prepare(`
       SELECT '${table}-' || m.id AS id, l.company, m.alert_status AS status, m.alert_error AS error, m.alert_next_at AS next_at
       FROM ${table} m LEFT JOIN outbound_leads l ON l.id = m.lead_id

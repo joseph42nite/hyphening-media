@@ -158,6 +158,7 @@ export default function OutboundMailboxCard({ base, state, isAdmin, showToast, r
           <h3 style={heading}>{titan ? 'Reply and meeting alerts' : 'Meeting alerts'}</h3>
           <p style={{ ...muted, margin: '4px 0 10px' }}>
             {titan ? 'We email these people so they can take over. Replies that ask to meet say so in the subject.' : 'We email these people when a meeting is confirmed.'}
+            {alerts.mail === 'mailbox' && ' Alerts come from the mailboxes below.'}
           </p>
           {isAdmin ? (
             <>
@@ -176,7 +177,7 @@ export default function OutboundMailboxCard({ base, state, isAdmin, showToast, r
               <div>Meetings: {(alerts.meeting_emails.length ? alerts.meeting_emails : alerts.emails).join(', ') || 'nobody yet'}</div>
             </div>
           )}
-          {(alerts.emails.length > 0 || alerts.meeting_emails.length > 0) && alerts.mail === 'off' && <p style={{ margin: '10px 0 0', fontSize: '0.85rem', color: TONE.bad }}>Alerts can't be sent: email is not set up on this server.</p>}
+          {(alerts.emails.length > 0 || alerts.meeting_emails.length > 0) && alerts.mail === 'off' && <p style={{ margin: '10px 0 0', fontSize: '0.85rem', color: TONE.bad }}>Alerts can't be sent yet: add a mailbox with its password below.</p>}
           {alerts.problems.map(p => (
             <p key={p.id} style={{ margin: '10px 0 0', fontSize: '0.85rem', color: TONE.bad, overflowWrap: 'anywhere' }}>
               {p.company || 'A lead'}: {p.status === 'pending' ? 'the alert failed and will be tried again' : 'the alert did not reach everyone'}. {p.error}
