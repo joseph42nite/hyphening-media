@@ -105,6 +105,10 @@ const WEBSITE_FORM_LABELS = {
   'website:landing:digital-marketing-agency-bengaluru': 'Bengaluru digital marketing page',
   'website:landing:d2c-marketing-agency-bengaluru': 'Bengaluru D2C page',
   'website:landing:dental-marketing-agency-bengaluru': 'Bengaluru dental page',
+  'website:landing:physiotherapy-marketing-agency-bengaluru': 'Bengaluru physiotherapy page',
+  'website:landing:dermatology-marketing-agency-bengaluru': 'Bengaluru dermatology page',
+  'website:landing:fertility-clinic-marketing-agency-bengaluru': 'Bengaluru fertility page',
+  'website:landing:eye-clinic-marketing-agency-bengaluru': 'Bengaluru eye clinic page',
   ...Object.fromEntries(PILLARS_LIST.map(p => [`website:capability:${p.slug}`, `${p.title} page`])),
 };
 
