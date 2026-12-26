@@ -28,7 +28,7 @@ import { listRecommendations, closeGrowthTask, reopenGrowthTask, setGrowthTaskKi
 import { contextFor, listCompetitorSuggestions, approvedCompetitors, decideCompetitor } from '../services/marketingContext.js';
 import { titanState, setSendSwitches, saveMailbox, testMailbox } from '../services/outboundTitan.js';
 import { askForDraft, holdReply, replySettings, saveReplySettings, sendReply, takeLead, withReplies } from '../services/outboundReplies.js';
-import { enquiryState, saveEnquirySettings } from '../services/enquiryEmails.js';
+import { emailOlderEnquiries, enquiryState, saveEnquirySettings } from '../services/enquiryEmails.js';
 import { approveLead, startFollowUp, finishFollowUp } from '../services/outboundFollowUps.js';
 import { importLeads } from '../services/outboundImport.js';
 import db from '../../database.js';
@@ -220,6 +220,13 @@ router.get('/:id/outbound/export.csv', authorize('admin'), guard((req, res) => {
 
 /** Dry run and pause, the client's mailboxes with today's sends and cap, what is still missing, the latest emails. */
 router.get('/:id/outbound/titan', authorize(...READ), guard((req, res) => res.json({ ...titanState(id(req)), reply_assist: replySettings(id(req)), enquiries: enquiryState(id(req)) })));
+
+/** { ids, subject, body }: one late email to people who wrote before those were turned on. Emails real people. */
+router.post('/:id/outbound/enquiries/older', authorize('admin'), guard((req, res) => {
+  const r = emailOlderEnquiries(id(req), req.body || {});
+  if (r.status === 200) audit(req, 'outbound_enquiry_older', 'outbound_settings', { started: r.started, leads: req.body?.ids });
+  send(res, r);
+}));
 
 /** { on?, emails?, mailbox? }: automatic emails to people who send an enquiry on our website (enquiryEmails.js). */
 router.put('/:id/outbound/enquiries', authorize('admin'), guard((req, res) => {

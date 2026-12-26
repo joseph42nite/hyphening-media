@@ -49,6 +49,15 @@ Or pick a time for a short call: {{times}}.` },
 This is my last email about your enquiry, so I don't fill up your inbox. If you still want help with {{service}}, reply any time and we will pick it up from there.` },
 ];
 const MARKS = ['first_name', 'service', 'times'];
+/** For people who wrote before this was turned on. Sent once, only when an admin presses the button. */
+export const LATE_EMAIL = { subject: 'Your enquiry to Hyphening Media', body: `Hi {{first_name}},
+
+You wrote to us about {{service}} on {{date}}, and I'm sorry we haven't replied sooner. Do you still need help with it?
+
+If so, would {{times}} suit you for a quick call? Reply with the one you want and we will call you.
+
+If not, no problem, just let me know.` };
+const LATE_DAYS = 60; // older than this, an email would only confuse
 
 const parse = (s, d) => { try { return JSON.parse(s) ?? d; } catch { return d; } };
 const sqlTime = (d) => d.toISOString().replace('T', ' ').slice(0, 19);
@@ -87,6 +96,9 @@ export function enquiryState(clientId) {
     emails: emailsOf(clientId),
     missing: missingFor(clientId),
     alerts_to: alertEmails(clientId),
+    // Wrote before it was turned on and nobody has touched them since.
+    older: olderEnquiries(clientId).map((l) => ({ id: l.id, name: l.client_name, email: l.email, phone: l.phone, date: dateWords(l.created_at) })),
+    late_email: LATE_EMAIL,
     emailed: count('sent_at IS NOT NULL'),
     replied: count("status IN ('replied', 'positive', 'meeting_booked', 'meeting_held', 'opportunity', 'won')"),
     problems: db.prepare(`SELECT id, client_name AS name, notify_error AS error FROM leads WHERE notify_error IS NOT NULL AND notified_at IS NULL AND created_at >= datetime('now', '-7 days') ORDER BY id DESC LIMIT 5`).all()
@@ -96,7 +108,7 @@ export function enquiryState(clientId) {
   };
 }
 
-function cleanEmails(clientId, list) {
+function cleanEmails(clientId, list, marks = MARKS) {
   if (!Array.isArray(list) || !list.length || list.length > 5) return { error: 'Write between one and five emails' };
   const out = [];
   for (const [i, e] of list.entries()) {
@@ -105,8 +117,8 @@ function cleanEmails(clientId, list) {
     if (!mail.body) return { error: `Email ${i + 1} is empty` };
     if (i === 0 && !mail.subject) return { error: 'The first email needs a subject' };
     if (i > 0 && !(day > out[i - 1].day && day <= 60)) return { error: `Email ${i + 1} has to go out on a later day than the one before it` };
-    const bad = [...`${mail.subject} ${mail.body}`.matchAll(/\{\{\s*([^}]*?)\s*\}\}/g)].map((m) => m[1]).find((k) => !MARKS.includes(k));
-    if (bad !== undefined) return { error: `{{${bad}}} is not something we can fill in. Use ${MARKS.map((k) => `{{${k}}}`).join(', ')}` };
+    const bad = [...`${mail.subject} ${mail.body}`.matchAll(/\{\{\s*([^}]*?)\s*\}\}/g)].map((m) => m[1]).find((k) => !marks.includes(k));
+    if (bad !== undefined) return { error: `{{${bad}}} is not something we can fill in. Use ${marks.map((k) => `{{${k}}}`).join(', ')}` };
     if (/\{\{/.test(mail.subject)) return { error: 'Keep {{ }} out of the subject' };
     out.push(mail);
   }
@@ -231,27 +243,66 @@ function takeIn(clientId, since, now) {
       AND created_at >= ? AND created_at >= ? AND created_at <= ? ORDER BY id LIMIT 100
   `).all(since, sqlTime(new Date(now.getTime() - MAX_AGE_DAYS * 86400000)), sqlTime(new Date(now.getTime() - FIRST_AFTER_MIN * 60000)));
   if (!rows.length) return;
-  const clients = agencyContacts(clientId).client;
-  for (const lead of rows) {
-    const email = normEmail(lead.email);
-    if (!email || clients.emails.includes(email) || clients.domains.includes(normDomain(email))) continue;
-    const known = db.prepare('SELECT id, origin FROM outbound_leads WHERE client_id = ? AND contact_email = ?').get(clientId, email);
-    if (known) {
-      // Someone we were writing to cold has now written to us: stop that, and leave them to a person.
-      if (known.origin === 'outbound') db.prepare("UPDATE outbound_leads SET send_stopped = COALESCE(send_stopped, 'sent us an enquiry'), next_send_at = NULL WHERE id = ?").run(known.id);
-      continue;
-    }
-    const fill = (s) => s.replaceAll('{{first_name}}', greetingName(lead.client_name)).replaceAll('{{service}}', serviceOf(lead.source));
-    const sequence = emailsOf(clientId).map((e, i) => ({ step: i + 1, day: e.day, subject: e.subject, body: fill(e.body) }));
-    db.transaction(() => {
-      const id = db.prepare(`
-        INSERT INTO outbound_leads (client_id, origin, status, company, contact_name, contact_email, email_status, phone, signal, sequence, approved_by, approved_at)
-        VALUES (?, 'enquiry', 'approved', ?, ?, ?, 'unverified', ?, ?, ?, 'Website enquiry', datetime('now'))
-      `).run(clientId, (oneLine(lead.company_name) || oneLine(lead.client_name) || email).slice(0, 200), oneLine(lead.client_name).slice(0, 120) || null, email, lead.phone,
-        String(lead.notes || '').slice(0, 1000) || null, JSON.stringify(sequence)).lastInsertRowid;
-      db.prepare('UPDATE leads SET outbound_lead_id = ? WHERE id = ?').run(id, lead.id);
-    })();
+  for (const lead of rows) startEmails(clientId, lead, emailsOf(clientId));
+}
+
+const isClient = (clientId, email, clients = agencyContacts(clientId).client) => clients.emails.includes(email) || clients.domains.includes(normDomain(email));
+const dateWords = (createdAt) => new Date(`${createdAt.replace(' ', 'T')}Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata' });
+
+/** Make the enquiry an outbound lead whose first email is due now. False when they must not get one. */
+function startEmails(clientId, lead, emails) {
+  const email = normEmail(lead.email);
+  if (!email || isClient(clientId, email)) return false;
+  const known = db.prepare('SELECT id, origin FROM outbound_leads WHERE client_id = ? AND contact_email = ?').get(clientId, email);
+  if (known) {
+    // Someone we were writing to cold has now written to us: stop that, and leave them to a person.
+    if (known.origin === 'outbound') db.prepare("UPDATE outbound_leads SET send_stopped = COALESCE(send_stopped, 'sent us an enquiry'), next_send_at = NULL WHERE id = ?").run(known.id);
+    return false;
   }
+  const fill = (s) => s.replaceAll('{{first_name}}', greetingName(lead.client_name)).replaceAll('{{service}}', serviceOf(lead.source)).replaceAll('{{date}}', dateWords(lead.created_at));
+  const sequence = emails.map((e, i) => ({ step: i + 1, day: e.day, subject: e.subject, body: fill(e.body) }));
+  db.transaction(() => {
+    const id = db.prepare(`
+      INSERT INTO outbound_leads (client_id, origin, status, company, contact_name, contact_email, email_status, phone, signal, sequence, approved_by, approved_at)
+      VALUES (?, 'enquiry', 'approved', ?, ?, ?, 'unverified', ?, ?, ?, 'Website enquiry', datetime('now'))
+    `).run(clientId, (oneLine(lead.company_name) || oneLine(lead.client_name) || email).slice(0, 200), oneLine(lead.client_name).slice(0, 120) || null, email, lead.phone,
+      String(lead.notes || '').slice(0, 1000) || null, JSON.stringify(sequence)).lastInsertRowid;
+    db.prepare('UPDATE leads SET outbound_lead_id = ? WHERE id = ?').run(id, lead.id);
+  })();
+  return true;
+}
+
+// ------------------------------------------------------------ people who wrote before it was turned on
+/** Website enquiries still New that no email will reach by itself: one per address, clients and known prospects left out. */
+function olderEnquiries(clientId, now = new Date()) {
+  const recent = sqlTime(new Date(now.getTime() - MAX_AGE_DAYS * 86400000));
+  const since = rowOf(clientId)?.enquiry_since;
+  const clients = agencyContacts(clientId).client;
+  const seen = new Set();
+  return db.prepare(`
+    SELECT * FROM leads WHERE source LIKE 'website:%' AND status = 'New' AND spam_reason IS NULL AND outbound_lead_id IS NULL AND email IS NOT NULL
+      AND created_at >= ? AND created_at < ? ORDER BY id DESC LIMIT 100
+  `).all(sqlTime(new Date(now.getTime() - LATE_DAYS * 86400000)), since && since > recent ? since : recent).filter((l) => {
+    const email = normEmail(l.email);
+    if (!email || seen.has(email) || isClient(clientId, email, clients)) return false;
+    seen.add(email);
+    return !db.prepare('SELECT 1 FROM outbound_leads WHERE client_id = ? AND contact_email = ?').get(clientId, email);
+  });
+}
+
+/** Admin only (the route checks): { ids, subject, body }. The late email to these people, then the usual follow-ups. */
+export function emailOlderEnquiries(clientId, { ids, subject, body } = {}, now = new Date()) {
+  if (clientId !== enquiryClientId()) return { status: 400, error: 'Website enquiries only come in for Hyphening Media' };
+  if (!rowOf(clientId)?.enquiry_since) return { status: 400, error: 'Turn on the enquiry emails first' };
+  if (getOutboundSettings(clientId).paused) return { status: 400, error: 'Sending is paused' };
+  const r = cleanEmails(clientId, [{ day: 0, subject, body }], [...MARKS, 'date']);
+  if (r.error) return { status: 400, error: r.error };
+  const wanted = new Set((Array.isArray(ids) ? ids : []).map(Number));
+  const people = olderEnquiries(clientId, now).filter((l) => wanted.has(l.id));
+  if (!people.length) return { status: 400, error: 'Nobody left to email' };
+  const emails = [r.emails[0], ...emailsOf(clientId).slice(1)];
+  const started = people.filter((l) => startEmails(clientId, l, emails)).length;
+  return { status: 200, started, enquiries: enquiryState(clientId) };
 }
 
 // ------------------------------------------------------------ sending
