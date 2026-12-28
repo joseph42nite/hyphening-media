@@ -14,6 +14,7 @@ import ScriptTrackerTab from '../components/dashboard/ScriptTrackerTab.jsx';
 import MarketingDataTab from '../components/dashboard/MarketingDataTab.jsx';
 import AuditLogsTab from '../components/dashboard/AuditLogsTab.jsx';
 import ChatTab from '../components/dashboard/ChatTab.jsx';
+import { mergeMessages } from '../lib/chatText.js';
 import ContentModal from '../components/dashboard/ContentModal.jsx';
 import BlogTab from '../components/dashboard/BlogTab.jsx';
 import BlogMonitorTab from '../components/dashboard/BlogMonitorTab.jsx';
@@ -124,6 +125,8 @@ export default function Dashboard({ auth, setAuth, showToast }) {
   // Chat state
   const [selectedChatClient, setSelectedChatClient] = useState(null);
   const [chatMessages, setChatMessages] = useState([]);
+  const [chatLoading, setChatLoading] = useState(false);
+  const chatRequestRef = useRef({ clientId: null, number: 0 });
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [notificationPermission, setNotificationPermission] = useState(typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'default');
   const [unseenCounts, setUnseenCounts] = useState({});
@@ -495,7 +498,7 @@ export default function Dashboard({ auth, setAuth, showToast }) {
         // Do not notify if the message is from ourselves
         if (auth && data.message.sender_id === auth.id) {
           if (selectedChatClientRef.current && selectedChatClientRef.current.id === effectiveClientId) {
-            setChatMessages(prev => [...prev, data.message]);
+            setChatMessages(prev => mergeMessages(prev, [data.message]));
           }
           // Move to the top of recency list
           setClientRecencyOrder(prev => {
@@ -547,7 +550,7 @@ export default function Dashboard({ auth, setAuth, showToast }) {
         triggerSystemNotification(notificationTitle, notificationBody);
 
         if (selectedChatClientRef.current && selectedChatClientRef.current.id === effectiveClientId) {
-          setChatMessages(prev => [...prev, data.message]);
+          setChatMessages(prev => mergeMessages(prev, [data.message]));
           if (isMentioned) {
             showToast(`🔔 ${data.message.sender_name} mentioned you in active chat!`, 'warning');
           } else {
@@ -561,7 +564,12 @@ export default function Dashboard({ auth, setAuth, showToast }) {
           }
         }
       },
-    }, { onStatus: setSseConnected });
+    }, {
+      onStatus: (connected) => {
+        setSseConnected(connected);
+        if (connected) refreshChat(); // anything sent while the connection was down
+      },
+    });
 
     return () => stream.close();
   }, [auth]);
@@ -616,13 +624,33 @@ export default function Dashboard({ auth, setAuth, showToast }) {
   };
 
   const fetchChats = async (clientId) => {
+    const request = chatRequestRef.current;
+    const number = ++request.number;
+    if (request.clientId !== clientId) {
+      request.clientId = clientId;
+      setChatMessages([]);
+      setChatLoading(true);
+    }
+    // Only the newest request counts, so a slow answer can't replace the open chat.
+    const isNewest = () => number === request.number;
     try {
       const res = await authFetch(`/api/clients/${clientId}/chats`);
       const data = await res.json();
-      if (res.ok) setChatMessages(data.chats || []);
+      if (!isNewest()) return;
+      if (!res.ok) throw new Error(data.error);
+      // Merged, because a live message can arrive while this was loading.
+      setChatMessages(prev => mergeMessages(prev, data.chats || []));
     } catch (err) {
       console.error('Error fetching chats:', err);
+      if (isNewest()) showToast(`Could not load the chat: ${err.message}`, 'error');
+    } finally {
+      if (isNewest()) setChatLoading(false);
     }
+  };
+
+  /** Load the open chat again, whichever it is by now. */
+  const refreshChat = () => {
+    if (selectedChatClientRef.current) fetchChats(selectedChatClientRef.current.id);
   };
 
   const fetchStaffUsers = async () => {
@@ -932,7 +960,8 @@ export default function Dashboard({ auth, setAuth, showToast }) {
             selectedChatClient={selectedChatClient}
             setSelectedChatClient={setSelectedChatClient}
             chatMessages={chatMessages}
-            setChatMessages={setChatMessages}
+            chatLoading={chatLoading}
+            onMessageSent={refreshChat}
             fetchChats={fetchChats}
             tasks={tasks}
             fetchTasks={fetchTasks}
