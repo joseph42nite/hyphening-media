@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { API_BASE } from '../../api.js';
+import { API_BASE, authFetch } from '../../api.js';
+import { messageParts, chatTime } from '../../lib/chatText.js';
 
 export default function ChatTab({
   auth,
@@ -7,7 +8,8 @@ export default function ChatTab({
   selectedChatClient,
   setSelectedChatClient,
   chatMessages,
-  setChatMessages,
+  chatLoading,
+  onMessageSent,
   fetchChats,
   tasks,
   fetchTasks,
@@ -56,12 +58,28 @@ export default function ChatTab({
 
   const columns = ['todo', 'in_progress', 'review_pending', 'delivered'];
 
-  // Scroll to bottom on new message
+  // Follow new messages only while the reader is at the bottom; opening a chat
+  // or sending a message always goes there.
+  const atBottomRef = useRef(true);
+  const lastMessageIdRef = useRef(null);
+  const stayAtBottom = () => {
+    const el = chatContainerRef.current;
+    if (el && atBottomRef.current) el.scrollTop = el.scrollHeight;
+  };
   useEffect(() => {
-    if (chatContainerRef.current) {
-      chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
-    }
+    atBottomRef.current = true;
+  }, [selectedChatClient?.id]);
+  useEffect(() => {
+    const last = chatMessages.at(-1);
+    const justSent = last && last.id !== lastMessageIdRef.current && last.sender_id === auth?.id;
+    lastMessageIdRef.current = last?.id ?? null;
+    if (justSent) atBottomRef.current = true;
+    stayAtBottom();
   }, [chatMessages]);
+  const handleChatScroll = (e) => {
+    const el = e.currentTarget;
+    atBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+  };
 
   // A reply target only makes sense inside the thread it was picked from
   useEffect(() => {
@@ -76,6 +94,7 @@ export default function ChatTab({
     // scrollHeight excludes the border, and the box is border-box, so add it back
     const border = el.offsetHeight - el.clientHeight;
     el.style.height = `${Math.min(el.scrollHeight + border, 140)}px`;
+    stayAtBottom(); // the message list just changed height
   }, [newChatMessage, replyingTo]);
 
   // Click outside to close mention dropdown
@@ -182,69 +201,67 @@ export default function ChatTab({
     }, 0);
   };
 
-  // Helper to parse message text and render highlighted mentions
-  const renderMessageContent = (text) => {
-    if (!text) return '';
-    const parts = text.split(/(\s+)/);
-    return parts.map((part, index) => {
-      if (part.startsWith('@')) {
-        const match = part.substring(1).match(/^([a-zA-Z0-9_]+)(.*)$/);
-        if (match) {
-          const candidateName = match[1];
-          const punctuation = match[2];
-          const matchedUser = staffUsers.find(u => u.name.toLowerCase() === candidateName.toLowerCase());
-          if (matchedUser) {
-            return (
-              <span key={index}>
-                <span
-                  style={{
-                    background: '#fef3c7',
-                    color: '#d97706',
-                    padding: '2px 6px',
-                    borderRadius: '4px',
-                    fontWeight: 'bold',
-                    border: '1px solid #f59e0b',
-                    fontSize: '0.85rem'
-                  }}
-                >
-                  @{matchedUser.name}
-                </span>
-                {punctuation}
-              </span>
-            );
-          }
-        }
-      }
-      return part;
-    });
-  };
+  const staffNames = React.useMemo(() => staffUsers.map(u => u.name), [staffUsers]);
 
+  // Message text with its links clickable and its mentions highlighted
+  const renderMessageContent = (text) => messageParts(text, staffNames).map((part, index) => {
+    if (part.type === 'link') {
+      return (
+        <a key={index} className="chat-message-link" href={part.href} target="_blank" rel="noopener noreferrer">
+          {part.text}
+        </a>
+      );
+    }
+    if (part.type === 'mention') {
+      return (
+        <span
+          key={index}
+          style={{
+            background: '#fef3c7',
+            color: '#d97706',
+            padding: '2px 6px',
+            borderRadius: '4px',
+            fontWeight: 'bold',
+            border: '1px solid #f59e0b',
+            fontSize: '0.85rem'
+          }}
+        >
+          {part.text}
+        </span>
+      );
+    }
+    return part.text;
+  });
+
+  const sendingRef = useRef(false);
   const sendChatMessage = async (e) => {
     e.preventDefault();
-    if (!newChatMessage.trim() || !selectedChatClient) return;
+    if (!newChatMessage.trim() || !selectedChatClient || sendingRef.current) return;
+    sendingRef.current = true;
 
     // A reply is filed against the client the quoted message belongs to, so it
     // stays with its parent even when the thread mixes brands of one family.
     const targetClientId = replyingTo?.client_id || selectedChatClient.id;
 
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${targetClientId}/chats`, {
+      const res = await authFetch(`/api/clients/${targetClientId}/chats`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: newChatMessage, reply_to_id: replyingTo?.id || null }),
-        credentials: 'include'
+        body: JSON.stringify({ message: newChatMessage, reply_to_id: replyingTo?.id || null })
       });
       const data = await res.json();
       if (res.ok) {
         setNewChatMessage('');
         setReplyingTo(null);
         setShowMentionDropdown(false);
-        fetchChats(selectedChatClient.id);
+        onMessageSent();
       } else {
         showToast(data.error || 'Failed to send message', 'error');
       }
     } catch (err) {
       showToast(err.message, 'error');
+    } finally {
+      sendingRef.current = false;
     }
   };
 
@@ -373,10 +390,10 @@ export default function ChatTab({
             </h3>
 
             {/* Messages container */}
-            <div ref={chatContainerRef} style={{ flexGrow: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '10px', padding: '14px', background: 'rgba(5, 7, 10, 0.65)', borderRadius: '12px', border: '1px solid var(--border-color)', marginBottom: '12px' }}>
+            <div ref={chatContainerRef} onScroll={handleChatScroll} style={{ flexGrow: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '10px', padding: '14px', background: 'rgba(5, 7, 10, 0.65)', borderRadius: '12px', border: '1px solid var(--border-color)', marginBottom: '12px' }}>
               {chatMessages.length === 0 ? (
                 <div style={{ color: 'var(--text-muted)', textAlign: 'center', marginTop: '100px' }}>
-                  No internal chat messages yet. Start the conversation!
+                  {chatLoading ? 'Loading messages…' : 'No internal chat messages yet. Start the conversation!'}
                 </div>
               ) : (
                 chatMessages.map(msg => {
@@ -393,7 +410,7 @@ export default function ChatTab({
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '2px' }}>
                         <div style={{ fontSize: '0.7rem', fontWeight: 'bold', color: isMe ? '#a1a1aa' : 'var(--text-muted)' }}>
-                          {msg.sender_name} {showBrandName && `(${messageClient.name})`} • {new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          {msg.sender_name} {showBrandName && `(${messageClient.name})`} • {chatTime(msg.created_at)}
                         </div>
                         <button
                           type="button"
