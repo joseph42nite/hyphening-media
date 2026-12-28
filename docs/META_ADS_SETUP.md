@@ -38,6 +38,6 @@ Then open the Ads Monitor and press **Sync Meta Ads**. It shows a preview before
     Muse-ing | Rangmanch | Tickets | 26 Dec
     Hyphening | Web Development | Leads | Jan 2027
 
-- The first part decides who the campaign belongs to. Anything unclaimed appears under **Unsorted campaigns**.
+- The first part decides who the campaign belongs to. Anything unclaimed appears under **Unsorted campaigns** on Hyphening Media's page in the Ads Monitor, and on no other client's.
 - The goal `Tickets` or `Sales` keeps a campaign's spend out of cost per lead.
 - Avoid renaming a running campaign: enquiries already recorded keep the old name.

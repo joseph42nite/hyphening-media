@@ -102,15 +102,18 @@ export function dropMovedRows(clientId, source, months, notMine) {
   return removed;
 }
 
-/** Unsorted campaigns in the ad accounts this client uses. */
-export function unsortedFor(client) {
-  const get = db.prepare(`
-    SELECT u.platform, u.external_campaign_id AS campaignId, u.name, u.spend, u.last_month AS lastMonth, u.reason, c.name AS ownerName
+/** Hyphening runs the shared accounts, so the unsorted list shows on its page and no other client's. */
+export function showsUnsorted(clientId) {
+  return !!db.prepare("SELECT 1 FROM crm_clients WHERE id = ? AND name LIKE 'Hyphening Media%'").get(clientId);
+}
+
+/** Unsorted campaigns in every ad account still set on a client. */
+export function allUnsorted() {
+  const inUse = new Set(Object.entries(ACCOUNT_COLUMN).flatMap(([platform, column]) =>
+    db.prepare(`SELECT ${column} AS v FROM crm_clients`).all().map(r => `${platform}:${accountDigits(r.v)}`)));
+  return db.prepare(`
+    SELECT u.platform, u.account_id AS accountId, u.external_campaign_id AS campaignId, u.name, u.spend, u.last_month AS lastMonth, u.reason, c.name AS ownerName
     FROM ads_unsorted_campaigns u LEFT JOIN crm_clients c ON c.id = u.owner_client_id
-    WHERE u.platform = ? AND u.account_id = ? ORDER BY u.spend DESC
-  `);
-  return ['Meta', 'Google'].flatMap(p => {
-    const id = accountDigits(client?.[ACCOUNT_COLUMN[p]]);
-    return id ? get.all(p, id) : [];
-  });
+    ORDER BY u.platform DESC, u.spend DESC
+  `).all().filter(u => inUse.has(`${u.platform}:${u.accountId}`));
 }

@@ -20,7 +20,7 @@ vi.mock('../services/googleAdsClient.js', async (orig) => ({
 
 const { default: db } = await import('../../database.js');
 const { syncClient } = await import('../services/adsSyncWorker.js');
-const { unsortedFor } = await import('../services/campaignNames.js');
+const { allUnsorted } = await import('../services/campaignNames.js');
 
 beforeEach(() => { db.exec('BEGIN'); db.prepare('UPDATE crm_clients SET ads_name_prefix = NULL').run(); });
 afterEach(() => { db.exec('ROLLBACK'); });
@@ -39,6 +39,6 @@ describe('one Google Ads account shared by name', () => {
     const one = (table, id) => db.prepare(`SELECT external_campaign_id AS c FROM ${table} WHERE client_id = ?`).all(id).map(r => r.c);
     expect(one('marketing_ad_groups', muse)).toEqual(['1']);
     expect(one('ads_search_terms', muse)).toEqual(['1']);
-    expect(unsortedFor({ google_ads_customer_id: '5555555555' }).map(u => u.name)).toEqual(['Old video']);
+    expect(allUnsorted().filter(u => u.accountId === '5555555555').map(u => u.name)).toEqual(['Old video']);
   });
 });
