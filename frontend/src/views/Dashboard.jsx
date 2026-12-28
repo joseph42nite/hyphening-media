@@ -94,6 +94,7 @@ export default function Dashboard({ auth, setAuth, showToast }) {
   const isSMM = userRole === 'ops_social_media_manager';
   const isVideoEditor = userRole === 'ops_video_editor';
   // Manual tasks and Outreach: everyone but the video editor login (OUTREACH_ROLES on the server).
+  const isStaff = isAdmin || isSMM || isVideoEditor;
   const canManual = isAdmin || isSMM || userRole === 'cinematographer';
   
   // Tab states. The open page is kept in the URL (?page=seo) so a reload stays
@@ -135,7 +136,8 @@ export default function Dashboard({ auth, setAuth, showToast }) {
   const chatRequestRef = useRef({ clientId: null, number: 0 });
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [notificationPermission, setNotificationPermission] = useState(typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'default');
-  const [unseenCounts, setUnseenCounts] = useState({});
+  const [unseenCounts, setUnseenCounts] = useState({}); // unread messages by parent client id
+  const unreadRequestRef = useRef(0);
   const [clientRecencyOrder, setClientRecencyOrder] = useState([]);
 
   // Per-tab badge counts from /api/notifications/tabs. Replaces the daily
@@ -171,6 +173,32 @@ export default function Dashboard({ auth, setAuth, showToast }) {
       setTabCounts(data.tabs || {});
     } catch {
       // Badges are an affordance; a failed fetch just leaves them as they were.
+    }
+  };
+
+  /** The chat on screen right now, or null. */
+  const viewedChatId = () => (!document.hidden && activeTabRef.current === 'client-workspaces' && selectedChatClientRef.current?.id) || null;
+
+  /**
+   * Unread chat counts from the server; with readUpTo, first mark the chat on
+   * screen as read up to that message. Only the newest answer counts.
+   */
+  const syncUnread = async (readUpTo) => {
+    if (!isStaff) return;
+    const number = ++unreadRequestRef.current;
+    try {
+      const res = await (readUpTo
+        ? authFetch(`/api/clients/${viewedChatId()}/chats/read`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ last_id: readUpTo }),
+        })
+        : authFetch('/api/clients/chats/unread'));
+      if (!res.ok) return;
+      const { unread } = await res.json();
+      if (number === unreadRequestRef.current) setUnseenCounts({ ...unread, [viewedChatId()]: 0 });
+    } catch {
+      // As with the tab badges: the next poll corrects them.
     }
   };
 
@@ -306,8 +334,10 @@ export default function Dashboard({ auth, setAuth, showToast }) {
     } else {
       fetchTabCounts();
     }
+    syncUnread();
     const t = setInterval(() => {
       fetchTabCounts();
+      syncUnread();
       fetchLeadReminders();
     }, 120000);
     return () => { clearInterval(t); };
@@ -341,22 +371,17 @@ export default function Dashboard({ auth, setAuth, showToast }) {
     }
   }, [chatMessages, activeTab, selectedChatClient]);
 
-  // Clear unseen counts when active client or active tab changes
+  // A chat is read once its messages are on screen: page open, browser tab in front.
+  const [pageVisible, setPageVisible] = useState(!document.hidden);
   useEffect(() => {
-    if (selectedChatClient && activeTab === 'client-workspaces') {
-      setUnseenCounts(prev => {
-        const nextCounts = { ...prev, [selectedChatClient.id]: 0 };
-        // Also clear children's unseen counts
-        clients.forEach(child => {
-          if (child.parent_id === selectedChatClient.id) {
-            nextCounts[child.id] = 0;
-          }
-        });
-        return nextCounts;
-      });
-    }
-  }, [selectedChatClient, activeTab, clients]);
-
+    const update = () => setPageVisible(!document.hidden);
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, []);
+  const lastChatId = chatMessages.at(-1)?.id;
+  useEffect(() => {
+    if (lastChatId && viewedChatId()) syncUnread(lastChatId);
+  }, [lastChatId, selectedChatClient?.id, activeTab, pageVisible]);
 
   // Request Notification Permissions on load
   useEffect(() => {
@@ -518,16 +543,8 @@ export default function Dashboard({ auth, setAuth, showToast }) {
           return [effectiveClientId, ...filtered];
         });
 
-        // Increment unseen count if chat is not active
-        const isChatActive = activeTabRef.current === 'client-workspaces' && 
-                             selectedChatClientRef.current && 
-                             selectedChatClientRef.current.id === effectiveClientId;
-        if (!isChatActive) {
-          setUnseenCounts(prev => ({
-            ...prev,
-            [effectiveClientId]: (prev[effectiveClientId] || 0) + 1
-          }));
-        }
+        // On screen it is marked read as it is added; otherwise it is unread
+        if (viewedChatId() !== effectiveClientId) syncUnread();
 
         // Check if the current user was mentioned in the message text
         const isMentioned = auth && 
@@ -571,7 +588,9 @@ export default function Dashboard({ auth, setAuth, showToast }) {
     }, {
       onStatus: (connected) => {
         setSseConnected(connected);
-        if (connected) refreshChat(); // anything sent while the connection was down
+        if (!connected) return;
+        refreshChat(); // anything sent while the connection was down
+        syncUnread();
       },
     });
 
@@ -903,9 +922,8 @@ export default function Dashboard({ auth, setAuth, showToast }) {
   // ---- Sidebar: the pages this role can open, in groups. Badge rules are the
   // ones the old tab row used.
   const today = useToday();
-  const workspaceUnseen = Object.values(unseenCounts).reduce((a, c) => a + (c || 0), 0);
-  // Logins outside the ops team (the API-only login) get Today alone.
-  const isStaff = isAdmin || isSMM || isVideoEditor;
+  const workspaceUnseen = sortedClients.reduce((sum, c) => sum + (unseenCounts[c.id] || 0), 0);
+  // Logins outside the ops team (the API-only login) get Today alone: not isStaff.
   const page = (show, id, label, icon, badge, title) => (show ? { id, label, icon, badge, title } : null);
   const nav = [
     { group: null, items: [page(true, 'today', 'Today', Sun, activeTab === 'today' ? 0 : today.data?.total, 'What is waiting for you today')] },
