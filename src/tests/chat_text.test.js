@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { messageParts, mergeMessages, chatTime } from '../../frontend/src/lib/chatText.js';
+import { messageParts, mergeMessages, applyNewestPage, applyOlderPage, chatTime } from '../../frontend/src/lib/chatText.js';
 
 const links = (text, names) => messageParts(text, names).filter((p) => p.type === 'link').map((p) => p.href);
 const mentions = (text, names) => messageParts(text, names).filter((p) => p.type === 'mention').map((p) => p.text);
@@ -34,6 +34,27 @@ describe('messageParts', () => {
 describe('mergeMessages', () => {
   it('keeps each message once, in order', () => {
     expect(mergeMessages([{ id: 3 }, { id: 1 }], [{ id: 2 }, { id: 3 }]).map((m) => m.id)).toEqual([1, 2, 3]);
+  });
+});
+
+describe('paging', () => {
+  const list = (...ids) => ids.map((id) => ({ id }));
+  const ids = (chat) => chat.messages.map((m) => m.id);
+
+  it('keeps older messages when the newest page reaches back to them', () => {
+    const chat = applyNewestPage({ messages: list(1, 2, 3, 4), hasMore: false }, list(3, 4, 5), true);
+    expect([ids(chat), chat.hasMore]).toEqual([[1, 2, 3, 4, 5], false]);
+  });
+
+  it('starts again from the page rather than hide a gap, keeping a message that just arrived', () => {
+    const chat = applyNewestPage({ messages: list(1, 2, 12), hasMore: false }, list(9, 10, 11), true);
+    expect([ids(chat), chat.hasMore]).toEqual([[9, 10, 11, 12], true]);
+  });
+
+  it('adds an older page only to the chat that asked for it', () => {
+    const chat = { messages: list(5, 6), hasMore: true };
+    expect(ids(applyOlderPage(chat, 5, list(3, 4), true))).toEqual([3, 4, 5, 6]);
+    expect(applyOlderPage(chat, 9, list(7, 8), true)).toBe(chat);
   });
 });
 

@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { API_BASE, authFetch } from '../../api.js';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { authFetch } from '../../api.js';
 import { messageParts, chatTime } from '../../lib/chatText.js';
 
 export default function ChatTab({
@@ -9,6 +9,8 @@ export default function ChatTab({
   setSelectedChatClient,
   chatMessages,
   chatLoading,
+  chatHasMore,
+  onLoadOlder,
   onMessageSent,
   fetchChats,
   tasks,
@@ -76,6 +78,36 @@ export default function ChatTab({
     if (justSent) atBottomRef.current = true;
     stayAtBottom();
   }, [chatMessages]);
+
+  // Older messages go in above, so move the view down by as much as they add
+  const firstMessageRef = useRef(null); // { id, top }
+  useLayoutEffect(() => {
+    const top = (id) => messageRefs.current[id]?.offsetTop;
+    const previous = firstMessageRef.current;
+    const first = chatMessages[0];
+    if (previous && first?.id < previous.id && top(previous.id) !== undefined) {
+      chatContainerRef.current.scrollTop += top(previous.id) - previous.top;
+    }
+    firstMessageRef.current = first ? { id: first.id, top: top(first.id) } : null;
+  }, [chatMessages]);
+
+  // A quoted message that had to be loaded first is jumped to once it is here
+  const pendingJumpRef = useRef(null);
+  useEffect(() => {
+    const id = pendingJumpRef.current;
+    if (id && messageRefs.current[id]) {
+      pendingJumpRef.current = null;
+      scrollToMessage(id, 'auto'); // no long glide past everything just loaded
+    }
+  }, [chatMessages]);
+
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const loadEarlier = async () => {
+    setLoadingOlder(true);
+    await onLoadOlder();
+    setLoadingOlder(false);
+  };
+
   const handleChatScroll = (e) => {
     const el = e.currentTarget;
     atBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
@@ -84,6 +116,7 @@ export default function ChatTab({
   // A reply target only makes sense inside the thread it was picked from
   useEffect(() => {
     setReplyingTo(null);
+    pendingJumpRef.current = null;
   }, [selectedChatClient?.id]);
 
   // Grow the composer with its content instead of scrolling a one-line box
@@ -175,10 +208,15 @@ export default function ChatTab({
   };
 
   // Jump to the message a reply quotes and flash it so it is easy to spot
-  const scrollToMessage = (messageId) => {
+  const scrollToMessage = (messageId, behavior = 'smooth') => {
     const el = messageRefs.current[messageId];
-    if (!el) return;
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (!el) {
+      if (!chatHasMore) return;
+      pendingJumpRef.current = messageId;
+      onLoadOlder(messageId).then(loaded => { if (!loaded) pendingJumpRef.current = null; });
+      return;
+    }
+    el.scrollIntoView({ behavior, block: 'center' });
     setHighlightedMessageId(messageId);
     setTimeout(() => {
       setHighlightedMessageId(prev => (prev === messageId ? null : prev));
@@ -254,7 +292,7 @@ export default function ChatTab({
         setNewChatMessage('');
         setReplyingTo(null);
         setShowMentionDropdown(false);
-        onMessageSent();
+        onMessageSent(data.message);
       } else {
         showToast(data.error || 'Failed to send message', 'error');
       }
@@ -267,11 +305,10 @@ export default function ChatTab({
 
   const updateTaskStatus = async (taskId, newStatus) => {
     try {
-      const res = await fetch(`${API_BASE}/api/tasks/${taskId}/status`, {
+      const res = await authFetch(`/api/tasks/${taskId}/status`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: newStatus }),
-        credentials: 'include'
+        body: JSON.stringify({ status: newStatus })
       });
       if (!res.ok) {
         const data = await res.json();
@@ -310,6 +347,82 @@ export default function ChatTab({
     return task.due_date < todayStr;
   };
 
+  // Kept between renders, so typing doesn't redraw every message
+  const messageList = React.useMemo(() => chatMessages.map(msg => {
+    const isMe = msg.sender_id === auth?.id;
+    const messageClient = clients.find(cl => cl.id === msg.client_id);
+    const showBrandName = messageClient && messageClient.id !== selectedChatClient.id;
+    const isHighlighted = highlightedMessageId === msg.id;
+    return (
+      <div
+        key={msg.id}
+        ref={el => { messageRefs.current[msg.id] = el; }}
+        className={`chat-message-bubble ${isMe ? 'chat-message-me' : 'chat-message-other'}`}
+        style={isHighlighted ? { outline: '3px solid var(--warning)', outlineOffset: '2px' } : undefined}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '2px' }}>
+          <div style={{ fontSize: '0.7rem', fontWeight: 'bold', color: isMe ? '#a1a1aa' : 'var(--text-muted)' }}>
+            {msg.sender_name} {showBrandName && `(${messageClient.name})`} • {chatTime(msg.created_at)}
+          </div>
+          <button
+            type="button"
+            className="chat-reply-btn"
+            onClick={() => startReply(msg)}
+            title="Reply to this message"
+            style={{
+              marginLeft: 'auto',
+              background: 'transparent',
+              border: 'none',
+              padding: '0 2px',
+              cursor: 'pointer',
+              fontSize: '0.7rem',
+              fontWeight: 'bold',
+              textTransform: 'uppercase',
+              color: isMe ? '#a1a1aa' : 'var(--text-muted)'
+            }}
+          >
+            ↩ Reply
+          </button>
+        </div>
+
+        {msg.reply_to_id && (
+          <div
+            onClick={() => scrollToMessage(msg.reply_to_id)}
+            title="Go to the quoted message"
+            style={{
+              borderLeft: `3px solid ${isMe ? '#a1a1aa' : '#000'}`,
+              background: isMe ? 'rgba(255,255,255,0.12)' : '#f4f4f5',
+              borderRadius: '4px',
+              padding: '4px 8px',
+              marginBottom: '6px',
+              cursor: 'pointer',
+              opacity: 0.9
+            }}
+          >
+            <div style={{ fontSize: '0.68rem', fontWeight: 'bold' }}>
+              {msg.reply_to_sender_name || 'Deleted message'}
+            </div>
+            <div style={{
+              fontSize: '0.75rem',
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
+              display: '-webkit-box',
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: 'vertical',
+              overflow: 'hidden'
+            }}>
+              {msg.reply_to_message || 'This message is no longer available'}
+            </div>
+          </div>
+        )}
+
+        <div style={{ fontWeight: '500', fontSize: '0.9rem', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: '1.4' }}>
+          {renderMessageContent(msg.message)}
+        </div>
+      </div>
+    );
+  }), [chatMessages, chatHasMore, clients, selectedChatClient, highlightedMessageId, staffNames, auth]);
+
   return (
     <div className="workspace-layout">
       {/* Left Bento: Client selector */}
@@ -342,12 +455,7 @@ export default function ChatTab({
             >
               <span>{c.parent_name ? `${c.parent_name} - ${c.name}` : c.name}</span>
               {(() => {
-                let totalUnseen = unseenCounts[c.id] || 0;
-                clients.forEach(child => {
-                  if (child.parent_id === c.id) {
-                    totalUnseen += unseenCounts[child.id] || 0;
-                  }
-                });
+                const totalUnseen = unseenCounts[c.id] || 0; // brands included
                 if (totalUnseen > 0) {
                   return (
                     <span style={{
@@ -390,86 +498,20 @@ export default function ChatTab({
             </h3>
 
             {/* Messages container */}
-            <div ref={chatContainerRef} onScroll={handleChatScroll} style={{ flexGrow: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '10px', padding: '14px', background: 'rgba(5, 7, 10, 0.65)', borderRadius: '12px', border: '1px solid var(--border-color)', marginBottom: '12px' }}>
+            <div ref={chatContainerRef} onScroll={handleChatScroll} style={{ flexGrow: 1, overflowY: 'auto', overflowAnchor: 'none', display: 'flex', flexDirection: 'column', gap: '10px', padding: '14px', background: 'rgba(5, 7, 10, 0.65)', borderRadius: '12px', border: '1px solid var(--border-color)', marginBottom: '12px' }}>
               {chatMessages.length === 0 ? (
                 <div style={{ color: 'var(--text-muted)', textAlign: 'center', marginTop: '100px' }}>
                   {chatLoading ? 'Loading messages…' : 'No internal chat messages yet. Start the conversation!'}
                 </div>
               ) : (
-                chatMessages.map(msg => {
-                  const isMe = msg.sender_id === auth?.id;
-                  const messageClient = clients.find(cl => cl.id === msg.client_id);
-                  const showBrandName = messageClient && messageClient.id !== selectedChatClient.id;
-                  const isHighlighted = highlightedMessageId === msg.id;
-                  return (
-                    <div
-                      key={msg.id}
-                      ref={el => { messageRefs.current[msg.id] = el; }}
-                      className={`chat-message-bubble ${isMe ? 'chat-message-me' : 'chat-message-other'}`}
-                      style={isHighlighted ? { outline: '3px solid var(--warning)', outlineOffset: '2px' } : undefined}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '2px' }}>
-                        <div style={{ fontSize: '0.7rem', fontWeight: 'bold', color: isMe ? '#a1a1aa' : 'var(--text-muted)' }}>
-                          {msg.sender_name} {showBrandName && `(${messageClient.name})`} • {chatTime(msg.created_at)}
-                        </div>
-                        <button
-                          type="button"
-                          className="chat-reply-btn"
-                          onClick={() => startReply(msg)}
-                          title="Reply to this message"
-                          style={{
-                            marginLeft: 'auto',
-                            background: 'transparent',
-                            border: 'none',
-                            padding: '0 2px',
-                            cursor: 'pointer',
-                            fontSize: '0.7rem',
-                            fontWeight: 'bold',
-                            textTransform: 'uppercase',
-                            color: isMe ? '#a1a1aa' : 'var(--text-muted)'
-                          }}
-                        >
-                          ↩ Reply
-                        </button>
-                      </div>
-
-                      {msg.reply_to_id && (
-                        <div
-                          onClick={() => scrollToMessage(msg.reply_to_id)}
-                          title="Go to the quoted message"
-                          style={{
-                            borderLeft: `3px solid ${isMe ? '#a1a1aa' : '#000'}`,
-                            background: isMe ? 'rgba(255,255,255,0.12)' : '#f4f4f5',
-                            borderRadius: '4px',
-                            padding: '4px 8px',
-                            marginBottom: '6px',
-                            cursor: 'pointer',
-                            opacity: 0.9
-                          }}
-                        >
-                          <div style={{ fontSize: '0.68rem', fontWeight: 'bold' }}>
-                            {msg.reply_to_sender_name || 'Deleted message'}
-                          </div>
-                          <div style={{
-                            fontSize: '0.75rem',
-                            whiteSpace: 'pre-wrap',
-                            wordBreak: 'break-word',
-                            display: '-webkit-box',
-                            WebkitLineClamp: 2,
-                            WebkitBoxOrient: 'vertical',
-                            overflow: 'hidden'
-                          }}>
-                            {msg.reply_to_message || 'This message is no longer available'}
-                          </div>
-                        </div>
-                      )}
-
-                      <div style={{ fontWeight: '500', fontSize: '0.9rem', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: '1.4' }}>
-                        {renderMessageContent(msg.message)}
-                      </div>
-                    </div>
-                  );
-                })
+                <>
+                  {chatHasMore && (
+                    <button type="button" className="btn" disabled={loadingOlder} onClick={loadEarlier} style={{ alignSelf: 'center', flexShrink: 0, padding: '6px 14px', fontSize: '0.75rem' }}>
+                      {loadingOlder ? 'Loading…' : 'Load earlier messages'}
+                    </button>
+                  )}
+                  {messageList}
+                </>
               )}
             </div>
 
@@ -644,11 +686,10 @@ export default function ChatTab({
                               onChange={async (e) => {
                                 const val = e.target.value ? parseInt(e.target.value) : null;
                                 try {
-                                  const res = await fetch(`${API_BASE}/api/tasks/${task.id}`, {
+                                  const res = await authFetch(`/api/tasks/${task.id}`, {
                                     method: 'PATCH',
                                     headers: { 'Content-Type': 'application/json' },
-                                    body: JSON.stringify({ assigned_to: val }),
-                                    credentials: 'include'
+                                    body: JSON.stringify({ assigned_to: val })
                                   });
                                   if (res.ok) {
                                     showToast('Task assigned successfully', 'success');

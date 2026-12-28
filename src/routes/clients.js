@@ -15,6 +15,7 @@ import {
   saveCredential, getCredentialStatus, testCredential, buildBlogConfig, KeyMissingError,
 } from '../services/blogPipeline.js';
 import { countryOptions } from '../../scripts/lib/countries.mjs';
+import { unreadChats, markChatRead } from '../services/chatReads.js';
 import { getGoogleAccess, checkGoogleAccess, markGbpInviteSent } from '../services/googleAccess.js';
 
 const CLIENT_GROUPS = ['healthcare', 'b2b_saas', 'b2b_services', 'consumer_local', 'ecommerce'];
@@ -276,9 +277,39 @@ router.patch('/:id', authorize('admin'), (req, res) => {
   }
 });
 
+/** GET /api/clients/chats/unread: { unread: { [client id]: count } } for the chats you can open. */
+router.get('/chats/unread', (req, res) => {
+  try {
+    res.json({ unread: unreadChats(req.user) });
+  } catch (err) {
+    console.error('[CLIENTS] Unread chats error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+/** POST /api/clients/:id/chats/read { last_id }: you have read this chat up to that message. */
+router.post('/:id/chats/read', (req, res) => {
+  try {
+    const lastId = req.body?.last_id;
+    if (!Number.isSafeInteger(lastId) || lastId < 1) return res.status(400).json({ error: 'last_id must be a message id' });
+    const client = db.prepare('SELECT id, parent_id FROM crm_clients WHERE id = ?').get(req.params.id);
+    if (!client) return res.status(404).json({ error: 'Client not found' });
+    // It only moves your own mark, and the counts returned cover only chats you can open.
+    markChatRead(req.user.id, client.parent_id || client.id, lastId);
+    res.json({ unread: unreadChats(req.user) });
+  } catch (err) {
+    console.error('[CLIENTS] Mark chat read error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 /**
  * GET /api/clients/:id/chats
- * Retrieve chat messages for a specific client (including parent/child family).
+ * Retrieve chat messages for a specific client (including parent/child family), oldest first.
+ *   ?limit=50   only the newest 50
+ *   &before=ID  only messages older than this one
+ *   ?from=ID    everything from this message on, whatever the limit
+ * has_more says whether older messages exist. Without a limit it sends them all.
  */
 router.get('/:id/chats', (req, res) => {
   try {
@@ -299,6 +330,11 @@ router.get('/:id/chats', (req, res) => {
       }
     }
 
+    const { limit, before, from } = req.query;
+    if ([limit, before, from].some(v => v !== undefined && !/^[1-9]\d{0,14}$/.test(v))) {
+      return res.status(400).json({ error: 'limit, before and from must be whole numbers' });
+    }
+
     const placeholders = clientIds.map(() => '?').join(', ');
     // The self-join carries the quoted message along with the reply, so the UI can
     // render the quote without a second round trip per message.
@@ -306,9 +342,18 @@ router.get('/:id/chats', (req, res) => {
       `SELECT m.*, r.sender_name AS reply_to_sender_name, r.message AS reply_to_message
        FROM internal_chat_messages m
        LEFT JOIN internal_chat_messages r ON r.id = m.reply_to_id
-       WHERE m.client_id IN (${placeholders}) ORDER BY m.created_at ASC`
-    ).all(...clientIds);
-    res.json({ chats });
+       WHERE m.client_id IN (${placeholders}) AND m.id < ? AND m.id >= ?
+       ORDER BY m.id DESC LIMIT ?`
+    ).all(
+      ...clientIds,
+      before ? Number(before) : Number.MAX_SAFE_INTEGER,
+      from ? Number(from) : 0,
+      limit && !from ? Math.min(Number(limit), 200) : -1, // -1: no limit
+    ).reverse();
+    const hasMore = chats.length > 0 && !!db.prepare(
+      `SELECT 1 FROM internal_chat_messages WHERE client_id IN (${placeholders}) AND id < ? LIMIT 1`
+    ).get(...clientIds, chats[0].id);
+    res.json({ chats, has_more: hasMore });
   } catch (err) {
     console.error('[CLIENTS] Get chats error:', err);
     res.status(500).json({ error: 'Internal server error' });
