@@ -258,12 +258,17 @@ export async function testMailbox(clientId, mailboxId) {
 const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const htmlLines = (s) => escapeHtml(s).replace(/https?:\/\/[^\s<]*[^\s<.,;:!?)]/g, (u) => `<a href="${u}" style="color:#1a56db">${u}</a>`).replace(/\n/g, '<br>');
 
-/** The email's words in Arial, kept as plain as a typed one: no images, no tracking. The footer under the sender's name is smaller. */
-export function emailHtml(body, footer) {
+/**
+ * The email's words in Arial, kept as plain as a typed one: no images, no tracking. The footer under the sender's name is smaller.
+ * `note` is a shaded box above the signature: its first line is bold. A table, because Outlook ignores padding on a div.
+ */
+export function emailHtml(body, footer, note = '') {
   const [name, ...rest] = footer.split('\n');
   const paras = String(body).replace(/\r\n/g, '\n').trim().split(/\n{2,}/).map((p) => `<p style="margin:0 0 14px">${htmlLines(p)}</p>`).join('\n');
+  const [lead, ...more] = note.split('\n');
+  const box = note && `\n<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 14px"><tr><td bgcolor="#fff4cc" style="background:#fff4cc;border-left:4px solid #e0a800;padding:10px 14px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#222222"><strong>${htmlLines(lead)}</strong>${more.length ? `<br>${htmlLines(more.join('\n'))}` : ''}</td></tr></table>`;
   return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#222222">
-${paras}
+${paras}${box}
 <p style="margin:20px 0 0">${htmlLines(name)}</p>
 <p style="margin:2px 0 0;font-size:12px;color:#666666">${htmlLines(rest.join('\n'))}</p>
 </div>`;

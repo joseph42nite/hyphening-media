@@ -28,7 +28,7 @@ import crypto from 'crypto';
 import db from '../../database.js';
 import { getOutboundSettings, normDomain, normEmail, phraseHits, recordEvent, sendBlock } from './coldOutbound.js';
 import { meetingEmails, phonesIn } from './outboundAlerts.js';
-import { inviteUid, meetingIcs, meetingWhen, MEETING_HOW } from './outboundMeeting.js';
+import { INVITE_NOTE, inviteUid, meetingIcs, meetingWhen, MEETING_HOW } from './outboundMeeting.js';
 import { emailHtml, forcedDryRun, isDryRun, logMessage, openTransport } from './outboundTitan.js';
 
 const IST_MS = 330 * 60 * 1000;
@@ -381,7 +381,8 @@ export async function sendReply(clientId, replyId, { body: edited } = {}, by = '
   const meeting = row.book_at ? { at: row.book_at, minutes: hours.minutes, how: hours.how, place: hours.place || null, phone } : null;
   const company = db.prepare('SELECT name FROM crm_clients WHERE id = ?').get(clientId).name;
   const footer = signature(clientId, box);
-  const text = `${body}\n\n${footer}`;
+  const note = meeting ? INVITE_NOTE : '';
+  const text = [body, note, footer].filter(Boolean).join('\n\n');
   const subject = `Re: ${String(incoming.subject || '').replace(/^(re:\s*)+/i, '') || company}`;
   const references = db.prepare("SELECT message_id FROM outbound_messages WHERE lead_id = ? AND message_id IS NOT NULL AND kind IN ('sent', 'reply') ORDER BY id").all(lead.id).map((m) => m.message_id);
   const log = { client_id: clientId, lead_id: lead.id, mailbox_id: box.id, direction: 'out', subject, body: text, created_at: sqlTime(now) };
@@ -390,7 +391,7 @@ export async function sendReply(clientId, replyId, { body: edited } = {}, by = '
   try {
     const t = await openTransport(box);
     const info = await t.sendMail({
-      from: `"${box.from_name.replace(/"/g, '')}" <${box.email}>`, to, subject, text, html: emailHtml(body, footer), messageId, inReplyTo: incoming.message_id, references,
+      from: `"${box.from_name.replace(/"/g, '')}" <${box.email}>`, to, subject, text, html: emailHtml(body, footer, note), messageId, inReplyTo: incoming.message_id, references,
       ...(meeting ? { icalEvent: { method: 'REQUEST', filename: 'invite.ics', content: meetingIcs({
         uid: inviteUid(lead.id, held, normDomain(box.email)), sequence: row.id, title: `${lead.company} and ${company}`, meeting,
         description: [MEETING_HOW[meeting.how], phone && meeting.how === 'phone' ? `We will call ${phone}` : meeting.place].filter(Boolean).join('\n'),

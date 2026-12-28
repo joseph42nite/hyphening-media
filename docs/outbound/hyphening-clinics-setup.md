@@ -130,6 +130,7 @@ Every real reply is emailed to Deepanjan and Joseph, usually within 5 minutes, a
 **Letting Claude answer.** In Outbound → Settings → Answers and meeting times, set the weekly meeting hours and turn on drafting. Claude then drafts an answer to each reply and offers only free times from those hours. With drafting on, you approve each one. With "Send automatically" on, the answers it is sure of go out by themselves after 10 minutes, and the rest wait for you. When a clinic accepts a time, that email books the meeting, sends them the invite and tells the team.
 
 - Drafting runs on the Mac, so it waits while the Mac is asleep. Your own calendar is not read: keep the meeting hours free.
+- An email that books a call gets a highlighted box above the signature, asking them to press Yes on the calendar invite and saying where it is.
 - When the clinic presses Yes on the calendar invite, they get a short "that's confirmed" email. From 9 am on the day of the call they get a reminder, unless it was booked that same day or they wrote again after booking. Both have fixed wording and need no approval. The lead shows what was sent.
 - The team gets its own calendar invite for each booking. If one doesn't appear in Google Calendar, press Yes on it, and set Google Calendar → Settings → Event settings → Add invitations to my calendar to "From everyone".
 - If you answer from your own inbox, first choose "I'll take this one" on the lead, so they don't get two answers.
