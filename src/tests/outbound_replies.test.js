@@ -180,6 +180,8 @@ describe('approving', () => {
     expect(m.references).toHaveLength(2);
     expect(m.text).toMatch(/Joe, Partner\n/);
     expect(m.icalEvent).toBeUndefined();
+    expect(m.html).not.toContain('<table');
+    expect(m.text).not.toContain('One last step');
     expect(titan.sentToday(mb, NOW)).toBe(before);
     expect((await rp.sendReply(c, row.id, {}, 'joe', NOW)).status).toBe(409);
     expect(mail).toHaveBeenCalledTimes(1);
@@ -190,7 +192,10 @@ describe('approving', () => {
     const { row } = draft(c, lead.id, { body: '{{meeting}} works.', book_at: TUE_11 });
     expect((await rp.sendReply(c, row.id, { body: 'See you soon' }, 'joe', NOW)).status).toBe(400);
     expect(await rp.sendReply(c, row.id, {}, 'joe', NOW)).toMatchObject({ status: 200, booked: 'Tue 19 Jan 2027, 11:00 am' });
-    const { icalEvent } = mail.mock.calls[0][0];
+    const { icalEvent, text, html } = mail.mock.calls[0][0];
+    // The highlighted box: after the answer, before the signature, in both versions.
+    for (const part of [text, html]) expect(part).toMatch(/works\.[\s\S]*One last step: please press ("|&quot;)Yes\1 on the calendar invite\.[\s\S]*at the top of this email[\s\S]*Joe, Partner/);
+    expect(html).toContain('bgcolor="#fff4cc"');
     expect(icalEvent.method).toBe('REQUEST');
     const ics = icalEvent.content.replace(/\r\n /g, '');
     expect(ics).toContain('DTSTART:20270119T053000Z');

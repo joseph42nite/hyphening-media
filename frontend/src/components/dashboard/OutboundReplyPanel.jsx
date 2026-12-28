@@ -76,7 +76,7 @@ export default function OutboundReplyPanel({ lead, isAdmin, busy, act, post, sho
           {d.auto_send_at && <p style={{ margin: '0 0 8px', fontSize: '0.9rem', color: TONE.info }}>This goes out on its own after {when(d.auto_send_at)}, between 9 am and 8 pm. To change it, hold it first.</p>}
           <textarea id={`draft${d.id}`} className="form-control" rows={Math.min(14, Math.max(6, body.split('\n').length + 2))} style={{ lineHeight: 1.6 }} readOnly={!canAct || !!d.auto_send_at} value={body} onChange={e => setBody(e.target.value)} />
           <p style={{ ...muted, margin: '6px 0 0' }}>Your name and company are added below it.</p>
-          {d.book && <p style={{ margin: '8px 0 0', fontSize: '0.9rem', color: TONE.ok }}>Sending this books {d.book} (India time) and sends them a calendar invite.</p>}
+          {d.book && <p style={{ margin: '8px 0 0', fontSize: '0.9rem', color: TONE.ok }}>Sending this books {d.book} (India time) and sends them a calendar invite. A highlighted note asking them to press Yes on it is added above the signature.</p>}
           {d.reason && <p style={{ margin: '8px 0 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Claude's note: {d.reason}</p>}
           {d.error && <p style={{ margin: '8px 0 0', fontSize: '0.85rem', color: TONE.bad }}>{d.error}</p>}
         </div>

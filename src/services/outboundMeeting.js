@@ -5,6 +5,8 @@
  */
 
 const IST_MS = 330 * 60 * 1000;
+/** Goes in every email that carries a prospect's invite, so they see what to press and where. */
+export const INVITE_NOTE = 'One last step: please press "Yes" on the calendar invite.\nIn Gmail, it\'s at the top of this email. In other apps, open the attached invite.ics.';
 export const MEETING_HOW = { phone: 'Phone call', video: 'Video call', visit: 'Visit' };
 const clip = (v, max) => String(v ?? '').trim().slice(0, max);
 
