@@ -2,6 +2,8 @@
  * Reads campaign results from Meta's Marketing API. Read-only: every call here
  * is a GET, and the token should hold `ads_read` and nothing more.
  *
+ * Leads from Meta's own forms use a second token, META_LEADS_ACCESS_TOKEN.
+ *
  * META_ADS_ACCESS_TOKEN lives in the server's .env. It goes in a header, never
  * in the address, and is stripped from any error that is logged or shown.
  */
@@ -14,6 +16,10 @@ const TIMEOUT_MS = 30_000;
 const token = () => (process.env.META_ADS_ACCESS_TOKEN || '').trim();
 export const metaConfigured = () => !!token();
 
+// A second token, so the one above can go on reading numbers only.
+const leadsToken = () => (process.env.META_LEADS_ACCESS_TOKEN || '').trim();
+export const metaLeadsConfigured = () => !!leadsToken();
+
 /** Meta's error code, as the setup step that is actually missing. */
 export function explainMetaError(status, body) {
   const code = body?.error?.code;
@@ -25,8 +31,7 @@ export function explainMetaError(status, body) {
   return null;
 }
 
-async function graph(path, params) {
-  const secret = token();
+async function graph(path, params, secret = token()) {
   if (!secret) throw new Error('No Meta token on the server. Add META_ADS_ACCESS_TOKEN to .env and restart.');
   const res = await fetch(`https://graph.facebook.com/${VERSION}/${path}?${new URLSearchParams(params)}`, {
     headers: { Authorization: `Bearer ${secret}` },
@@ -69,6 +74,54 @@ export function actionValue(list, types) {
 
 const LEAD_TYPES = ['lead', 'offsite_conversion.fb_pixel_lead', 'onsite_conversion.lead_grouped'];
 const PURCHASE_TYPES = ['omni_purchase', 'purchase', 'offsite_conversion.fb_pixel_purchase'];
+
+const NO_LEADS_TOKEN = 'No Meta leads token on the server. Add META_LEADS_ACCESS_TOKEN to .env and restart.';
+
+/** Every page of a list, read with the leads token. */
+async function leadPages(path, params) {
+  const secret = leadsToken();
+  if (!secret) throw new Error(NO_LEADS_TOKEN);
+  const rows = [];
+  let after = null;
+  do {
+    let page;
+    try {
+      page = await graph(path, { ...params, ...(after ? { after } : {}) }, secret);
+    } catch (err) {
+      // The shared hints name the other token and its one permission.
+      throw new Error(err.message
+        .replace('update META_ADS_ACCESS_TOKEN', 'update META_LEADS_ACCESS_TOKEN')
+        .replace(/^.*?(ads_read permission\.|Check both\.)/, "The Meta leads token can't read these leads. Check its ad account, Page and lead permissions (docs/META_ADS_SETUP.md)."));
+    }
+    rows.push(...(page.data || []));
+    const next = page.paging?.next ? page.paging.cursors?.after : null;
+    after = next && next !== after ? next : null;
+  } while (after);
+  return rows;
+}
+
+/** Ads that collect leads in Meta's own form, rather than on a website. */
+export async function getMetaFormAds(accountId) {
+  const rows = await leadPages(`${act(accountId)}/ads`, {
+    fields: 'id,name,effective_status,updated_time,campaign{id,name},adset{destination_type}', limit: '100',
+  });
+  return rows.filter(r => /ON_AD|LEAD/.test(r.adset?.destination_type || '')).map(r => ({
+    id: String(r.id),
+    name: r.name || null,
+    active: r.effective_status === 'ACTIVE',
+    updated: r.updated_time,
+    campaignId: String(r.campaign?.id || ''),
+    campaignName: r.campaign?.name || '',
+  }));
+}
+
+/** One ad's leads since a Unix time: [{ id, created_time, field_data }]. */
+export function getAdLeads(adId, since) {
+  return leadPages(`${adId}/leads`, {
+    fields: 'id,created_time,field_data', limit: '100',
+    filtering: JSON.stringify([{ field: 'time_created', operator: 'GREATER_THAN', value: since }]),
+  });
+}
 
 /** One row per campaign per calendar month. Clicks are link clicks, so they compare with Google's. */
 export async function getMetaCampaignMonths(accountId, { since, until }) {

@@ -7,6 +7,7 @@ import { runMetricSyncWorker } from './metricSyncWorker.js';
 import { runDailyCommentSync } from './dailyCommentSync.js';
 import { runDailyAdsWatch, runWeeklyAdsSweep } from './adsScheduler.js';
 import { syncAllClients } from './adsSyncWorker.js';
+import { runMetaLeadsTick } from './metaLeads.js';
 import { getMode } from './automationMode.js';
 import { runMonthEnd } from './seoMonthly.js';
 import { runMonthlyKeywords } from './keywordPlan.js';
@@ -89,6 +90,13 @@ export function initScheduler() {
     if (getMode('ads') !== 'auto') return;
     console.log('[SCHEDULER] Running daily Google and Meta ads sync...');
     syncAllClients({ monthsBack: 3 }).catch(err => console.error('[SCHEDULER] Ads sync failed:', err.message));
+  });
+
+  // Leads from Meta's own ad forms, every 10 minutes, only for clients whose own
+  // switch is on. Not tied to Ads Auto, which would also start paid AI runs.
+  cron.schedule('*/10 * * * *', () => {
+    if (process.env.NODE_APP_INSTANCE && process.env.NODE_APP_INSTANCE !== '0') return;
+    runMetaLeadsTick().catch(err => console.error('[SCHEDULER] Meta leads failed:', err.message));
   });
 
   // Ads anomaly watch — 6:30 AM daily, so a break that happened overnight is
