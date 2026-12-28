@@ -278,7 +278,11 @@ router.patch('/:id', authorize('admin'), (req, res) => {
 
 /**
  * GET /api/clients/:id/chats
- * Retrieve chat messages for a specific client (including parent/child family).
+ * Retrieve chat messages for a specific client (including parent/child family), oldest first.
+ *   ?limit=50   only the newest 50
+ *   &before=ID  only messages older than this one
+ *   ?from=ID    everything from this message on, whatever the limit
+ * has_more says whether older messages exist. Without a limit it sends them all.
  */
 router.get('/:id/chats', (req, res) => {
   try {
@@ -299,6 +303,11 @@ router.get('/:id/chats', (req, res) => {
       }
     }
 
+    const { limit, before, from } = req.query;
+    if ([limit, before, from].some(v => v !== undefined && !/^[1-9]\d{0,14}$/.test(v))) {
+      return res.status(400).json({ error: 'limit, before and from must be whole numbers' });
+    }
+
     const placeholders = clientIds.map(() => '?').join(', ');
     // The self-join carries the quoted message along with the reply, so the UI can
     // render the quote without a second round trip per message.
@@ -306,9 +315,18 @@ router.get('/:id/chats', (req, res) => {
       `SELECT m.*, r.sender_name AS reply_to_sender_name, r.message AS reply_to_message
        FROM internal_chat_messages m
        LEFT JOIN internal_chat_messages r ON r.id = m.reply_to_id
-       WHERE m.client_id IN (${placeholders}) ORDER BY m.created_at ASC`
-    ).all(...clientIds);
-    res.json({ chats });
+       WHERE m.client_id IN (${placeholders}) AND m.id < ? AND m.id >= ?
+       ORDER BY m.id DESC LIMIT ?`
+    ).all(
+      ...clientIds,
+      before ? Number(before) : Number.MAX_SAFE_INTEGER,
+      from ? Number(from) : 0,
+      limit && !from ? Math.min(Number(limit), 200) : -1, // -1: no limit
+    ).reverse();
+    const hasMore = chats.length > 0 && !!db.prepare(
+      `SELECT 1 FROM internal_chat_messages WHERE client_id IN (${placeholders}) AND id < ? LIMIT 1`
+    ).get(...clientIds, chats[0].id);
+    res.json({ chats, has_more: hasMore });
   } catch (err) {
     console.error('[CLIENTS] Get chats error:', err);
     res.status(500).json({ error: 'Internal server error' });

@@ -14,7 +14,7 @@ import ScriptTrackerTab from '../components/dashboard/ScriptTrackerTab.jsx';
 import MarketingDataTab from '../components/dashboard/MarketingDataTab.jsx';
 import AuditLogsTab from '../components/dashboard/AuditLogsTab.jsx';
 import ChatTab from '../components/dashboard/ChatTab.jsx';
-import { mergeMessages } from '../lib/chatText.js';
+import { mergeMessages, applyNewestPage, applyOlderPage } from '../lib/chatText.js';
 import ContentModal from '../components/dashboard/ContentModal.jsx';
 import BlogTab from '../components/dashboard/BlogTab.jsx';
 import BlogMonitorTab from '../components/dashboard/BlogMonitorTab.jsx';
@@ -72,6 +72,8 @@ function TabBadge({ count }) {
   );
 }
 
+const CHAT_PAGE = 50; // messages loaded at a time
+
 export default function Dashboard({ auth, setAuth, showToast }) {
   const navigate = useNavigate();
   
@@ -124,7 +126,11 @@ export default function Dashboard({ auth, setAuth, showToast }) {
 
   // Chat state
   const [selectedChatClient, setSelectedChatClient] = useState(null);
-  const [chatMessages, setChatMessages] = useState([]);
+  const [chat, setChat] = useState({ messages: [], hasMore: false });
+  const chatMessages = chat.messages;
+  const chatRef = useRef(chat);
+  chatRef.current = chat;
+  const loadingOlderRef = useRef(false);
   const [chatLoading, setChatLoading] = useState(false);
   const chatRequestRef = useRef({ clientId: null, number: 0 });
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -497,9 +503,7 @@ export default function Dashboard({ auth, setAuth, showToast }) {
 
         // Do not notify if the message is from ourselves
         if (auth && data.message.sender_id === auth.id) {
-          if (selectedChatClientRef.current && selectedChatClientRef.current.id === effectiveClientId) {
-            setChatMessages(prev => mergeMessages(prev, [data.message]));
-          }
+          addToOpenChat(data.message);
           // Move to the top of recency list
           setClientRecencyOrder(prev => {
             const filtered = prev.filter(id => id !== effectiveClientId);
@@ -550,7 +554,7 @@ export default function Dashboard({ auth, setAuth, showToast }) {
         triggerSystemNotification(notificationTitle, notificationBody);
 
         if (selectedChatClientRef.current && selectedChatClientRef.current.id === effectiveClientId) {
-          setChatMessages(prev => mergeMessages(prev, [data.message]));
+          addToOpenChat(data.message);
           if (isMentioned) {
             showToast(`🔔 ${data.message.sender_name} mentioned you in active chat!`, 'warning');
           } else {
@@ -628,24 +632,55 @@ export default function Dashboard({ auth, setAuth, showToast }) {
     const number = ++request.number;
     if (request.clientId !== clientId) {
       request.clientId = clientId;
-      setChatMessages([]);
+      setChat({ messages: [], hasMore: false });
       setChatLoading(true);
     }
     // Only the newest request counts, so a slow answer can't replace the open chat.
     const isNewest = () => number === request.number;
     try {
-      const res = await authFetch(`/api/clients/${clientId}/chats`);
+      const res = await authFetch(`/api/clients/${clientId}/chats?limit=${CHAT_PAGE}`);
       const data = await res.json();
       if (!isNewest()) return;
       if (!res.ok) throw new Error(data.error);
       // Merged, because a live message can arrive while this was loading.
-      setChatMessages(prev => mergeMessages(prev, data.chats || []));
+      setChat(prev => applyNewestPage(prev, data.chats || [], !!data.has_more));
     } catch (err) {
       console.error('Error fetching chats:', err);
       if (isNewest()) showToast(`Could not load the chat: ${err.message}`, 'error');
     } finally {
       if (isNewest()) setChatLoading(false);
     }
+  };
+
+  /**
+   * Load the page before the oldest message shown, or everything back to
+   * untilId when a quoted message is further up. Resolves true once added.
+   */
+  const loadOlderChats = async (untilId) => {
+    const clientId = selectedChatClientRef.current?.id;
+    const before = chatRef.current.messages[0]?.id;
+    if (!clientId || !before || loadingOlderRef.current) return false;
+    loadingOlderRef.current = true;
+    try {
+      const range = untilId ? `from=${untilId}` : `limit=${CHAT_PAGE}`;
+      const res = await authFetch(`/api/clients/${clientId}/chats?before=${before}&${range}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      setChat(prev => applyOlderPage(prev, before, data.chats, data.has_more));
+      return true;
+    } catch (err) {
+      showToast(`Could not load earlier messages: ${err.message}`, 'error');
+      return false;
+    } finally {
+      loadingOlderRef.current = false;
+    }
+  };
+
+  /** Show a message straight away if it belongs to the open chat (a parent's chat includes its brands). */
+  const addToOpenChat = (message) => {
+    const from = (clientsRef.current || []).find(c => c.id === message.client_id);
+    if (selectedChatClientRef.current?.id !== (from?.parent_id || message.client_id)) return;
+    setChat(prev => ({ ...prev, messages: mergeMessages(prev.messages, [message]) }));
   };
 
   /** Load the open chat again, whichever it is by now. */
@@ -961,7 +996,9 @@ export default function Dashboard({ auth, setAuth, showToast }) {
             setSelectedChatClient={setSelectedChatClient}
             chatMessages={chatMessages}
             chatLoading={chatLoading}
-            onMessageSent={refreshChat}
+            chatHasMore={chat.hasMore}
+            onLoadOlder={loadOlderChats}
+            onMessageSent={addToOpenChat}
             fetchChats={fetchChats}
             tasks={tasks}
             fetchTasks={fetchTasks}
