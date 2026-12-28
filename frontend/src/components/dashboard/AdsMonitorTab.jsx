@@ -152,6 +152,7 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
   const [showNotConnected, setShowNotConnected] = useState(false);
   const [googleAds, setGoogleAds] = useState(null);
   const [metaAds, setMetaAds] = useState(null);
+  const [metaLeads, setMetaLeads] = useState(null);
   const [naming, setNaming] = useState({ prefix: null, byName: [], unsorted: [] });
   const [showMetaHelp, setShowMetaHelp] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -200,6 +201,7 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
         setMonthsAvailable(data.monthsAvailable || []);
         setGoogleAds(data.googleAds || null);
         setMetaAds(data.metaAds || null);
+        setMetaLeads(data.metaLeads || null);
         setNaming({ prefix: data.namePrefix || null, byName: data.byName || [], unsorted: data.unsortedCampaigns || [] });
         setFocusMonth(data.focusMonth || null);
         // Hydrated from the database, not from this component's memory, so a
@@ -663,6 +665,18 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
             </div>
           )}
 
+          {metaAds?.configured && metaLeads && (
+            <MetaLeadsPanel
+              key={selectedClientId}
+              clientId={selectedClientId}
+              state={metaLeads}
+              isAdmin={isAdmin}
+              showToast={showToast}
+              onState={setMetaLeads}
+              onImported={() => fetchClient(selectedClientId, focusMonth)}
+            />
+          )}
+
           <NamedResults rows={naming.byName} month={focusMonth} />
           <UnsortedCampaigns rows={naming.unsorted} />
 
@@ -1107,6 +1121,73 @@ function NamedResults({ rows, month }) {
       <div style={{ marginTop: 8, fontSize: '0.73rem', color: 'rgba(223, 231, 224, 0.5)' }}>
         Ticket orders are the platform's own count. One order can hold several tickets.
       </div>
+    </div>
+  );
+}
+
+/** Leads people leave in Meta's own form, without visiting a website. */
+function MetaLeadsPanel({ clientId, state, isAdmin, showToast, onState, onImported }) {
+  const [busy, setBusy] = useState(null);
+  const call = async (what, path, options) => {
+    setBusy(what);
+    try {
+      const res = await fetch(`${API_BASE}/api/clients/${clientId}/ads/meta-leads${path}`, {
+        credentials: 'include', headers: { 'Content-Type': 'application/json' }, ...options,
+      });
+      const data = await res.json();
+      if (data.state) onState(data.state);
+      if (!res.ok) throw new Error(data.message || data.error || 'That did not work.');
+      return data;
+    } catch (err) {
+      showToast?.(err.message, 'error');
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  };
+  const check = async () => {
+    const r = await call('check', '', { method: 'POST' });
+    if (!r) return;
+    const found = r.added ? `${r.added} new lead${r.added === 1 ? '' : 's'} added.` : 'No new leads.';
+    showToast?.(r.message ? `${found} ${r.message}` : found, r.message ? 'error' : 'success');
+    if (r.added) onImported();
+  };
+  const toggle = async () => {
+    const on = !state.auto;
+    if (await call('auto', '/auto', { method: 'PUT', body: JSON.stringify({ on }) })) showToast?.(on ? 'Checking Meta every 10 minutes.' : 'Now checks only when you click.', 'success');
+  };
+  const off = !isAdmin || !!busy || !state.tokenSet;
+  const button = { padding: '8px 14px', borderRadius: 8, fontWeight: 600, border: '1px solid rgba(223, 231, 224, 0.15)', opacity: off ? 0.5 : 1, cursor: off ? 'not-allowed' : 'pointer' };
+  return (
+    <div style={{ ...panel, padding: '14px 16px', marginBottom: 18 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <div style={{ flex: '1 1 260px', minWidth: 0 }}>
+          <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--text-primary)' }}>Meta form leads</div>
+          <div style={{ marginTop: 3, fontSize: '0.78rem', color: 'rgba(223, 231, 224, 0.65)', lineHeight: 1.5 }}>
+            {!state.tokenSet
+              ? 'Not connected yet: the server needs a Meta token that can read leads. Steps are in docs/META_ADS_SETUP.md.'
+              : <>
+                  {state.lastCheckedAt ? `Last checked ${new Date(`${state.lastCheckedAt.replace(' ', 'T')}Z`).toLocaleString('en-IN')}` : 'Never checked'}
+                  {` · ${num(state.total)} brought in${state.toMuseing && state.total > 0 && !state.waiting && !state.lastError ? ' and sent to Muse-ing' : ''}`}
+                  {state.waiting > 0 && <span style={{ color: '#fbbf24' }}>{` · ${state.waiting} waiting for Muse-ing`}</span>}
+                </>}
+          </div>
+        </div>
+        <button className="btn btn-secondary" onClick={check} disabled={off} title={isAdmin ? "Read new leads from Meta's own ad forms" : 'Limited to admins'}
+          style={{ ...button, background: 'rgba(96, 165, 250, 0.12)', color: '#93c5fd' }}>
+          {busy === 'check' ? 'Checking…' : 'Get Meta leads'}
+        </button>
+        <button className="btn btn-secondary" role="switch" aria-checked={state.auto} onClick={toggle} disabled={off}
+          title="Uses no AI and starts no ad audits"
+          style={{ ...button, background: state.auto ? 'rgba(74, 222, 128, 0.18)' : 'rgba(255, 255, 255, 0.05)', color: state.auto ? '#4ade80' : 'var(--text-primary)' }}>
+          Check every 10 minutes: {state.auto ? 'On' : 'Off'}
+        </button>
+      </div>
+      {state.tokenSet && state.lastError && (
+        <div role="alert" style={{ marginTop: 10, fontSize: '0.8rem', color: '#fca5a5', lineHeight: 1.5 }}>
+          <AlertTriangle size={13} style={{ verticalAlign: -2, marginRight: 6 }} />{state.lastError}
+        </div>
+      )}
     </div>
   );
 }
