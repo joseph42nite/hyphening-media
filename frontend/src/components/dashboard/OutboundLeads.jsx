@@ -51,6 +51,13 @@ const Fact = ({ name, children }) => (
   </>
 );
 
+/** "They accepted the invite. Confirmation sent. Reminder not sent: ..." */
+const NOTE = { pending: 'waiting to be sent', sending: 'being sent', sent: 'sent', skipped: 'not sent', failed: 'not sent' };
+const meetingNotes = ({ accepted, confirmation, reminder }) => [
+  accepted && 'They accepted the invite.',
+  ...[['Confirmation', confirmation], ['Reminder', reminder]].map(([name, e]) => e && `${name} ${NOTE[e.status]}${['skipped', 'failed'].includes(e.status) && e.reason ? `: ${e.reason}` : ''}.`),
+].filter(Boolean).join(' ');
+
 function LeadRow({ lead, open, apollo, onToggle, onDecide, onFollowUp, onSave, onEvent, meetingPeople, isAdmin, replyProps }) {
   const [seq, setSeq] = useState(lead.sequence);
   const [eventType, setEventType] = useState('reply');
@@ -129,6 +136,7 @@ function LeadRow({ lead, open, apollo, onToggle, onDecide, onFollowUp, onSave, o
               )}
               {lead.follow_up_status && <Fact name="Follow-up">{lead.follow_up_status === 'in_leads' ? 'in the Leads section' : lead.follow_up_status === 'done' ? 'called' : `call on ${day(lead.follow_up_date)}`}</Fact>}
               {lead.meeting && <Fact name="Meeting">{[meetingTime(lead.meeting.at), HOW[lead.meeting.how], lead.meeting.place, lead.meeting.phone].filter(Boolean).join(' · ')}</Fact>}
+              {lead.meeting_emails && <Fact name="Meeting emails">{meetingNotes(lead.meeting_emails)}</Fact>}
               {lead.why_prospect && <Fact name="Why them">{lead.why_prospect}</Fact>}
               {lead.signal && <Fact name={lead.origin === 'enquiry' ? 'They wrote' : 'Why now'}>{lead.signal}</Fact>}
               <Fact name="Status">{status.charAt(0).toUpperCase() + status.slice(1)}{lead.last_event_at && <span style={muted}> · last activity {when(lead.last_event_at)}</span>}</Fact>

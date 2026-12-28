@@ -20,6 +20,7 @@ import { sendOverdueAlerts } from './accounts/overdueAlerts.js';
 import { makeSalaries } from './accounts/payees.js';
 import { queueReplyRuns } from './growth.js';
 import { sendAutoReplies } from './outboundReplies.js';
+import { sendMeetingEmails } from './outboundMeetingEmails.js';
 import { runEnquiryTick } from './enquiryEmails.js';
 import { runOutboundSendTick, pollOutboundMailboxes } from './outboundTitan.js';
 
@@ -223,6 +224,8 @@ export function initScheduler() {
     runEnquiryTick().catch(err => console.error('[SCHEDULER] Enquiry emails failed:', err.message));
     // Answers Claude may send without approval, for clients with that on.
     sendAutoReplies().catch(err => console.error('[SCHEDULER] Outbound automatic answers failed:', err.message));
+    // "That's confirmed" once they accept the invite, and the reminder on the morning of the call.
+    sendMeetingEmails().catch(err => console.error('[SCHEDULER] Outbound meeting emails failed:', err.message));
   });
   cron.schedule('*/5 * * * *', () => {
     if (process.env.NODE_APP_INSTANCE && process.env.NODE_APP_INSTANCE !== '0') return;
