@@ -68,6 +68,26 @@ export function mergeMessages(current, incoming) {
   return [...byId.values()].sort((a, b) => a.id - b.id);
 }
 
+/**
+ * Put the newest page into the open chat, { messages, hasMore }. Older messages
+ * already loaded stay only when the page reaches back to them; otherwise there
+ * would be a hidden gap, so the chat starts again from the page.
+ */
+export function applyNewestPage(chat, page, hasMore) {
+  if (page.length === 0) return { messages: chat.messages, hasMore: false };
+  const oldest = page[0].id;
+  if (chat.messages.some((m) => m.id === oldest)) {
+    return { messages: mergeMessages(chat.messages, page), hasMore: chat.hasMore };
+  }
+  return { messages: mergeMessages(chat.messages.filter((m) => m.id > oldest), page), hasMore };
+}
+
+/** Put a page of older messages in front, unless the chat has changed since it was asked for. */
+export function applyOlderPage(chat, before, page, hasMore) {
+  if (chat.messages[0]?.id !== before) return chat;
+  return { messages: mergeMessages(page, chat.messages), hasMore };
+}
+
 /** SQLite saves UTC without saying so. Shows local date and time, and the year when it isn't this one. */
 export function chatTime(createdAt, now = new Date()) {
   const date = new Date(`${createdAt.replace(' ', 'T').replace(/Z$/, '')}Z`);
