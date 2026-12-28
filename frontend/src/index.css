@@ -1032,6 +1032,13 @@ tr:hover td {
   border-color: var(--border-color);
 }
 
+/* Links take the bubble's text colour: both bubble colours are too strong for a link blue */
+.chat-message-link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 /* Reply affordance stays out of the way until the bubble is hovered */
 .chat-reply-btn {
   opacity: 0;
