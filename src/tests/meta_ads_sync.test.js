@@ -3,7 +3,8 @@ import db from '../../database.js';
 import { syncMetaClient } from '../services/metaAdsSync.js';
 import { syncClient } from '../services/adsSyncWorker.js';
 import { actionValue } from '../services/metaAdsClient.js';
-import { isSalesCampaign, nameBelongsTo, parseCampaignName, unsortedFor } from '../services/campaignNames.js';
+import { isSalesCampaign, nameBelongsTo, parseCampaignName, allUnsorted } from '../services/campaignNames.js';
+import adsRouter from '../routes/ads.js';
 import { buildFactPack, currentMonth } from '../services/adsFacts.js';
 
 const TOKEN = 'test-meta-token';
@@ -68,7 +69,7 @@ describe('Meta sync', () => {
     expect(r).toMatchObject({ ok: true, toInsert: 2, totalSpend: 5000 });
     expect(rowsOf(muse).map(x => [x.external_campaign_id, x.platform_lead_conversions, x.platform_purchases, x.platform_purchase_value_inr])).toEqual([['11', 6, 0, 0], ['12', 0, 10, 2490]]);
     expect(rowsOf(hyph)).toEqual([]);
-    const u = unsortedFor({ meta_ads_account_id: ACCOUNT });
+    const u = allUnsorted().filter(x => x.accountId === ACCOUNT);
     expect(u.map(x => [x.campaignId, x.reason])).toEqual([['13', 'client_off'], ['14', 'no_match']]);
   });
 
@@ -161,6 +162,38 @@ describe('Meta sync', () => {
     expect(r.message).toMatch(/Meta rejected the token/);
     expect(r.message).not.toContain(TOKEN);
     expect(db.prepare('SELECT meta_last_sync_error AS e FROM crm_clients WHERE id = ?').get(muse).e).toBe(r.message);
+  });
+});
+
+describe('who sees the unsorted list', () => {
+  // The route's own handler, past the sign-in check.
+  const call = async (method, path, id, role = 'admin', body = {}, query = {}) => {
+    const { route } = adsRouter.stack.find(l => l.route?.path === path && l.route.methods[method]);
+    let out;
+    const res = { status: () => res, json: (b) => { out = b; } };
+    await route.stack.at(-1).handle({ params: { id: String(id) }, query, body, user: { id: null, role } }, res);
+    return out;
+  };
+  const listed = async (id, role) => (await call('get', '/:id/ads/agents/status', id, role)).unsortedCampaigns
+    .filter(u => u.accountId === ACCOUNT).map(u => u.campaignId);
+  const previewed = async (id) => (await call('post', '/:id/ads/sync', id, 'admin', { platform: 'Meta' }, { dryRun: 'true' })).unsorted.length;
+
+  it("is Hyphening's page only, even with its own account ID blank", async () => {
+    db.prepare("UPDATE crm_clients SET name = 'Hyphening Media Test' WHERE id = ?").run(hyph);
+    await syncMetaClient(muse);
+    expect(await listed(muse)).toEqual([]);
+    expect(await listed(hyph)).toEqual(['13', '14']);
+    expect(await listed(hyph, 'viewer')).toEqual([]);
+    db.prepare("UPDATE crm_clients SET meta_ads_account_id = '' WHERE id = ?").run(hyph);
+    expect(await listed(hyph)).toEqual(['13', '14']);
+    db.prepare("UPDATE crm_clients SET meta_ads_account_id = '' WHERE id = ?").run(muse);
+    expect(await listed(hyph)).toEqual([]);
+  });
+
+  it("is in Hyphening's sync preview and not Muse-ing's", async () => {
+    db.prepare("UPDATE crm_clients SET name = 'Hyphening Media Test', ads_enabled = 1 WHERE id = ?").run(hyph);
+    expect(await previewed(muse)).toBe(0);
+    expect(await previewed(hyph)).toBe(1);
   });
 });
 
