@@ -59,17 +59,53 @@ function fold(line) {
 /** A quoted name in a calendar line: no quotes, line breaks or control characters. */
 const param = (s) => String(s ?? '').replace(/["\u0000-\u001f\u007f]/g, ' ').trim();
 
-/** An .ics file, or with an organizer and attendee an invite they can accept. The same uid with a higher sequence updates the earlier entry in calendars that support it. */
-export function meetingIcs({ uid, sequence = 0, title, description, meeting, organizer, attendee, now = new Date() }) {
+/** An .ics file, or with an organizer and attendees an invite they can accept. The same uid with a higher sequence updates the earlier entry in calendars that support it. */
+export function meetingIcs({ uid, sequence = 0, title, description, meeting, organizer, attendees = [], now = new Date() }) {
   const start = new Date(meeting.at);
+  const invite = attendees.length > 0;
   return [
-    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Hyphening Media//Ops Center//EN', 'CALSCALE:GREGORIAN', `METHOD:${attendee ? 'REQUEST' : 'PUBLISH'}`,
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Hyphening Media//Ops Center//EN', 'CALSCALE:GREGORIAN', `METHOD:${invite ? 'REQUEST' : 'PUBLISH'}`,
     'BEGIN:VEVENT', `UID:${uid}`, `SEQUENCE:${sequence}`, `DTSTAMP:${stamp(now)}`,
     `DTSTART:${stamp(start)}`, `DTEND:${stamp(start.getTime() + meeting.minutes * 60000)}`,
     `SUMMARY:${esc(title)}`, `DESCRIPTION:${esc(description)}`, ...(meeting.place ? [`LOCATION:${esc(meeting.place)}`] : []),
-    ...(attendee ? [`ORGANIZER;CN="${param(organizer.name)}":mailto:${organizer.email}`,
-      `ATTENDEE;CN="${param(attendee.name) || attendee.email}";ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${attendee.email}`, 'STATUS:CONFIRMED'] : []),
+    ...(invite ? [`ORGANIZER;CN="${param(organizer.name)}":mailto:${organizer.email}`,
+      ...attendees.map((a) => `ATTENDEE;CN="${param(a.name) || a.email}";ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${a.email}`), 'STATUS:CONFIRMED'] : []),
     'BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT15M', `DESCRIPTION:${esc(title)}`, 'END:VALARM',
     'END:VEVENT', 'END:VCALENDAR', '',
   ].map(fold).join('\r\n');
+}
+
+/** The uid of the invite sent to a prospect; `held` counts their earlier meetings, so a second meeting is a new entry. */
+export const inviteUid = (leadId, held, domain) => `outbound-meeting-${leadId}-${held}@${domain}`;
+
+/** The calendar part of a raw email, decoded and unfolded. '' if there is none. */
+function calendarPart(raw) {
+  const src = String(raw || '');
+  const at = /^content-type:\s*text\/calendar/im.exec(src);
+  if (!at) return '';
+  const cut = /\r?\n\r?\n/.exec(src.slice(at.index));
+  if (!cut) return '';
+  // Its headers may come before or after Content-Type, so take the whole block.
+  const before = src.slice(0, at.index).split(/\r?\n\r?\n|^--[^\n]*\n/m).pop();
+  const head = before + src.slice(at.index, at.index + cut.index);
+  let body = src.slice(at.index + cut.index + cut[0].length).split(/\r?\n--/)[0];
+  const enc = /^content-transfer-encoding:\s*(\S+)/im.exec(head)?.[1]?.toLowerCase();
+  if (enc === 'base64') body = Buffer.from(body, 'base64').toString('utf8');
+  else if (enc === 'quoted-printable') body = body.replace(/=[ \t]*\r?\n/g, '').replace(/=([0-9A-F]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
+  return body.replace(/\r?\n[ \t]/g, '');
+}
+
+/** Whether a calendar program sent this to say yes to an invite. */
+export const isAcceptance = (raw) => {
+  const ics = calendarPart(raw);
+  return /^METHOD:REPLY\s*$/im.test(ics) && /^ATTENDEE[^\n]*;PARTSTAT=ACCEPTED\b/im.test(ics);
+};
+
+/** Which of our invites it says yes to: { leadId, replyId }, or null. The invite's sequence is the id of the answer that carried it. */
+export function acceptedInvite(raw) {
+  if (!isAcceptance(raw)) return null;
+  const ics = calendarPart(raw);
+  const uid = /^UID:outbound-meeting-(\d+)-\d+@/im.exec(ics);
+  const seq = /^SEQUENCE:(\d+)\s*$/im.exec(ics);
+  return uid && seq ? { leadId: Number(uid[1]), replyId: Number(seq[1]) } : null;
 }

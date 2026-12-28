@@ -28,7 +28,7 @@ import crypto from 'crypto';
 import db from '../../database.js';
 import { getOutboundSettings, normDomain, normEmail, phraseHits, recordEvent, sendBlock } from './coldOutbound.js';
 import { meetingEmails, phonesIn } from './outboundAlerts.js';
-import { meetingIcs, meetingWhen, MEETING_HOW } from './outboundMeeting.js';
+import { inviteUid, meetingIcs, meetingWhen, MEETING_HOW } from './outboundMeeting.js';
 import { emailHtml, forcedDryRun, isDryRun, logMessage, openTransport } from './outboundTitan.js';
 
 const IST_MS = 330 * 60 * 1000;
@@ -328,7 +328,7 @@ export function saveReplyDrafts(run, drafts = [], now = new Date()) {
 }
 
 // ------------------------------------------------------------ approve and send
-function signature(clientId, box) {
+export function signature(clientId, box) {
   const c = db.prepare('SELECT name, website_url FROM crm_clients WHERE id = ?').get(clientId);
   return [`${box.from_name}${box.from_title ? `, ${box.from_title}` : ''}`, [c?.name, normDomain(c?.website_url)].filter(Boolean).join(' · ')].filter(Boolean).join('\n');
 }
@@ -392,9 +392,9 @@ export async function sendReply(clientId, replyId, { body: edited } = {}, by = '
     const info = await t.sendMail({
       from: `"${box.from_name.replace(/"/g, '')}" <${box.email}>`, to, subject, text, html: emailHtml(body, footer), messageId, inReplyTo: incoming.message_id, references,
       ...(meeting ? { icalEvent: { method: 'REQUEST', filename: 'invite.ics', content: meetingIcs({
-        uid: `outbound-meeting-${lead.id}-${held}@${normDomain(box.email)}`, sequence: row.id, title: `${lead.company} and ${company}`, meeting,
+        uid: inviteUid(lead.id, held, normDomain(box.email)), sequence: row.id, title: `${lead.company} and ${company}`, meeting,
         description: [MEETING_HOW[meeting.how], phone && meeting.how === 'phone' ? `We will call ${phone}` : meeting.place].filter(Boolean).join('\n'),
-        organizer: { name: box.from_name, email: box.email }, attendee: { name: lead.contact_name, email: to },
+        organizer: { name: box.from_name, email: box.email }, attendees: [{ name: lead.contact_name, email: to }],
       }) } } : {}),
     });
     t.close?.();

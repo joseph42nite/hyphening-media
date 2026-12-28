@@ -31,6 +31,8 @@ import crypto from 'crypto';
 import db from '../../database.js';
 import { encrypt, decrypt } from './encryption.js';
 import { alertState, alertEmails, ownWords, plainText, sendAlerts } from './outboundAlerts.js';
+import { noteAcceptance } from './outboundMeetingEmails.js';
+import { isAcceptance } from './outboundMeeting.js';
 import { getOutboundSettings, recordEvent, sendBlock, emailFooter, normEmail, normDomain, parseEmails } from './coldOutbound.js';
 
 const MAX_FAILURES = 3;
@@ -432,7 +434,7 @@ export function classifyInbound(msg) {
   const auto = String(msg.autoSubmitted || '').toLowerCase();
   if ((auto && auto !== 'no') || /^(automatic reply|auto(matic)?[- ]?reply|out of (the )?office)/i.test(subject)) return { type: 'auto_reply' };
   // Accepting our calendar invite is not a message. Declining one is, so that goes on as a reply.
-  if (/content-type:\s*text\/calendar[^\n]*(\n[ \t][^\n]*)*method="?reply/i.test(raw) && /^accepted\b/i.test(subject)) return { type: 'auto_reply' };
+  if (isAcceptance(raw) || (/content-type:\s*text\/calendar[^\n]*(\n[ \t][^\n]*)*method="?reply/i.test(raw) && /^accepted\b/i.test(subject))) return { type: 'auto_reply' };
   return { type: UNSUB_RE.test(ownWords(msg.text)) || /^\s*unsubscribe\s*$/i.test(subject) ? 'unsubscribe' : 'reply' };
 }
 
@@ -453,6 +455,8 @@ function isClientMail(mailboxId, lead) {
 export function applyInbound(clientId, mailboxId, msg, now = new Date()) {
   if (msg.messageId && db.prepare("SELECT 1 FROM outbound_messages WHERE client_id = ? AND direction = 'in' AND message_id = ?").get(clientId, msg.messageId)) return { type: 'duplicate' };
   const kind = classifyInbound(msg);
+  // They said yes to our calendar invite: a confirmation goes out (outboundMeetingEmails.js).
+  if (kind.type === 'auto_reply') noteAcceptance(clientId, msg.raw, now);
   const byIds = (ids) => {
     for (const id of ids) {
       const r = db.prepare("SELECT lead_id FROM outbound_messages WHERE client_id = ? AND direction = 'out' AND message_id = ? AND lead_id IS NOT NULL").get(clientId, id);

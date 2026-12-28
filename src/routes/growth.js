@@ -28,6 +28,7 @@ import { listRecommendations, closeGrowthTask, reopenGrowthTask, setGrowthTaskKi
 import { contextFor, listCompetitorSuggestions, approvedCompetitors, decideCompetitor } from '../services/marketingContext.js';
 import { titanState, setSendSwitches, saveMailbox, testMailbox } from '../services/outboundTitan.js';
 import { askForDraft, holdReply, replySettings, saveReplySettings, sendReply, takeLead, withReplies } from '../services/outboundReplies.js';
+import { withMeetingEmails } from '../services/outboundMeetingEmails.js';
 import { emailOlderEnquiries, enquiryState, saveEnquirySettings } from '../services/enquiryEmails.js';
 import { approveLead, startFollowUp, finishFollowUp } from '../services/outboundFollowUps.js';
 import { importLeads } from '../services/outboundImport.js';
@@ -116,7 +117,7 @@ router.delete('/:id/outbound/suppression/:entryId', authorize('admin'), guard((r
 // ------------------------------------------------------------ leads
 
 router.get('/:id/outbound/leads', authorize(...READ), guard((req, res) => {
-  res.json({ leads: withReplies(id(req), listLeads(id(req), { status: req.query.status })), stats: leadStats(id(req)) });
+  res.json({ leads: withMeetingEmails(id(req), withReplies(id(req), listLeads(id(req), { status: req.query.status }))), stats: leadStats(id(req)) });
 }));
 
 router.patch('/:id/outbound/leads/:leadId', authorize('admin'), guard((req, res) => {

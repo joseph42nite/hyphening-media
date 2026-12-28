@@ -42,7 +42,7 @@ export default function OutboundMeetingForm({ lead, people, onSave }) {
         <Field name="Email the meeting to (commas between addresses)"><input className="form-control" placeholder="name@company.com, name@company.com" {...f('notify')} /></Field>
       </div>
       <p style={{ ...muted, margin: '8px 0 12px' }}>
-        {form.notify.trim() ? 'They get the details and a calendar file within about 5 minutes.' : 'Nobody will be emailed.'} {lead.contact_name || lead.company} is not emailed: send them the invite yourself.
+        {form.notify.trim() ? 'They get the details and a calendar invite within about 5 minutes.' : 'Nobody will be emailed.'} {lead.contact_name || lead.company} is not emailed: send them the invite yourself.
       </p>
       <button className="btn btn-primary" style={btn} disabled={saving || !form.date || !form.time} onClick={save}>{saving ? 'Saving…' : 'Confirm meeting'}</button>
     </div>

@@ -10,8 +10,8 @@
  *
  * Bookings (coldOutbound.recordEvent, from the booking tool or by hand) are
  * marked pending the same way. They go to the people named for that meeting,
- * else the client's meeting list, else its reply list, with a calendar file
- * when the time is known.
+ * else the client's meeting list, else its reply list. When the time is known
+ * the email is a calendar invite to them, so it lands in their calendars.
  *
  * In a reply alert, Reply-To holds the prospect and the team, so pressing Reply answers the
  * prospect with colleagues copied. The subject and body may therefore end up
@@ -89,6 +89,7 @@ export function phonesIn(text) {
 }
 
 // ------------------------------------------------------------ the alert
+const domainOf = (email) => String(email).split('@')[1]?.toLowerCase();
 const oneLine = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 
 /** The alert for one reply row joined to its lead. Plain text only: the message is someone else's words. */
@@ -121,9 +122,15 @@ const alertMailboxes = (clientId, preferId = null) => db.prepare(`
   SELECT * FROM outbound_mailboxes WHERE client_id = ? AND is_active = 1 AND password_enc IS NOT NULL ORDER BY (id IS ?) DESC, id
 `).all(clientId, preferId);
 
-/** Send one alert from the first of the client's mailboxes that works. */
-async function deliver(message, { clientId, mailboxId }) {
+/**
+ * Send one alert from the first of the client's mailboxes that works. A meeting
+ * is an invite from that mailbox. One on the team's own domain goes first:
+ * Google adds invites from colleagues without asking.
+ */
+async function deliver({ invite, ...message }, { clientId, mailboxId }) {
+  const team = new Set(message.to.map(domainOf));
   const boxes = alertMailboxes(clientId, mailboxId);
+  if (invite) boxes.sort((a, b) => team.has(domainOf(b.email)) - team.has(domainOf(a.email)));
   if (!boxes.length) return realSendMail(message);
   // Loaded here because outboundTitan.js imports this file.
   const { openTransport, mailError } = await import('./outboundTitan.js');
@@ -132,7 +139,7 @@ async function deliver(message, { clientId, mailboxId }) {
   for (const box of boxes) {
     try {
       const t = await openTransport(box);
-      try { return await t.sendMail({ ...message, from: { name: `${name} alerts`, address: box.email } }); } finally { t.close?.(); }
+      try { return await t.sendMail({ ...message, ...(invite ? { attachments: [], icalEvent: invite({ name: `${name} alerts`, email: box.email }) } : {}), from: { name: `${name} alerts`, address: box.email } }); } finally { t.close?.(); }
     } catch (err) { errors.push(`${box.email}: ${mailError(err)}`); }
   }
   throw new Error(errors.join('; '));
@@ -185,7 +192,7 @@ export function buildMeetingAlert(e, to) {
   const m = e.meeting ? JSON.parse(e.meeting) : null;
   const phones = [...new Set([oneLine(m?.phone), ...phonesIn(e.detail), ...phonesIn(said), oneLine(e.phone)].filter(Boolean))];
   const text = [
-    `A meeting is booked with ${who}.${m ? ' Open the attached file to add it to your calendar.' : ''}`,
+    `A meeting is booked with ${who}.${m ? ' If it is not in your calendar yet, press Yes on the invite or open the attached file.' : ''}`,
     `Pressing Reply writes to ${to.join(' and ')}, not to them. ${m?.invited ? 'They were sent a calendar invite.' : 'They have not been sent an invite by the Ops Center.'}`,
     '',
     m && `When: ${meetingWhen(m.at)} India time, ${m.minutes} minutes`,
@@ -202,14 +209,14 @@ export function buildMeetingAlert(e, to) {
   ].filter(l => l !== false && l != null).join('\n');
   // One calendar entry per meeting: a moved booking updates it, one after a meeting was held is new.
   const held = db.prepare("SELECT COUNT(*) n FROM outbound_events WHERE lead_id = ? AND type = 'meeting_held' AND id < ?").get(e.lead_id, e.id).n;
-  const attachments = m ? [{
-    filename: 'meeting.ics', contentType: 'text/calendar; charset=utf-8; method=PUBLISH',
-    content: meetingIcs({
-      uid: `outbound-lead-${e.lead_id}-${held}@ops.hypheningmedia.com`, sequence: e.id, title: `Meeting: ${who}`, meeting: m,
-      description: [oneLine(e.contact_name), e.contact_email || e.email, phones.join(', '), m.how && MEETING_HOW[m.how], e.detail].filter(Boolean).join('\n'),
-    }),
-  }] : [];
-  return { to, replyTo: to, subject: `Meeting confirmed: ${who}${m ? `, ${meetingWhen(m.at)}` : ''}`.slice(0, 200), text, attachments };
+  const ics = (people = {}) => meetingIcs({
+    uid: `outbound-lead-${e.lead_id}-${held}@ops.hypheningmedia.com`, sequence: e.id, title: `Meeting: ${who}`, meeting: m, ...people,
+    description: [oneLine(e.contact_name), e.contact_email || e.email, phones.join(', '), m.how && MEETING_HOW[m.how], e.detail].filter(Boolean).join('\n'),
+  });
+  // The plain file is for mailer.js, when the client has no mailbox of its own to invite from.
+  const attachments = m ? [{ filename: 'meeting.ics', contentType: 'text/calendar; charset=utf-8; method=PUBLISH', content: ics() }] : [];
+  const invite = m ? (organizer) => ({ method: 'REQUEST', filename: 'meeting.ics', content: ics({ organizer, attendees: to.map((email) => ({ email })) }) }) : undefined;
+  return { to, replyTo: to, subject: `Meeting confirmed: ${who}${m ? `, ${meetingWhen(m.at)}` : ''}`.slice(0, 200), text, attachments, invite };
 }
 
 /** What can be pending: replies (outbound_messages) and bookings (outbound_events). */
