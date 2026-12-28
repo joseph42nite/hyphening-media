@@ -15,6 +15,7 @@ import {
   saveCredential, getCredentialStatus, testCredential, buildBlogConfig, KeyMissingError,
 } from '../services/blogPipeline.js';
 import { countryOptions } from '../../scripts/lib/countries.mjs';
+import { unreadChats, markChatRead } from '../services/chatReads.js';
 import { getGoogleAccess, checkGoogleAccess, markGbpInviteSent } from '../services/googleAccess.js';
 
 const CLIENT_GROUPS = ['healthcare', 'b2b_saas', 'b2b_services', 'consumer_local', 'ecommerce'];
@@ -272,6 +273,32 @@ router.patch('/:id', authorize('admin'), (req, res) => {
     res.json(safe);
   } catch (err) {
     console.error('[CLIENTS] Update error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+/** GET /api/clients/chats/unread: { unread: { [client id]: count } } for the chats you can open. */
+router.get('/chats/unread', (req, res) => {
+  try {
+    res.json({ unread: unreadChats(req.user) });
+  } catch (err) {
+    console.error('[CLIENTS] Unread chats error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+/** POST /api/clients/:id/chats/read { last_id }: you have read this chat up to that message. */
+router.post('/:id/chats/read', (req, res) => {
+  try {
+    const lastId = req.body?.last_id;
+    if (!Number.isSafeInteger(lastId) || lastId < 1) return res.status(400).json({ error: 'last_id must be a message id' });
+    const client = db.prepare('SELECT id, parent_id FROM crm_clients WHERE id = ?').get(req.params.id);
+    if (!client) return res.status(404).json({ error: 'Client not found' });
+    // It only moves your own mark, and the counts returned cover only chats you can open.
+    markChatRead(req.user.id, client.parent_id || client.id, lastId);
+    res.json({ unread: unreadChats(req.user) });
+  } catch (err) {
+    console.error('[CLIENTS] Mark chat read error:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 });

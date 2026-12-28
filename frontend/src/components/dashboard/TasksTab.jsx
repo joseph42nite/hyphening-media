@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Plus } from 'lucide-react';
-import { API_BASE } from '../../api.js';
+import { authFetch } from '../../api.js';
 
 export default function TasksTab({
   auth,
@@ -65,11 +65,10 @@ export default function TasksTab({
     const method = editingTask ? 'PATCH' : 'POST';
 
     try {
-      const res = await fetch(`${API_BASE}${url}`, {
+      const res = await authFetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(taskFormData),
-        credentials: 'include'
+        body: JSON.stringify(taskFormData)
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);

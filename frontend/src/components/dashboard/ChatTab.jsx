@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
-import { API_BASE, authFetch } from '../../api.js';
+import { authFetch } from '../../api.js';
 import { messageParts, chatTime } from '../../lib/chatText.js';
 
 export default function ChatTab({
@@ -305,11 +305,10 @@ export default function ChatTab({
 
   const updateTaskStatus = async (taskId, newStatus) => {
     try {
-      const res = await fetch(`${API_BASE}/api/tasks/${taskId}/status`, {
+      const res = await authFetch(`/api/tasks/${taskId}/status`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: newStatus }),
-        credentials: 'include'
+        body: JSON.stringify({ status: newStatus })
       });
       if (!res.ok) {
         const data = await res.json();
@@ -456,12 +455,7 @@ export default function ChatTab({
             >
               <span>{c.parent_name ? `${c.parent_name} - ${c.name}` : c.name}</span>
               {(() => {
-                let totalUnseen = unseenCounts[c.id] || 0;
-                clients.forEach(child => {
-                  if (child.parent_id === c.id) {
-                    totalUnseen += unseenCounts[child.id] || 0;
-                  }
-                });
+                const totalUnseen = unseenCounts[c.id] || 0; // brands included
                 if (totalUnseen > 0) {
                   return (
                     <span style={{
@@ -692,11 +686,10 @@ export default function ChatTab({
                               onChange={async (e) => {
                                 const val = e.target.value ? parseInt(e.target.value) : null;
                                 try {
-                                  const res = await fetch(`${API_BASE}/api/tasks/${task.id}`, {
+                                  const res = await authFetch(`/api/tasks/${task.id}`, {
                                     method: 'PATCH',
                                     headers: { 'Content-Type': 'application/json' },
-                                    body: JSON.stringify({ assigned_to: val }),
-                                    credentials: 'include'
+                                    body: JSON.stringify({ assigned_to: val })
                                   });
                                   if (res.ok) {
                                     showToast('Task assigned successfully', 'success');
