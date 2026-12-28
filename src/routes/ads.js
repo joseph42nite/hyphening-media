@@ -23,6 +23,7 @@ import {
 import { syncClient, syncAllClients } from '../services/adsSyncWorker.js';
 import { syncMetaClient } from '../services/metaAdsSync.js';
 import { metaConfigured } from '../services/metaAdsClient.js';
+import { importMetaLeads, metaLeadsState, setMetaLeadsAuto } from '../services/metaLeads.js';
 import { allUnsorted, showsUnsorted } from '../services/campaignNames.js';
 import { getMode, setMode, MODES } from '../services/automationMode.js';
 
@@ -217,6 +218,7 @@ router.get('/:id/ads/agents/status', (req, res) => {
         lastSyncedAt: syncState?.meta_last_synced_at || null,
         lastError: syncState?.meta_last_sync_error || null,
       },
+      metaLeads: metaLeadsState(clientId),
       namePrefix: syncState?.ads_name_prefix || null,
       // Per artist or gig, and what nobody claimed in a shared account.
       byName: pack.sections.spend?.by_name || [],
@@ -520,6 +522,48 @@ router.post('/:id/ads/sync', async (req, res) => {
   } catch (err) {
     console.error('[ADS ROUTE] Sync error:', err);
     res.status(500).json({ error: 'Internal server error', message: err.message });
+  }
+});
+
+const adminOnly = (req, res) => {
+  if (['admin', 'super_admin'].includes(req.user?.role)) return false;
+  res.status(403).json({ error: 'forbidden', message: 'Meta leads are limited to admins.' });
+  return true;
+};
+
+/** POST /api/clients/:id/ads/meta-leads — read new leads from Meta's own ad forms now. */
+router.post('/:id/ads/meta-leads', async (req, res) => {
+  try {
+    if (adminOnly(req, res)) return;
+    const clientId = Number(req.params.id);
+    const result = await importMetaLeads(clientId);
+    if (result.added || result.sent) {
+      logAction({
+        actorId: req.user.id, actorEmail: req.user.email, action: 'meta_leads_import', entityType: 'client', entityId: clientId,
+        diff: { added: result.added, sent_to_museing: result.sent },
+      });
+    }
+    res.status(result.ok ? 200 : result.busy ? 409 : 400).json({ ...result, state: metaLeadsState(clientId) });
+  } catch (err) {
+    console.error('[ADS ROUTE] Meta leads error:', err);
+    res.status(500).json({ error: 'Internal server error', message: 'Could not check Meta for leads.' });
+  }
+});
+
+/** PUT /api/clients/:id/ads/meta-leads/auto — { on } checks every 10 minutes. */
+router.put('/:id/ads/meta-leads/auto', (req, res) => {
+  try {
+    if (adminOnly(req, res)) return;
+    if (typeof req.body?.on !== 'boolean') return res.status(400).json({ error: 'on must be true or false' });
+    const clientId = Number(req.params.id);
+    if (!setMetaLeadsAuto(clientId, req.body.on)) return res.status(404).json({ error: 'Client not found' });
+    logAction({
+      actorId: req.user.id, actorEmail: req.user.email, action: 'meta_leads_auto', entityType: 'client', entityId: clientId, diff: { on: req.body.on },
+    });
+    res.json({ state: metaLeadsState(clientId) });
+  } catch (err) {
+    console.error('[ADS ROUTE] Meta leads switch error:', err);
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 
