@@ -1235,6 +1235,7 @@ h1,h2,h3{ font-weight:400; margin:0; letter-spacing:-.005em; }
 .foot-grid{ display:grid; grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(0,.6fr)); gap:clamp(22px,4vw,60px); }
 .foot h4{ margin:0 0 16px; font-size:11px; font-weight:600; letter-spacing:.22em; text-transform:uppercase; color:#dfe7e0; }
 .foot ul{ list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:9px; }
+.foot li{ font-size:13px; color:#b5c2ba; }
 .foot li a{ font-size:13px; color:#b5c2ba; transition:color .35s; }
 .foot li a:hover{ color:#ffffff; }
 .foot-brand p{ margin:16px 0 0; max-width:48ch; font-size:clamp(15px,1.25vw,18px); line-height:1.6; color:#f4f8f5; text-shadow:0 2px 14px rgba(0,0,0,0.95); font-weight:400; }
@@ -1637,7 +1638,7 @@ body[data-layout-footer="b"] .foot-brand p{
 body[data-layout-footer="b"] .foot-grid > div:nth-child(n+3){
   padding-left:clamp(18px,2.2vw,34px); border-left:1px solid var(--line-soft);
 }
-body[data-layout-footer="b"] .foot-base{ display:grid; grid-template-columns:1fr auto 1fr; }
+body[data-layout-footer="b"] .foot-base{ display:grid; grid-template-columns:1fr auto; }
 body[data-layout-footer="b"] .foot-base span:last-child{ text-align:right; }
 
 /* ================================================= foreground layers (KAGE)
@@ -2762,12 +2763,13 @@ html.in-iframe #nav{
     <div><h4>Connect</h4><ul>
       <li><a href="https://www.instagram.com/hypheningmedia/" target="_blank" rel="noopener noreferrer" data-cursor>Instagram</a></li>
       <li><a href="https://www.linkedin.com/company/hyphening-media/" target="_blank" rel="noopener noreferrer" data-cursor>LinkedIn</a></li>
+      <li><a href="tel:+917278178402" data-cursor>+91 72781 78402</a></li>
+      <li>Nikoo, Bharatiya City, Bengaluru 560064</li>
     </ul></div>
   </div>
   <div class="foot-base">
     <span>© 2026 Hyphening Media, Bengaluru. All rights reserved.</span>
     <span class="jp">一期一会 — いちごいちえ</span>
-    <span>Nikoo, Bharatiya City, Bengaluru 560064</span>
   </div>
 </footer>
 
