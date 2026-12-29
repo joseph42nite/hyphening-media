@@ -1881,6 +1881,12 @@ tr:hover td {
   color: #a855f7;
 }
 
+.landing-nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .landing-nav-hamburger {
   width: 44px;
   height: 44px;
