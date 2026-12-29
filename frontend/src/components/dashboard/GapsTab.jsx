@@ -1,12 +1,14 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { RefreshCw, PenLine, Lightbulb, X, RotateCcw } from 'lucide-react';
 import OutboundRunRow from './OutboundRunRow.jsx';
+import GapReplies from './GapReplies.jsx';
 import { api, card, muted } from './blogMonitorShared.js';
 
 /**
  * Gaps: what people ask in public that this client already solves, or could.
  * Filled by the "Find gaps" run (only when someone presses Run). Each one can
- * become a blog topic, be saved as an idea or be dismissed.
+ * become a blog topic, be saved as an idea or be dismissed, or be answered
+ * where it was asked (GapReplies.jsx).
  * Server side: src/services/audienceGaps.js, /api/clients/:id/gaps.
  */
 const GROUPS = [
@@ -18,7 +20,7 @@ const line = { borderTop: '1px solid var(--border-color)', padding: '12px 0', di
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return 'link'; } };
 const Out = ({ url, children }) => <a href={url} target="_blank" rel="noopener noreferrer">{children || host(url)}</a>;
 
-function Gap({ gap, busy, blogOn, onDecide }) {
+function Gap({ gap, busy, blogOn, onDecide, replies, setup, base, act }) {
   const closed = gap.status !== 'open';
   const button = (status, icon, text, kind = 'btn-secondary') => (
     <button className={`btn ${kind}`} style={{ fontSize: '0.8rem', padding: '6px 12px' }} disabled={busy} onClick={() => onDecide(gap, status)}>{icon} {text}</button>
@@ -42,6 +44,9 @@ function Gap({ gap, busy, blogOn, onDecide }) {
           </>
         )}
       </div>
+      {gap.verdict !== 'not_for_us' && (replies.length > 0 || (gap.status !== 'dismissed' && !setup.unavailable)) && (
+        <GapReplies gap={gap} replies={replies} setup={setup} base={base} busy={busy} act={act} />
+      )}
     </div>
   );
 }
@@ -69,7 +74,7 @@ export default function GapsTab({ clients, showToast }) {
   }, [base, clientId]);
   useEffect(() => { setData(null); load(); }, [load]);
 
-  const live = !!data?.card?.live_run;
+  const live = !!data?.card?.live_run || !!data?.replies.some(r => ['queued', 'drafting'].includes(r.status));
   useEffect(() => {
     if (!live) return undefined;
     const t = setInterval(load, 15000);
@@ -78,7 +83,11 @@ export default function GapsTab({ clients, showToast }) {
 
   const act = async (key, fn, ok) => {
     setBusy(key);
-    try { const d = await fn(); showToast(typeof ok === 'function' ? ok(d) : ok, 'success'); } catch (err) { showToast(err.message, 'error'); } finally { await load(); setBusy(null); }
+    try {
+      const d = await fn();
+      showToast(typeof ok === 'function' ? ok(d) : ok, 'success');
+      return true;
+    } catch (err) { showToast(err.message, 'error'); return false; } finally { await load(); setBusy(null); }
   };
   const pick = (id) => { setClientId(id); try { localStorage.setItem('gaps_client', id); } catch { /* storage off */ } };
   const run = (c) => act(c.key, () => api(`${base}/growth/run/${c.key}`, { method: 'POST' }), (d) => (d.starts === 'now' ? 'The Mac is looking now, about 10 to 20 minutes' : 'Queued: it starts when the Mac connects'));
@@ -88,7 +97,11 @@ export default function GapsTab({ clients, showToast }) {
 
   const gaps = data?.gaps || [];
   const open = gaps.filter(g => g.status === 'open');
-  const list = (items) => items.map(g => <Gap key={g.id} gap={g} busy={busy !== null} blogOn={data.blog_enabled} onDecide={decide} />);
+  const setup = data?.reply_setup;
+  const list = (items) => items.map(g => (
+    <Gap key={g.id} gap={g} busy={busy !== null} blogOn={data.blog_enabled} onDecide={decide}
+      replies={data.replies.filter(r => r.gap_id === g.id)} setup={setup} base={base} act={act} />
+  ));
   const folded = [
     ['Saved ideas', gaps.filter(g => g.status === 'saved'), true],
     ['Turned into posts', gaps.filter(g => g.status === 'post')],
@@ -113,6 +126,11 @@ export default function GapsTab({ clients, showToast }) {
         </div>
         {data && <div style={{ marginTop: '12px' }}><OutboundRunRow c={data.card} onRun={run} onCancel={cancel} busy={busy} isAdmin showToast={showToast} /></div>}
         {data && !data.blog_enabled && <p style={{ ...muted, margin: '8px 0 0' }}>Blog is off for this client, so gaps can be saved as ideas but not sent to the blog.</p>}
+        {gaps.length > 0 && setup.unavailable && <p style={{ ...muted, margin: '8px 0 0' }}>Replies are off for this client: {setup.unavailable}</p>}
+        {gaps.length > 0 && setup.missing.length > 0 && <p style={{ ...muted, margin: '8px 0 0' }}>To draft replies, add: {setup.missing.map(m => `${m.label} (${m.where})`).join('; ')}</p>}
+        {setup?.posted_this_week > 0 && (
+          <p style={{ ...muted, margin: '8px 0 0' }}>{setup.posted_this_week} {setup.posted_this_week === 1 ? 'reply' : 'replies'} posted in the last 7 days.{setup.posted_this_week >= setup.weekly_limit ? ' That is enough for one week: more can look like spam and get the account blocked.' : ''}</p>
+        )}
       </div>
 
       {error && <div style={card}><p style={{ margin: 0, color: '#f87171' }}>Could not load the gaps: {error}</p></div>}

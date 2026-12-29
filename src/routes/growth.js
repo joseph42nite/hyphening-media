@@ -21,9 +21,10 @@ import {
   MAILBOX_PROVIDERS, SENDING_TOOLS, BOOKING_METHODS, DATA_SOURCES, SUPPRESSION_REASONS, EVENT_TYPES, DEFAULT_EXCLUDED,
 } from '../services/coldOutbound.js';
 import {
-  cardsFor, queueGrowthRun, queueReplyRuns, cancelGrowthRun, getGrowthRun, applyGrowthRun, MONITORS,
+  cardsFor, queueGrowthRun, queueReplyRuns, cancelGrowthRun, getGrowthRun, applyGrowthRun, askGapReply, replyBlock, MONITORS,
 } from '../services/growth.js';
 import { listGaps, decideGap } from '../services/audienceGaps.js';
+import { listReplies, removeReply, replyPace, updateReply } from '../services/gapReplies.js';
 import { listRecommendations, closeGrowthTask, reopenGrowthTask, setGrowthTaskKind } from '../services/growthTasks.js';
 import { contextFor, listCompetitorSuggestions, approvedCompetitors, decideCompetitor } from '../services/marketingContext.js';
 import { titanState, setSendSwitches, saveMailbox, testMailbox } from '../services/outboundTitan.js';
@@ -315,7 +316,8 @@ router.patch('/:id/growth/recommendations/:recId', authorize('admin'), guard((re
 
 router.get('/:id/gaps', authorize('admin'), guard((req, res) => {
   const c = db.prepare('SELECT blog_enabled FROM crm_clients WHERE id = ?').get(id(req));
-  res.json({ gaps: listGaps(id(req)), card: cardsFor(id(req), 'gaps')[0], blog_enabled: !!c.blog_enabled });
+  res.json({ gaps: listGaps(id(req)), card: cardsFor(id(req), 'gaps')[0], blog_enabled: !!c.blog_enabled,
+    replies: listReplies(id(req)), reply_setup: { ...replyBlock(id(req)), ...replyPace(id(req)) } });
 }));
 
 /** { status: post | saved | dismissed | open } */
@@ -323,6 +325,28 @@ router.patch('/:id/gaps/:gapId', authorize('admin'), guard((req, res) => {
   const r = decideGap(id(req), parseInt(req.params.gapId, 10), req.body?.status, who(req));
   if (r.status === 200) audit(req, 'audience_gap_decide', 'audience_gap', { gap: req.params.gapId, status: req.body?.status });
   send(res, r, (x) => ({ gap: x.gap }));
+}));
+
+/** { url, post_text }: draft a reply to one post. Nothing is posted by us. */
+router.post('/:id/gaps/:gapId/replies', authorize('admin'), guard((req, res) => {
+  const r = askGapReply(id(req), parseInt(req.params.gapId, 10), req.body || {}, who(req));
+  if (r.status !== 200) return send(res, r);
+  audit(req, 'gap_reply_ask', 'gap_reply', { reply: r.reply.id, url: r.reply.url });
+  const online = pushRunSignal('growth');
+  return res.json({ success: true, reply: r.reply, starts: online ? 'now' : 'when the Mac connects' });
+}));
+
+/** { body } | { posted, posted_url } */
+router.patch('/:id/gap-replies/:replyId', authorize('admin'), guard((req, res) => {
+  const r = updateReply(id(req), parseInt(req.params.replyId, 10), req.body || {}, who(req));
+  if (r.status === 200 && req.body?.posted !== undefined) audit(req, req.body.posted ? 'gap_reply_posted' : 'gap_reply_unposted', 'gap_reply', { reply: r.reply.id, url: r.reply.posted_url });
+  send(res, r, (x) => ({ reply: x.reply }));
+}));
+
+router.delete('/:id/gap-replies/:replyId', authorize('admin'), guard((req, res) => {
+  const r = removeReply(id(req), parseInt(req.params.replyId, 10));
+  if (r.status === 200) audit(req, 'gap_reply_remove', 'gap_reply', { reply: req.params.replyId });
+  send(res, r);
 }));
 
 // ------------------------------------------------------------ in sync with the other pages

@@ -24,6 +24,7 @@ import { apolloJob, leadsFromApollo } from './outboundApollo.js';
 import { phoneJob, queueWaitingPhones, releasePhones } from './outboundFollowUps.js';
 import { refreshReplies, replyJob, saveReplyDrafts } from './outboundReplies.js';
 import { addGapsFromRun, gapFacts } from './audienceGaps.js';
+import { askForReply, queueWaitingReplies, releaseReplies, replyFacts, saveReplies } from './gapReplies.js';
 import { addRecommendations, listRecommendations } from './growthTasks.js';
 import { agencyContacts, contextFor, competitorDomains, linkOutreachDomains, suggestCompetitors } from './marketingContext.js';
 
@@ -55,6 +56,14 @@ export const CARDS = [
     key: 'audience_gaps', monitor: 'gaps', label: 'Find gaps', skills: ['customer-research'],
     stale_after_days: 60, needs: ['plugin', 'website', 'brain:product_overview', 'brain:target_audience'],
     about: 'Finds what people ask in public, checks it against the Brain and the website, and sorts each question: we already solve it, we could, or it is not for us.',
+  },
+  {
+    // Queued by "Draft a reply" on a gap (gapReplies.js), never from a Run button.
+    // No healthcare: answering patients to win them is soliciting.
+    key: 'gap_replies', monitor: 'gaps', label: 'Draft replies', skills: [], hidden: true,
+    stale_after_days: 9999, groups: ['b2b_saas', 'b2b_services', 'consumer_local', 'ecommerce'],
+    needs: ['plugin', 'website', 'brain:product_overview', 'brain:target_audience'],
+    about: 'Reads a public post and drafts a reply to it. A person posts it by hand.',
   },
   {
     key: 'outbound_prospects', monitor: 'outbound', label: 'Find prospects and draft emails', skills: ['prospecting', 'cold-email'],
@@ -211,6 +220,22 @@ export function cardsFor(clientId, monitor) {
   });
 }
 
+/** Whether replies can be drafted for this client: { unavailable, missing }. */
+export function replyBlock(clientId) {
+  const ctx = context(clientId);
+  const card = CARD.gap_replies;
+  const reason = !cardConfig(card.key).enabled ? 'Switched off' : unavailable(card, ctx.client);
+  return { unavailable: reason, missing: reason ? [] : card.needs.map((k) => requirement(k, ctx)).filter(Boolean) };
+}
+
+/** Ask for a reply to one post, once the client is ready for it. */
+export function askGapReply(clientId, gapId, post, by) {
+  const block = replyBlock(clientId);
+  if (block.unavailable) return { status: 409, error: block.unavailable };
+  if (block.missing.length) return { status: 409, error: `Add before drafting: ${block.missing.map((m) => m.label).join('; ')}`, missing: block.missing };
+  return askForReply(clientId, gapId, post, by);
+}
+
 export function queueGrowthRun(clientId, cardKey, by = 'admin') {
   const card = CARD[cardKey];
   if (!card || card.hidden) return { status: 404, error: 'Unknown card' };
@@ -245,11 +270,14 @@ export function getGrowthRun(clientId, runId) {
 function failStaleRuns() {
   const stale = db.prepare("SELECT client_id FROM growth_runs WHERE card_key = 'outbound_phones' AND status = 'running' AND started_at < datetime('now', ?)").all(`-${STALE_RUN_MINUTES} minutes`);
   for (const r of stale) releasePhones(r.client_id, 'The lookup stopped before finishing. Try again.');
+  const staleReplies = db.prepare("SELECT client_id FROM growth_runs WHERE card_key = 'gap_replies' AND status = 'running' AND started_at < datetime('now', ?)").all(`-${STALE_RUN_MINUTES} minutes`);
+  for (const r of staleReplies) releaseReplies(r.client_id, 'The run stopped before finishing. Try again.');
   db.prepare(`
     UPDATE growth_runs SET status = 'failed', error = 'The worker stopped before finishing (timed out). Run it again.', finished_at = datetime('now')
     WHERE status = 'running' AND started_at < datetime('now', ?)
   `).run(`-${STALE_RUN_MINUTES} minutes`);
   for (const r of stale) queueWaitingPhones(r.client_id);
+  for (const r of staleReplies) queueWaitingReplies(r.client_id);
 }
 
 /** What one run's worker needs: the card, the Brain as markdown, and the card's facts. */
@@ -276,6 +304,7 @@ function jobFor(run) {
     job.rejected_examples = db.prepare("SELECT company, why_prospect FROM outbound_leads WHERE client_id = ? AND status = 'rejected' ORDER BY id DESC LIMIT 15").all(run.client_id);
   }
   if (run.card_key === 'audience_gaps') Object.assign(job, gapFacts(run.client_id));
+  if (run.card_key === 'gap_replies') Object.assign(job, replyFacts(run.client_id, run.id));
   if (run.card_key === 'outbound_prospects') job.apollo = apolloJob(run.client_id, job.wanted);
   if (run.card_key === 'outbound_phones') job.phones = phoneJob(run.client_id);
   if (run.card_key === 'outbound_replies') {
@@ -334,6 +363,13 @@ export function submitGrowthResult(payload = {}) {
       delete result.gaps; // stored as gaps; the run keeps the counts
       note = ` · ${r.added} question(s) added`;
     }
+    if (run.card_key === 'gap_replies') {
+      const n = saveReplies(run, result.replies);
+      releaseReplies(run.client_id, 'The run finished without a reply for this post. Try again.');
+      result.drafted = n;
+      delete result.replies; // stored with their posts
+      note = ` · ${n} reply draft(s)`;
+    }
     if (run.card_key === 'outbound_phones') releasePhones(run.client_id, 'The lookup finished without an answer. Try again.');
     if (run.card_key === 'outbound_replies') {
       const drafts = (Array.isArray(result.drafts) ? result.drafts : []).slice(0, 25);
@@ -353,6 +389,7 @@ export function submitGrowthResult(payload = {}) {
       .run(String(payload.summary || '').slice(0, 2000) || null, JSON.stringify(result).slice(0, 400000),
         Number.isFinite(Number(payload.cost_usd)) ? Number(payload.cost_usd) : null, payload.model ? String(payload.model).slice(0, 80) : null, run.id);
     if (run.card_key === 'outbound_phones') queueWaitingPhones(run.client_id);
+    if (run.card_key === 'gap_replies') queueWaitingReplies(run.client_id);
   })();
   return { success: true, summary: `${run.card_key} #${run.id} done${note}` };
 }
@@ -365,6 +402,10 @@ export function failGrowthRun({ run_id, error } = {}) {
   if (run.card_key === 'outbound_phones') {
     releasePhones(run.client_id, String(error || 'unknown error'));
     queueWaitingPhones(run.client_id);
+  }
+  if (run.card_key === 'gap_replies') {
+    releaseReplies(run.client_id, String(error || 'unknown error'));
+    queueWaitingReplies(run.client_id);
   }
   return { success: true, summary: `${run.card_key} #${run.id} failed` };
 }
