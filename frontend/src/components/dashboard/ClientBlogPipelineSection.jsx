@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { API_BASE } from '../../api.js';
+import { authFetch } from '../../api.js';
 
 /**
  * "Website code", "Blog pipeline" and "Publishing access" in the admin
@@ -64,7 +64,7 @@ export default function ClientBlogPipelineSection({ client, showToast }) {
   const [credBusy, setCredBusy] = useState(false);
 
   useEffect(() => {
-    fetch(`${API_BASE}/api/clients/${client.id}/blog-pipeline`, { credentials: 'include' })
+    authFetch(`/api/clients/${client.id}/blog-pipeline`)
       .then(res => res.json().then(data => (res.ok ? data : Promise.reject(new Error(data.error || 'Failed to load blog pipeline')))))
       .then(data => {
         setForm({
@@ -101,10 +101,9 @@ export default function ClientBlogPipelineSection({ client, showToast }) {
   const savePipeline = async () => {
     setSaving(true);
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${client.id}/blog-pipeline`, {
+      const res = await authFetch(`/api/clients/${client.id}/blog-pipeline`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify({ ...form, blog_posts_per_month: parseInt(form.blog_posts_per_month, 10) || 0 }),
       });
       const data = await res.json();
@@ -121,10 +120,9 @@ export default function ClientBlogPipelineSection({ client, showToast }) {
   const saveCredential = async () => {
     setCredBusy(true);
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${client.id}/publish-credential`, {
+      const res = await authFetch(`/api/clients/${client.id}/publish-credential`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify(credForm),
       });
       const data = await res.json();
@@ -144,7 +142,7 @@ export default function ClientBlogPipelineSection({ client, showToast }) {
     if (!window.confirm(`Remove ${client.name}'s publishing key? Posts can't be published to their CMS until a new one is saved.`)) return;
     setCredBusy(true);
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${client.id}/publish-credential`, { method: 'DELETE', credentials: 'include' });
+      const res = await authFetch(`/api/clients/${client.id}/publish-credential`, { method: 'DELETE' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to remove the key');
       setCredential({ set: false });
@@ -159,7 +157,7 @@ export default function ClientBlogPipelineSection({ client, showToast }) {
   const testCredential = async () => {
     setCredBusy(true);
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${client.id}/publish-credential/test`, { method: 'POST', credentials: 'include' });
+      const res = await authFetch(`/api/clients/${client.id}/publish-credential/test`, { method: 'POST' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Test failed');
       if (data.ok) showToast(`Connection works (HTTP ${data.status})`, 'success');

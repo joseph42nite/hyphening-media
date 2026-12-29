@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { CheckCircle, XCircle, Download, Upload, Phone } from 'lucide-react';
-import { API_BASE } from '../../api.js';
+import { openDownload } from '../../api.js';
 import { api, card, muted } from './blogMonitorShared.js';
 import OutboundImportCard from './OutboundImportCard.jsx';
 import OutboundMeetingForm from './OutboundMeetingForm.jsx';
@@ -206,9 +206,9 @@ export default function OutboundLeads({ base, apollo, leads, cards, view, setVie
   const meetingPeople = alerts?.meeting_emails?.length ? alerts.meeting_emails : alerts?.emails || [];
   const record = (lead, type, detail, extra = {}) => act(`lead${lead.id}`, () => post(`/outbound/leads/${lead.id}/event`, { type, detail, ...extra }),
     type === 'meeting_booked' ? 'Meeting saved. The lead is under Meetings' : 'Recorded');
-  const download = (mark) => {
+  const download = async (mark) => {
     if (mark && !window.confirm('Download the CSV and mark these leads as in sequence? Do this when you load them into the sending tool.')) return;
-    window.location.href = `${API_BASE}${base}/outbound/export.csv${mark ? '?mark=1' : ''}`;
+    await openDownload(`${base}/outbound/export.csv${mark ? '?mark=1' : ''}`);
     if (mark) setTimeout(reload, 1500);
   };
 

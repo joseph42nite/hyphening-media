@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Play, Terminal, AlertTriangle, Loader2, ChevronUp, ChevronDown, XCircle, Users, Check, X } from 'lucide-react';
-import { API_BASE, openEventStream } from '../../api.js';
+import { authFetch, openEventStream } from '../../api.js';
 import SeoNightPanel from './SeoNightPanel.jsx';
 import ScoreTrend from './ScoreTrend.jsx';
 import { gapDay, gapSummary } from './outreachShared.js';
@@ -498,7 +498,7 @@ export default function SeoMonitorTab({ clients, showToast, onOpenSiteChanges })
   const fetchCompetitors = async (clientId) => {
     if (!clientId) return;
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${clientId}/seo/competitors`, { credentials: 'include' });
+      const res = await authFetch(`/api/clients/${clientId}/seo/competitors`);
       if (!res.ok) return;
       const data = await res.json();
       setCompetitors(data.competitors || []);
@@ -513,10 +513,9 @@ export default function SeoMonitorTab({ clients, showToast, onOpenSiteChanges })
     if (!url) return;
     setCompetitorBusy('add');
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${selectedClientId}/seo/competitors`, {
+      const res = await authFetch(`/api/clients/${selectedClientId}/seo/competitors`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify({ url }),
       });
       const data = await res.json();
@@ -534,10 +533,9 @@ export default function SeoMonitorTab({ clients, showToast, onOpenSiteChanges })
   const setCompetitorStatus = async (competitorId, status) => {
     setCompetitorBusy(competitorId);
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${selectedClientId}/seo/competitors/${competitorId}`, {
+      const res = await authFetch(`/api/clients/${selectedClientId}/seo/competitors/${competitorId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify({ status }),
       });
       const data = await res.json();
@@ -553,9 +551,8 @@ export default function SeoMonitorTab({ clients, showToast, onOpenSiteChanges })
   const auditCompetitor = async (competitorId, agentType) => {
     setCompetitorBusy(competitorId);
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${selectedClientId}/seo/competitors/${competitorId}/audit/${agentType}`, {
+      const res = await authFetch(`/api/clients/${selectedClientId}/seo/competitors/${competitorId}/audit/${agentType}`, {
         method: 'POST',
-        credentials: 'include',
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || data.error);
@@ -573,7 +570,7 @@ export default function SeoMonitorTab({ clients, showToast, onOpenSiteChanges })
     if (!clientId) return;
     try {
       // 1. Fetch agent freshness states
-      const agentRes = await fetch(`${API_BASE}/api/clients/${clientId}/seo/agents/status`, { credentials: 'include' });
+      const agentRes = await authFetch(`/api/clients/${clientId}/seo/agents/status`);
       const agentData = await agentRes.json();
       if (agentRes.ok) {
         const list = agentData.agents || [];
@@ -605,7 +602,7 @@ export default function SeoMonitorTab({ clients, showToast, onOpenSiteChanges })
       }
 
       // 2. Fetch past audits
-      const auditRes = await fetch(`${API_BASE}/api/clients/${clientId}/seo/audits`, { credentials: 'include' });
+      const auditRes = await authFetch(`/api/clients/${clientId}/seo/audits`);
       const auditData = await auditRes.json();
       if (auditRes.ok) {
         setAudits(auditData.audits || []);
@@ -626,7 +623,7 @@ export default function SeoMonitorTab({ clients, showToast, onOpenSiteChanges })
   // about because you're looking at a different client's tab.
   const fetchQueue = async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/seo/queue`, { credentials: 'include' });
+      const res = await authFetch('/api/seo/queue');
       const data = await res.json();
       if (res.ok) setQueue({ active: data.active || [], recent: data.recent || [] });
     } catch (err) {
@@ -655,7 +652,7 @@ export default function SeoMonitorTab({ clients, showToast, onOpenSiteChanges })
   // Fetch recommendations when selected audit changes
   useEffect(() => {
     if (selectedClientId && selectedAuditId) {
-      fetch(`${API_BASE}/api/clients/${selectedClientId}/seo/audits/${selectedAuditId}`, { credentials: 'include' })
+      authFetch(`/api/clients/${selectedClientId}/seo/audits/${selectedAuditId}`)
         .then(res => res.json())
         .then(data => {
           setRecommendations(data.recommendations || []);
@@ -774,11 +771,10 @@ export default function SeoMonitorTab({ clients, showToast, onOpenSiteChanges })
         showToast('Pick a competitor to compare against first.', 'error');
         return;
       }
-      const res = await fetch(`${API_BASE}/api/clients/${selectedClientId}/seo/trigger/${agentType}`, {
+      const res = await authFetch(`/api/clients/${selectedClientId}/seo/trigger/${agentType}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ force, ...(competitorDomain ? { competitor_domain: competitorDomain } : {}) }),
-        credentials: 'include'
+        body: JSON.stringify({ force, ...(competitorDomain ? { competitor_domain: competitorDomain } : {}) })
       });
       const data = await res.json();
 
@@ -840,9 +836,8 @@ export default function SeoMonitorTab({ clients, showToast, onOpenSiteChanges })
   const cancelRun = async (runId, agentType) => {
     setCancellingRunIds(prev => [...prev, runId]);
     try {
-      const res = await fetch(`${API_BASE}/api/seo/runs/${runId}/cancel`, {
-        method: 'POST',
-        credentials: 'include'
+      const res = await authFetch(`/api/seo/runs/${runId}/cancel`, {
+        method: 'POST'
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || data.error);
@@ -866,11 +861,10 @@ export default function SeoMonitorTab({ clients, showToast, onOpenSiteChanges })
   const toggleRecStatus = async (recId, currentStatus) => {
     try {
       const newStatus = currentStatus === 'completed' ? 'open' : 'completed';
-      const res = await fetch(`${API_BASE}/api/clients/${selectedClientId}/seo/recommendations/${recId}`, {
+      const res = await authFetch(`/api/clients/${selectedClientId}/seo/recommendations/${recId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: newStatus }),
-        credentials: 'include'
+        body: JSON.stringify({ status: newStatus })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
@@ -879,7 +873,7 @@ export default function SeoMonitorTab({ clients, showToast, onOpenSiteChanges })
       
       // Refresh recommendations list
       if (selectedAuditId) {
-        const detailRes = await fetch(`${API_BASE}/api/clients/${selectedClientId}/seo/audits/${selectedAuditId}`, { credentials: 'include' });
+        const detailRes = await authFetch(`/api/clients/${selectedClientId}/seo/audits/${selectedAuditId}`);
         const detailData = await detailRes.json();
         if (detailRes.ok) setRecommendations(detailData.recommendations || []);
       }

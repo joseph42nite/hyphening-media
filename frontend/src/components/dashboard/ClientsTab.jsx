@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Plus, Trash2, ChevronDown, ChevronRight, Sparkles } from 'lucide-react';
-import { API_BASE } from '../../api.js';
+import { authFetch } from '../../api.js';
 import ClientBlogPipelineSection from './ClientBlogPipelineSection.jsx';
 import GoogleAccessCard from '../GoogleAccessCard.jsx';
 import BrainEditor from '../BrainEditor.jsx';
@@ -134,11 +134,10 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
     const method = editingClient ? 'PATCH' : 'POST';
     const clientPayload = clientFormData;
     try {
-      const res = await fetch(`${API_BASE}${url}`, {
+      const res = await authFetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(clientPayload),
-        credentials: 'include'
+        body: JSON.stringify(clientPayload)
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
@@ -153,11 +152,10 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
 
   const togglePortal = async (client, enable) => {
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${client.id}/portal`, {
+      const res = await authFetch(`/api/clients/${client.id}/portal`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ portal_enabled: enable ? 1 : 0 }),
-        credentials: 'include'
+        body: JSON.stringify({ portal_enabled: enable ? 1 : 0 })
       });
       if (!res.ok) throw new Error('Failed to update portal state');
       showToast(`Portal ${enable ? 'enabled' : 'disabled'}`, 'success');
@@ -169,11 +167,10 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
 
   const toggleFlag = async (client, field, enable) => {
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${client.id}/flags`, {
+      const res = await authFetch(`/api/clients/${client.id}/flags`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ [field]: enable ? 1 : 0 }),
-        credentials: 'include'
+        body: JSON.stringify({ [field]: enable ? 1 : 0 })
       });
       if (!res.ok) throw new Error('Failed to update flag');
       showToast(`${field.replace('_enabled', '')} ${enable ? 'enabled' : 'disabled'} for ${client.name}`, 'success');
@@ -185,7 +182,7 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
 
   const generatePortalToken = async (client) => {
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${client.id}/portal/token`, { method: 'POST', credentials: 'include' });
+      const res = await authFetch(`/api/clients/${client.id}/portal/token`, { method: 'POST' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
       showToast('New secure token generated', 'success');
@@ -199,11 +196,10 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
     const pin = prompt('Enter a new 4-digit PIN for the client (leave empty to disable PIN protection):');
     if (pin === null) return;
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${client.id}/portal/pin`, {
+      const res = await authFetch(`/api/clients/${client.id}/portal/pin`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin: pin || null }),
-        credentials: 'include'
+        body: JSON.stringify({ pin: pin || null })
       });
       if (!res.ok) throw new Error('Failed to set PIN');
       showToast(pin ? 'PIN updated successfully' : 'PIN protection removed', 'success');
@@ -223,7 +219,7 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
     setOnboardingClient(client);
     setShowOnboardingModal(true);
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${client.id}/onboarding`, { credentials: 'include' });
+      const res = await authFetch(`/api/clients/${client.id}/onboarding`);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to load onboarding data');
       setOnboardingForm({
@@ -267,11 +263,10 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
         brand_competitor_differentiation: linesToCompetitors(onboardingForm.brand_competitor_differentiation),
         brand_niche_keywords: linesToArray(onboardingForm.brand_niche_keywords),
       };
-      const res = await fetch(`${API_BASE}/api/clients/${onboardingClient.id}/onboarding`, {
+      const res = await authFetch(`/api/clients/${onboardingClient.id}/onboarding`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        credentials: 'include'
+        body: JSON.stringify(payload)
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to save onboarding');
@@ -294,11 +289,10 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
 
   const setClientActive = async (client, active) => {
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${client.id}`, {
+      const res = await authFetch(`/api/clients/${client.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_active: active ? 1 : 0 }),
-        credentials: 'include'
+        body: JSON.stringify({ is_active: active ? 1 : 0 })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to update client');
@@ -318,9 +312,8 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
     if (!confirmed) return;
 
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${client.id}`, {
-        method: 'DELETE',
-        credentials: 'include'
+      const res = await authFetch(`/api/clients/${client.id}`, {
+        method: 'DELETE'
       });
       const data = await res.json();
       if (res.status === 409 && data.code === 'HAS_INVOICES') {

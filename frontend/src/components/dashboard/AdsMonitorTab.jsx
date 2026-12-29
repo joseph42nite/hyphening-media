@@ -4,7 +4,7 @@ import {
   TrendingUp, TrendingDown, Minus, Database, ListChecks, X, ChevronRight, ChevronDown,
   RefreshCw,
 } from 'lucide-react';
-import { API_BASE, openEventStream } from '../../api.js';
+import { authFetch, openEventStream } from '../../api.js';
 import { MarkdownBlock, ReportValue, parseReportJson } from './SeoMonitorTab.jsx';
 import SiteChangesPanel from './SiteChangesPanel.jsx';
 import ScoreTrend from './ScoreTrend.jsx';
@@ -176,7 +176,7 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
 
   const fetchOverview = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/ads/overview`, { credentials: 'include' });
+      const res = await authFetch('/api/ads/overview');
       if (res.ok) setOverview(await res.json());
     } catch (err) {
       console.error('[ADS TAB] Overview fetch failed:', err);
@@ -189,8 +189,8 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
     try {
       const q = month ? `?month=${month}` : '';
       const [statusRes, recsRes] = await Promise.all([
-        fetch(`${API_BASE}/api/clients/${clientId}/ads/agents/status${q}`, { credentials: 'include' }),
-        fetch(`${API_BASE}/api/clients/${clientId}/ads/recommendations?status=open`, { credentials: 'include' }),
+        authFetch(`/api/clients/${clientId}/ads/agents/status${q}`),
+        authFetch(`/api/clients/${clientId}/ads/recommendations?status=open`),
       ]);
 
       if (statusRes.ok) {
@@ -276,9 +276,8 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
 
   const trigger = async (agentType, force = false) => {
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${selectedClientId}/ads/trigger/${agentType}`, {
+      const res = await authFetch(`/api/clients/${selectedClientId}/ads/trigger/${agentType}`, {
         method: 'POST',
-        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ force, month: focusMonth }),
       });
@@ -312,8 +311,8 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
 
   const cancel = async (runId) => {
     try {
-      const res = await fetch(`${API_BASE}/api/ads/runs/${runId}/cancel`, {
-        method: 'POST', credentials: 'include',
+      const res = await authFetch(`/api/ads/runs/${runId}/cancel`, {
+        method: 'POST',
       });
       if (res.ok) {
         showToast?.('Run cancelled — the queue slot is free.', 'info');
@@ -345,9 +344,8 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
 
   const setRecStatus = async (rec, status) => {
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${selectedClientId}/ads/recommendations/${rec.id}`, {
+      const res = await authFetch(`/api/clients/${selectedClientId}/ads/recommendations/${rec.id}`, {
         method: 'PATCH',
-        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status }),
       });
@@ -371,9 +369,8 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
   const runSync = async (dryRun = true, platform = 'Google') => {
     setSyncing(true);
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${selectedClientId}/ads/sync?dryRun=${dryRun}`, {
+      const res = await authFetch(`/api/clients/${selectedClientId}/ads/sync?dryRun=${dryRun}`, {
         method: 'POST',
-        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ monthsBack: 3, platform }),
       });
@@ -406,8 +403,7 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
 
   const loadFacts = async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${selectedClientId}/ads/facts?month=${focusMonth || ''}`, {
-        credentials: 'include',
+      const res = await authFetch(`/api/clients/${selectedClientId}/ads/facts?month=${focusMonth || ''}`, {
       });
       if (res.ok) setFacts(await res.json());
     } catch (err) {
@@ -418,8 +414,7 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
   const openAuditDetail = async (auditId) => {
     if (!auditId) return;
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${selectedClientId}/ads/audits/${auditId}`, {
-        credentials: 'include',
+      const res = await authFetch(`/api/clients/${selectedClientId}/ads/audits/${auditId}`, {
       });
       if (res.ok) { setAuditTab('report'); setOpenAudit(await res.json()); }
     } catch (err) {
@@ -1131,8 +1126,8 @@ function MetaLeadsPanel({ clientId, state, isAdmin, showToast, onState, onImport
   const call = async (what, path, options) => {
     setBusy(what);
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${clientId}/ads/meta-leads${path}`, {
-        credentials: 'include', headers: { 'Content-Type': 'application/json' }, ...options,
+      const res = await authFetch(`/api/clients/${clientId}/ads/meta-leads${path}`, {
+        headers: { 'Content-Type': 'application/json' }, ...options,
       });
       const data = await res.json();
       if (data.state) onState(data.state);

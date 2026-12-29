@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { API_BASE } from '../../api.js';
+import { authFetch } from '../../api.js';
 
 /**
  * Manual or auto for one fleet (ads, seo, blog), via /api/automation/:scope.
@@ -18,7 +18,7 @@ export default function FleetModeToggle({ scope, showToast, confirmText, schedul
   const label = LABELS[scope] || scope;
 
   useEffect(() => {
-    fetch(`${API_BASE}/api/automation/${scope}`, { credentials: 'include' })
+    authFetch(`/api/automation/${scope}`)
       .then(res => (res.ok ? res.json() : Promise.reject(new Error('load failed'))))
       .then(data => setMode(data.mode))
       .catch(() => setMode(null));
@@ -29,10 +29,9 @@ export default function FleetModeToggle({ scope, showToast, confirmText, schedul
     if (next === 'auto' && !window.confirm(confirmText || `Turn the ${label} fleet to AUTO? Scheduled ${label} runs will start on their own and spend API tokens without you clicking anything.`)) return;
     setSaving(true);
     try {
-      const res = await fetch(`${API_BASE}/api/automation/${scope}`, {
+      const res = await authFetch(`/api/automation/${scope}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify({ mode: next }),
       });
       const data = await res.json();

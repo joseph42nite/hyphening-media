@@ -6,7 +6,7 @@ import {
 } from './accountsShared.js';
 import LinesEditor from './LinesEditor.jsx';
 import { Tabs } from './ui.jsx';
-import { API_BASE } from '../../../api.js';
+import { authFetch } from '../../../api.js';
 
 /**
  * Accounts → Invoices. Draft, then approve (which numbers it and emails the
@@ -132,7 +132,7 @@ function WhatsAppShare({ inv, showToast }) {
     setBusy(true);
     try {
       if (isPhone() && navigator.canShare) {
-        const res = await fetch(`${API_BASE}/api/accounts/invoices/${inv.id}/pdf`, { credentials: 'include', cache: 'no-store' });
+        const res = await authFetch(`/api/accounts/invoices/${inv.id}/pdf`);
         if (!res.ok) throw new Error('Could not get the PDF');
         const name = (res.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || `${inv.invoice_no}.pdf`;
         const file = new File([await res.blob()], name, { type: 'application/pdf' });

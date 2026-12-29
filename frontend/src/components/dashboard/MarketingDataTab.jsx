@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Plus, RefreshCw } from 'lucide-react';
-import { API_BASE } from '../../api.js';
+import { authFetch } from '../../api.js';
 import ContentModal from './ContentModal.jsx';
 import { CONTENT_FORM_DEFAULTS, buildContentPayload, buildContentFormState, formatWatchSeconds } from './contentFormHelper.js';
 
@@ -151,10 +151,9 @@ export default function MarketingDataTab({
     if (!selectedClientForReports || isSyncing) return;
     setIsSyncing(true);
     try {
-      const resp = await fetch(`${API_BASE}/api/marketing/content/sync-all-metrics`, {
+      const resp = await authFetch('/api/marketing/content/sync-all-metrics', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify({ clientId: selectedClientForReports.id })
       });
       if (resp.ok) {
@@ -219,10 +218,9 @@ export default function MarketingDataTab({
       : `/api/clients/${selectedClientForReports.id}/marketing/ads`;
 
     try {
-      const res = await fetch(`${API_BASE}${url}`, {
+      const res = await authFetch(url, {
         method: editingAd ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify({
           platform: adFormData.platform,
           ad_campaign_name: adFormData.ad_campaign_name,
@@ -256,7 +254,7 @@ export default function MarketingDataTab({
   const openPriceModal = async () => {
     if (!selectedClientForReports?.id) return;
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${selectedClientForReports.id}/treatment-prices`, { credentials: 'include' });
+      const res = await authFetch(`/api/clients/${selectedClientForReports.id}/treatment-prices`);
       if (!res.ok) throw new Error('Failed to load procedure prices');
       const data = await res.json();
 
@@ -293,10 +291,9 @@ export default function MarketingDataTab({
     e.preventDefault();
     if (!selectedClientForReports?.id) return;
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${selectedClientForReports.id}/treatment-prices`, {
+      const res = await authFetch(`/api/clients/${selectedClientForReports.id}/treatment-prices`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify({
           prices: priceRows
             .filter(r => r.price_inr !== '' && Number(r.price_inr) >= 0)
@@ -348,11 +345,10 @@ export default function MarketingDataTab({
     const bodyData = buildContentPayload(contentFormData);
 
     try {
-      const res = await fetch(`${API_BASE}${url}`, {
+      const res = await authFetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(bodyData),
-        credentials: 'include'
+        body: JSON.stringify(bodyData)
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to save content row');
@@ -372,9 +368,8 @@ export default function MarketingDataTab({
     if (!skipConfirm && !window.confirm('Are you sure you want to delete this content item? This action cannot be undone.')) return;
 
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${selectedClientForReports.id}/marketing/content/${contentId}`, {
-        method: 'DELETE',
-        credentials: 'include'
+      const res = await authFetch(`/api/clients/${selectedClientForReports.id}/marketing/content/${contentId}`, {
+        method: 'DELETE'
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to delete content item');
@@ -391,11 +386,10 @@ export default function MarketingDataTab({
 
   const updateContentStatus = async (itemId, newStatus) => {
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${selectedClientForReports.id}/marketing/content/${itemId}`, {
+      const res = await authFetch(`/api/clients/${selectedClientForReports.id}/marketing/content/${itemId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: newStatus }),
-        credentials: 'include'
+        body: JSON.stringify({ status: newStatus })
       });
       if (!res.ok) {
         const data = await res.json();
@@ -424,11 +418,10 @@ export default function MarketingDataTab({
     if (!selectedClientForReports) return;
 
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${selectedClientForReports.id}/marketing/monthly`, {
+      const res = await authFetch(`/api/clients/${selectedClientForReports.id}/marketing/monthly`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(monthlyFormData),
-        credentials: 'include'
+        body: JSON.stringify(monthlyFormData)
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to save monthly report');
@@ -448,8 +441,8 @@ export default function MarketingDataTab({
     if (!selectedClientForReports?.id) return;
     setMonthlyBusy(month);
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${selectedClientForReports.id}/marketing/monthly/${month}/autofill`, {
-        method: 'POST', credentials: 'include'
+      const res = await authFetch(`/api/clients/${selectedClientForReports.id}/marketing/monthly/${month}/autofill`, {
+        method: 'POST'
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Auto-fill failed');
@@ -467,8 +460,8 @@ export default function MarketingDataTab({
     if (!selectedClientForReports?.id) return;
     setMonthlyBusy(month);
     try {
-      const res = await fetch(`${API_BASE}/api/clients/${selectedClientForReports.id}/marketing/monthly/${month}/status`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
+      const res = await authFetch(`/api/clients/${selectedClientForReports.id}/marketing/monthly/${month}/status`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status })
       });
       const data = await res.json();
