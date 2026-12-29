@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { Menu, X } from 'lucide-react';
+import { Menu, Phone, X } from 'lucide-react';
 import logoImg from '../assets/logo.png';
 
 export default function Navbar() {
@@ -97,14 +97,19 @@ export default function Navbar() {
           </Link>
         </div>
 
-        {/* Hamburger button on the right */}
-        <button 
-          className="landing-nav-hamburger" 
-          onClick={() => setMenuOpen(!menuOpen)}
-          aria-label="Toggle menu"
-        >
-          {menuOpen ? <X size={20} strokeWidth={3} /> : <Menu size={20} strokeWidth={3} />}
-        </button>
+        {/* Call and hamburger buttons on the right */}
+        <div className="landing-nav-actions">
+          <a className="landing-nav-hamburger" href="tel:+917278178402" aria-label="Call Hyphening Media">
+            <Phone size={18} strokeWidth={2.5} />
+          </a>
+          <button 
+            className="landing-nav-hamburger" 
+            onClick={() => setMenuOpen(!menuOpen)}
+            aria-label="Toggle menu"
+          >
+            {menuOpen ? <X size={20} strokeWidth={3} /> : <Menu size={20} strokeWidth={3} />}
+          </button>
+        </div>
       </nav>
 
       {/* ===== Mobile/Drawer Dropdown Menu ===== */}
