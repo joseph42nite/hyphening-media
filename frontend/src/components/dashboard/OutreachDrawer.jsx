@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle, XCircle, X, Copy, Mail, Send, Trophy, MessageSquare, Ban, ExternalLink } from 'lucide-react';
+import { CheckCircle, XCircle, X, Copy, Mail, Send, Trophy, MessageSquare, Ban, ExternalLink, Save } from 'lucide-react';
 import { muted, label } from './blogMonitorShared.js';
 import { KIND_LABEL, STATUS_LABEL, SOURCE_LABEL, gmailComposeUrl, deadlineBadge, isWebUrl } from './outreachShared.js';
 
@@ -8,20 +8,22 @@ const linkStyle = { fontSize: '0.82rem', overflowWrap: 'anywhere' };
 
 /**
  * One prospect: where the link would go and why, the drafted email, and the
- * step that's next. 007 edits, assigns and approves; the assignee copies the
+ * step that's next. 007 edits, assigns and approves; the social media
+ * manager can edit and save while it waits for approval; the assignee copies the
  * email or opens it in Gmail, sends it, marks it sent, and records the outcome.
  */
-export default function OutreachDrawer({ prospect: p, admin, staff, defaultCc, busy, onClose, onApprove, onReject, onSent, onOutcome, showToast }) {
+export default function OutreachDrawer({ prospect: p, admin, canEdit, staff, defaultCc, busy, onClose, onSave, onApprove, onReject, onSent, onOutcome, showToast }) {
   const waitingApproval = ['to_approve', 'follow_up_to_approve'].includes(p.status);
   const toSend = ['to_send', 'follow_up_to_send'].includes(p.status);
   const [draft, setDraft] = useState({});
+  const cc = defaultCc.join(', '); // a string, so a background refresh does not wipe what is being typed
 
   useEffect(() => {
     setDraft({
       email_subject: p.email_subject || '', email_body: p.email_body || '', contact_email: p.contact_email || '',
-      email_cc: p.email_cc ?? defaultCc.join(', '), assigned_to: p.assigned_to || '',
+      email_cc: p.email_cc ?? cc, assigned_to: p.assigned_to || '',
     });
-  }, [p.id, p.status, p.email_subject, p.email_body, p.contact_email, p.email_cc, p.assigned_to, defaultCc]);
+  }, [p.id, p.status, p.email_subject, p.email_body, p.contact_email, p.email_cc, p.assigned_to, cc]);
 
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) onClose(); };
@@ -32,7 +34,8 @@ export default function OutreachDrawer({ prospect: p, admin, staff, defaultCc, b
   const copy = async (text, what) => {
     try { await navigator.clipboard.writeText(text); showToast(`${what} copied`, 'success'); } catch { showToast('Could not copy', 'error'); }
   };
-  const editable = admin && waitingApproval;
+  const editable = canEdit && waitingApproval;
+  const edited = ['email_subject', 'email_body', 'contact_email'].some(k => (draft[k] || '') !== (p[k] || ''));
   const due = deadlineBadge(p.deadline);
   const isQuote = p.kind === 'quote_request';
 
@@ -100,13 +103,13 @@ export default function OutreachDrawer({ prospect: p, admin, staff, defaultCc, b
               <>
                 <input className="form-control" style={{ margin: '6px 0' }} value={draft.email_subject || ''} onChange={e => setDraft({ ...draft, email_subject: e.target.value })} />
                 <textarea className="form-control" rows={10} value={draft.email_body || ''} onChange={e => setDraft({ ...draft, email_body: e.target.value })} />
-                <div style={{ display: 'flex', gap: '8px', marginTop: '8px', flexWrap: 'wrap' }}>
+                {admin && <div style={{ display: 'flex', gap: '8px', marginTop: '8px', flexWrap: 'wrap' }}>
                   <input className="form-control" style={{ flex: '2 1 260px' }} placeholder="CC (internal staff)" value={draft.email_cc || ''} onChange={e => setDraft({ ...draft, email_cc: e.target.value })} />
                   <select className="form-control" style={{ flex: '1 1 180px' }} value={draft.assigned_to || ''} onChange={e => setDraft({ ...draft, assigned_to: e.target.value })}>
                     <option value="">Who sends it?</option>
                     {staff.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                   </select>
-                </div>
+                </div>}
               </>
             ) : (
               <div style={{ fontSize: '0.88rem', marginTop: '6px' }}>
@@ -122,7 +125,10 @@ export default function OutreachDrawer({ prospect: p, admin, staff, defaultCc, b
         </div>
 
         <footer style={{ padding: '12px 18px', borderTop: '1px solid var(--border-color)', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          {editable && (
+          {editable && !admin && (
+            <button className="btn btn-primary" disabled={!edited || busy === `e${p.id}`} onClick={() => onSave(p, draft)}><Save size={14} /> Save edits</button>
+          )}
+          {editable && admin && (
             <>
               <button className="btn btn-primary" disabled={busy === `a${p.id}`} onClick={() => onApprove(p, draft)}><CheckCircle size={14} /> Approve</button>
               <button className="btn btn-secondary" disabled={busy === `r${p.id}`} onClick={() => onReject(p)}><XCircle size={14} /> {p.status === 'follow_up_to_approve' ? 'No follow-up (lost)' : 'Reject'}</button>

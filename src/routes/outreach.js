@@ -1,6 +1,7 @@
 /**
  * Backlink outreach, mounted at /api/outreach: the SEO Monitor's Outreach
- * section. 007 approves, rejects and assigns; the assigned staff member marks
+ * section. 007 approves, rejects and assigns; the social media manager can
+ * reword an email while it waits for approval; the assigned staff member marks
  * an email sent and records the outcome. Nothing here sends email.
  * Logic lives in src/services/outreach.js.
  */
@@ -10,8 +11,8 @@ import { authenticate, authorize } from '../middleware/auth.js';
 import { logAction } from '../services/auditLogger.js';
 import { pushRunSignal } from '../services/macConnector.js';
 import {
-  outreachReport, approveProspect, rejectProspect, markSent, markOutcome, queueOutreachRuns, setSetting, outreachCc,
-  addQuoteRequest, OUTREACH_ROLES,
+  outreachReport, editProspect, approveProspect, rejectProspect, markSent, markOutcome, queueOutreachRuns, setSetting, outreachCc,
+  addQuoteRequest, OUTREACH_ROLES, OUTREACH_EDIT_ROLES,
 } from '../services/outreach.js';
 
 const router = Router();
@@ -55,6 +56,13 @@ router.post('/quote-requests', authorize(...STAFF), (req, res) => {
 router.put('/cc', authorize('admin'), (req, res) => {
   setSetting('outreach_cc', String(req.body?.emails || '').slice(0, 1000), req.user.email);
   res.json({ cc: outreachCc() });
+});
+
+/** PATCH /api/outreach/:id — { email_subject, email_body, contact_email, seen_at }: reword it, without approving. */
+router.patch('/:id', authorize(...OUTREACH_EDIT_ROLES), (req, res) => {
+  const r = editProspect(parseInt(req.params.id, 10), req.body || {}, req.user);
+  if (r.status === 200) logAction({ actorId: req.user.id, actorEmail: req.user.email, action: 'outreach_edited', entityType: 'outreach_prospect', entityId: r.prospect.id });
+  reply(res, r);
 });
 
 router.post('/:id/approve', authorize('admin'), (req, res) => {

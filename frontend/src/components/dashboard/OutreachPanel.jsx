@@ -81,9 +81,12 @@ export default function OutreachPanel({ showToast, clientId, seoOn = true }) {
   });
   const saveCc = () => act('cc', async () => { await api('/api/outreach/cc', { method: 'PUT', body: JSON.stringify({ emails: ccDraft }) }); setCcDraft(null); }, 'CC list saved');
   const approve = (p, draft) => act(`a${p.id}`, async () => {
-    const d = await api(`/api/outreach/${p.id}/approve`, { method: 'POST', body: JSON.stringify(draft) });
+    const d = await api(`/api/outreach/${p.id}/approve`, { method: 'POST', body: JSON.stringify({ ...draft, seen_at: p.updated_at }) });
     return { note: d.prospect?.status === 'client_review' ? `Approved: it waits for ${p.client_name} in their portal, then goes to the sender` : 'Approved: it\'s in the sender\'s To send list' };
   });
+  const save = (p, { email_subject, email_body, contact_email }) => act(`e${p.id}`, () => api(`/api/outreach/${p.id}`, {
+    method: 'PATCH', body: JSON.stringify({ email_subject, email_body, contact_email, seen_at: p.updated_at }),
+  }), 'Saved. It still waits for approval');
   const reject = (p) => act(`r${p.id}`, () => api(`/api/outreach/${p.id}/reject`, { method: 'POST' }), 'Rejected').then(ok => ok && setOpenId(null));
   const sent = (p) => act(`s${p.id}`, () => api(`/api/outreach/${p.id}/sent`, { method: 'POST' }), 'Marked sent; a follow-up is drafted after 5 days without a reply');
   const outcome = (p, kind) => {
@@ -201,12 +204,14 @@ export default function OutreachPanel({ showToast, clientId, seoOn = true }) {
         <OutreachDrawer
           prospect={open}
           admin={data.admin}
+          canEdit={data.can_edit}
           staff={data.staff}
           defaultCc={data.cc}
           busy={busy}
           showToast={showToast}
           onClose={() => setOpenId(null)}
           onApprove={approve}
+          onSave={save}
           onReject={reject}
           onSent={sent}
           onOutcome={outcome}
