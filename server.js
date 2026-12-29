@@ -631,6 +631,14 @@ if (IS_PROD || fs.existsSync(frontendPath)) {
         <ul>
           ${blogLinksHtml}
           <li><a href="/blog">All articles</a></li>
+        </ul>
+        <h3>D2C playbooks</h3>
+        <ul>
+          <li><a href="/blog/whatsapp-marketing-for-d2c-brands">WhatsApp marketing for D2C brands</a></li>
+          <li><a href="/blog/meta-ads-creative-testing-framework-d2c-brands">Meta Ads creative testing framework for D2C brands</a></li>
+          <li><a href="/blog/social-media-marketing-services">Social media marketing services</a></li>
+        </ul>
+        <ul>
           ${caseStudyLinksHtml}
           <li><a href="/case-studies">Case studies</a></li>
         </ul>
