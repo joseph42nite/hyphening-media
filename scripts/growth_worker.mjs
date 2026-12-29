@@ -38,7 +38,7 @@ const WORKER = process.env.GROWTH_WORKER_ID || os.hostname();
 const CLAUDE_BIN = process.env.GROWTH_CLAUDE_BIN || 'claude';
 const INSTALL_ID = 'marketing-skills@marketingskills';
 // Under the server's 45-minute stale limit, so a slow run fails here with a reason.
-const TIMEOUT_MIN = { outbound_prospects: 35, brain_build: 20, competitor_research: 20, audience_gaps: 20, outbound_replies: 12, outbound_retro: 12 };
+const TIMEOUT_MIN = { outbound_prospects: 35, brain_build: 20, competitor_research: 20, audience_gaps: 20, gap_replies: 15, outbound_replies: 12, outbound_retro: 12 };
 // Picking people and drafting share one run, so together they stay under the same limit.
 const PICK_MIN = 7;
 const APOLLO_DRAFT_MIN = 28;
@@ -182,7 +182,7 @@ export async function runJob(job, { hookFn = hook, claude = runClaude, domains =
   if (!pluginOk()) {
     return hookFn('fail_growth_run', { run_id: job.run_id, error: 'The marketing-skills plugin is not installed on this Mac' });
   }
-  await log(job.run_id, `${job.card_key} for ${job.client.name}: running ${job.skills.join(', ')}`, hookFn);
+  await log(job.run_id, `${job.card_key} for ${job.client.name}: running ${job.skills.join(', ') || 'the draft'}`, hookFn);
   if (job.apollo) return runApolloProspects(job, { hookFn, claude, apollo });
   try {
     const started = Date.now();

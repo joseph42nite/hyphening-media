@@ -5,7 +5,8 @@
  *   solved       we already do this, with the claim or page that shows it
  *   could_solve  we don't yet: an idea, never something to claim
  *   not_for_us   kept apart, so the next run doesn't bring it back
- * A person then writes a post about it, saves the idea or dismisses it.
+ * A person then writes a post about it, saves the idea or dismisses it, or
+ * replies where it was asked (gapReplies.js).
  */
 
 import db from '../../database.js';
