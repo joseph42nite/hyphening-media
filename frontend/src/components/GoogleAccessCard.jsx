@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Copy, CheckCircle, AlertCircle, Clock } from 'lucide-react';
-import { API_BASE } from '../api.js';
+import { authFetch } from '../api.js';
 
 /**
  * The "Google access" step of onboarding, shown to the client in their portal
@@ -19,8 +19,7 @@ export default function GoogleAccessCard({ basePath, variant = 'portal', showToa
     : { card: '', input: 'form-control', primary: 'btn btn-primary', secondary: 'btn btn-secondary', title: {}, muted: { color: 'var(--text-muted)' } };
 
   const call = useCallback(async (path = '', options = {}) => {
-    const res = await fetch(`${API_BASE}${basePath}${path}`, {
-      credentials: 'include', cache: 'no-store',
+    const res = await authFetch(`${basePath}${path}`, {
       headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
       ...options,
     });

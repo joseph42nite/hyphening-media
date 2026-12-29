@@ -1,4 +1,4 @@
-import { API_BASE } from '../../api.js';
+import { authFetch } from '../../api.js';
 
 /** Labels, styles and the fetch helper shared by the Blog Monitor's parts. Server side: src/routes/blogRuns.js. */
 export const STATUS_LABEL = {
@@ -17,8 +17,7 @@ export const muted = { color: 'var(--text-muted)', fontSize: '0.8rem' };
 export const label = { fontSize: '0.7rem', fontWeight: 800, textTransform: 'uppercase' };
 
 export async function api(pathname, options = {}) {
-  const res = await fetch(`${API_BASE}${pathname}`, {
-    credentials: 'include',
+  const res = await authFetch(pathname, {
     headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
     ...options,
   });

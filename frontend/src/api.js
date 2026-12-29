@@ -43,6 +43,8 @@ export const refreshSession = () => {
  * Guarantees fresh network responses (cache: 'no-store') and transparently
  * refreshes expired JWT tokens (401) without interrupting the user or requiring
  * a page reload while working on long tasks (e.g. editing scripts).
+ * A 401 from the client portal means its PIN is needed, not a staff login, so
+ * that one is handed back as it is: some forms are used in both places.
  */
 export const authFetch = async (url, options = {}) => {
   const fullUrl = url.startsWith('http') ? url : `${API_BASE}${url}`;
@@ -53,7 +55,7 @@ export const authFetch = async (url, options = {}) => {
   };
 
   let res = await fetch(fullUrl, mergedOptions);
-  if (res.status === 401) {
+  if (res.status === 401 && !url.startsWith('/api/portal/')) {
     const success = await refreshSession().catch(() => false);
     if (success) {
       res = await fetch(fullUrl, mergedOptions);
@@ -70,6 +72,15 @@ export const authFetch = async (url, options = {}) => {
     }
   }
   return res;
+};
+
+/**
+ * Open a file download. The browser fetches it itself, so an expired login has
+ * to be renewed first or the person lands on an error page.
+ */
+export const openDownload = async (path) => {
+  await refreshSession().catch(() => false);
+  window.location.href = `${API_BASE}${path}`;
 };
 
 /**

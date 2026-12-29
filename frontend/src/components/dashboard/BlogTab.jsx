@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Edit2, Trash2, Eye, EyeOff, ExternalLink, X, Volume2 } from 'lucide-react';
 import { formatDate } from '../../formatDate.js';
-
-const API_BASE = import.meta.env.VITE_API_URL || '';
+import { authFetch } from '../../api.js';
 // Public posts live on the main site, not the ops subdomain this dashboard runs on
 const SITE_URL = 'https://hypheningmedia.com';
 
@@ -28,7 +27,7 @@ export default function BlogTab({ showToast }) {
   const fetchPosts = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/blog/admin/all`, { credentials: 'include' });
+      const res = await authFetch('/api/blog/admin/all');
       const data = await res.json();
       if (res.ok) setPosts(data.posts || []);
     } catch (err) {
@@ -87,15 +86,14 @@ export default function BlogTab({ showToast }) {
 
       const body = { ...formData, internal_links: internalLinksArray };
       const url = editing
-        ? `${API_BASE}/api/blog/${editing.id}`
-        : `${API_BASE}/api/blog`;
+        ? `/api/blog/${editing.id}`
+        : `/api/blog`;
       const method = editing ? 'PATCH' : 'POST';
 
-      const res = await fetch(url, {
+      const res = await authFetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        credentials: 'include'
+        body: JSON.stringify(body)
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to save');
@@ -113,9 +111,8 @@ export default function BlogTab({ showToast }) {
   const handleDelete = async (post) => {
     if (!window.confirm(`Delete "${post.title}"? This cannot be undone.`)) return;
     try {
-      const res = await fetch(`${API_BASE}/api/blog/${post.id}`, {
-        method: 'DELETE',
-        credentials: 'include'
+      const res = await authFetch(`/api/blog/${post.id}`, {
+        method: 'DELETE'
       });
       if (!res.ok) throw new Error('Failed to delete');
       showToast('Post deleted', 'success');

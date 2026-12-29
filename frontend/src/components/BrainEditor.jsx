@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Plus, Trash2, CheckCircle } from 'lucide-react';
-import { API_BASE } from '../api.js';
+import { authFetch } from '../api.js';
 
 /**
  * The client's Brain: what they sell, to whom, and the claims they can back
@@ -28,7 +28,7 @@ export default function BrainEditor({ basePath, variant = 'portal', onboardedAt 
     : { card: '', input: 'form-control', primary: 'btn btn-primary', secondary: 'btn btn-secondary', title: {}, muted: { color: 'var(--text-muted)' } };
 
   const fetchBrain = useCallback(async () => {
-    const res = await fetch(`${API_BASE}${basePath}`, { credentials: 'include', cache: 'no-store' });
+    const res = await authFetch(basePath);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || 'Could not load the Brain');
     return data;
@@ -50,7 +50,7 @@ export default function BrainEditor({ basePath, variant = 'portal', onboardedAt 
     setSaving(true);
     try {
       const body = { sections: Object.fromEntries(meta.list.map(s => [s.key, sections[s.key] || ''])), claims: claims.filter(c => c.claim?.trim()) };
-      const res = await fetch(`${API_BASE}${basePath}`, { method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const res = await authFetch(basePath, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Could not save');
       setMeta(m => ({ ...m, version: data.brain.version, updated_at: data.brain.updated_at, updated_by: data.brain.updated_by }));

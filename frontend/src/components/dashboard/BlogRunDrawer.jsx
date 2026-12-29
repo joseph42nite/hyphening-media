@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle, XCircle, Send, Download, X, ChevronLeft, ChevronRight } from 'lucide-react';
-import { API_BASE } from '../../api.js';
+import { openDownload } from '../../api.js';
 import { api, muted, label, REC_COLOR, REC_LABEL, STATUS_LABEL, STATUS_COLOR, problemsOf } from './blogMonitorShared.js';
 
 /**
@@ -70,13 +70,13 @@ export default function BlogRunDrawer({ run, position, total, busy, onClose, onP
               <button className="btn btn-secondary" disabled={busy === `r${run.id}`} onClick={() => onReject(run)}><XCircle size={14} /> Reject</button>
               <button className="btn btn-secondary" disabled={busy === `c${run.id}`} onClick={() => onSend(run)}><Send size={14} /> Send to client</button>
               {['handoff', 'repo_file', 'cms_api'].includes(run.publish_target) && (
-                <a className="btn btn-secondary" href={`${API_BASE}/api/blog-runs/${run.id}/download`} title="Download HTML"><Download size={14} /></a>
+                <button type="button" className="btn btn-secondary" onClick={() => openDownload(`/api/blog-runs/${run.id}/download`)} title="Download HTML"><Download size={14} /></button>
               )}
             </div>
           )}
           {run.status === 'approved' && (run.publish_target === 'handoff' || run.refresh?.by_hand) && (
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-              <a className="btn btn-secondary" href={`${API_BASE}/api/blog-runs/${run.id}/download`}><Download size={14} /> Download</a>
+              <button type="button" className="btn btn-secondary" onClick={() => openDownload(`/api/blog-runs/${run.id}/download`)}><Download size={14} /> Download</button>
               {onMarkSent && <button className="btn btn-primary" disabled={busy === `m${run.id}`} onClick={() => onMarkSent(run)}><CheckCircle size={14} /> {run.refresh ? 'Mark done' : 'Mark sent'}</button>}
               {!run.refresh && <span style={muted}>Marked sent by itself once /{run.slug} shows in the client's sitemap.</span>}
             </div>

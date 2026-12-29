@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { CheckCircle } from 'lucide-react';
-import { API_BASE } from '../api.js';
+import { authFetch } from '../api.js';
 
 /**
  * The Outbound setup step of onboarding, shown only while outbound is on for
@@ -32,7 +32,7 @@ export default function OutboundSetupForm({ settingsPath, customersPath, variant
     : { card: '', input: 'form-control', primary: 'btn btn-primary', secondary: 'btn btn-secondary', title: {}, muted: { color: 'var(--text-muted)' } };
 
   const call = useCallback(async (url, options = {}) => {
-    const res = await fetch(`${API_BASE}${url}`, { credentials: 'include', cache: 'no-store', headers: options.body ? { 'Content-Type': 'application/json' } : undefined, ...options });
+    const res = await authFetch(url, { headers: options.body ? { 'Content-Type': 'application/json' } : undefined, ...options });
     const d = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(d.error || 'Request failed');
     return d;

@@ -1,11 +1,9 @@
-import { API_BASE } from '../../../api.js';
+import { authFetch } from '../../../api.js';
 
 /** Shared bits for the Accounts tab. Server side: src/routes/accounts.js. Money arrives as whole paise. */
 
 export async function api(pathname, options = {}) {
-  const res = await fetch(`${API_BASE}/api/accounts${pathname}`, {
-    credentials: 'include',
-    cache: 'no-store',
+  const res = await authFetch(`/api/accounts${pathname}`, {
     headers: options.body && !(options.body instanceof FormData) ? { 'Content-Type': 'application/json' } : undefined,
     ...options,
   });
@@ -53,7 +51,7 @@ export const smallBtn = { padding: '6px 10px', fontSize: '0.8rem' };
 
 /** Download a file from an authenticated URL with the server's filename. */
 export async function download(url) {
-  const res = await fetch(`${API_BASE}${url}`, { credentials: 'include', cache: 'no-store' });
+  const res = await authFetch(url);
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Download failed');
   const blob = await res.blob();
   const cd = res.headers.get('Content-Disposition') || '';

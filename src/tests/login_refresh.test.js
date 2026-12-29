@@ -57,6 +57,32 @@ describe('renewing the login', () => {
     expect(server.refreshes).toBe(2);
   });
 
+  it('leaves a client portal alone: its 401 asks for a PIN', async () => {
+    const tab = await newTab();
+    expect((await tab.authFetch('/api/portal/abc/brain')).status).toBe(401);
+    expect(server.refreshes).toBe(0);
+    expect(localStorage.removeItem).not.toHaveBeenCalled();
+  });
+
+  it('renews before a download opens', async () => {
+    const tab = await newTab();
+    vi.stubGlobal('window', { location: { href: '' } });
+    await tab.openDownload('/api/blog-runs/1/download');
+    expect([server.refreshes, window.location.href]).toEqual([1, '/api/blog-runs/1/download']);
+  });
+
+  it('every staff screen goes through it', () => {
+    const src = new URL('../../frontend/src/', import.meta.url);
+    // The public site, the portal's own parts and the sign-in itself have no staff login to renew.
+    const without = /^(api\.js|App\.jsx|lib\/|shaders\/|components\/(EnquiryForm|Portal\w+)\.jsx|views\/(Blog|CaseStudies|ClientPortal|Login)\.jsx)/;
+    const plain = fs.readdirSync(src, { recursive: true })
+      .filter(f => /\.jsx?$/.test(f) && !without.test(f))
+      .flatMap(f => fs.readFileSync(new URL(f, src), 'utf8').split('\n')
+        .filter(line => /(?<![\w.])fetch\(/.test(line) && !line.includes('/api/auth/logout'))
+        .map(line => `${f}: ${line.trim()}`));
+    expect(plain).toEqual([]);
+  });
+
   it('a login that is really over still asks for a sign-in', async () => {
     server.revoked = true;
     const tab = await newTab();
