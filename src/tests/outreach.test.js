@@ -80,11 +80,43 @@ describe('approval, sending and the outcome', () => {
     id = db.prepare('SELECT id FROM outreach_prospects WHERE client_id = ? ORDER BY id LIMIT 1').get(clientId).id;
   });
 
+  it('the social media manager rewords it while it waits, and it still waits', () => {
+    const smm = { id: staffA, role: 'ops_social_media_manager', email: 'asha@test' };
+    const before = db.prepare('SELECT * FROM outreach_prospects WHERE id = ?').get(id);
+    const r = o.editProspect(id, { email_subject: 'Better subject', email_body: 'Hello there', contact_email: 'new@blog1.example', email_cc: 'x@evil.example', assigned_to: staffB, status: 'to_send' }, smm);
+    expect(r.prospect).toMatchObject({ status: 'to_approve', email_subject: 'Better subject', email_body: 'Hello there', contact_email: 'new@blog1.example', email_cc: before.email_cc, assigned_to: before.assigned_to, approved_by: null });
+    expect(o.editProspect(id, { email_body: '  ' }, smm).status).toBe(400);
+    expect(o.editProspect(id, { contact_email: 'nope' }, smm).status).toBe(400);
+    expect(o.editProspect(id, { email_body: 'x' }, { ...smm, role: 'cinematographer' }).status).toBe(403);
+    expect(o.outreachReport(smm)).toMatchObject({ can_edit: true, admin: false });
+  });
+
+  it('nobody saves or approves over a version they have not seen', () => {
+    expect(o.editProspect(id, { email_body: 'x', seen_at: '2020-01-01 00:00:00' }, admin).status).toBe(409);
+    expect(o.approveProspect(id, { assigned_to: staffA, seen_at: '2020-01-01 00:00:00' }, admin).status).toBe(409);
+  });
+
+  it('the routes let the social media manager edit but not approve or reject', () => {
+    const allowed = (method, path, role) => {
+      const guard = outreachRouter.stack.find(l => l.route?.path === path && l.route.methods[method]).route.stack[0].handle;
+      let ok = false;
+      const res = { status: () => res, json: () => res };
+      guard({ user: { id: 1, role } }, res, () => { ok = true; });
+      return ok;
+    };
+    expect(allowed('patch', '/:id', 'ops_social_media_manager')).toBe(true);
+    expect(allowed('patch', '/:id', 'cinematographer')).toBe(false);
+    expect(allowed('patch', '/:id', 'ops_video_editor')).toBe(false);
+    expect(allowed('post', '/:id/approve', 'ops_social_media_manager')).toBe(false);
+    expect(allowed('post', '/:id/reject', 'ops_social_media_manager')).toBe(false);
+  });
+
   it('needs someone to send it, and keeps 007\'s edits', () => {
     expect(o.approveProspect(id, {}, admin).error).toMatch(/Choose who sends it/);
     const r = o.approveProspect(id, { assigned_to: staffA, email_subject: 'Edited subject' }, admin);
     expect(r.status).toBe(200);
     expect(r.prospect).toMatchObject({ status: 'to_send', email_subject: 'Edited subject', assigned_to: staffA, approved_by: 'jo@test' });
+    expect(o.editProspect(id, { email_body: 'Too late' }, { id: staffA, role: 'ops_social_media_manager' }).status).toBe(409);
   });
 
   it('only the sender, an admin or the social media manager sees it and marks it sent', () => {

@@ -394,6 +394,8 @@ const PROSPECT_FIELDS = `p.*, c.name AS client_name, u.name AS assignee_name, u.
  */
 export const OUTREACH_ROLES = ['admin', 'super_admin', 'ops_social_media_manager', 'cinematographer'];
 const SEES_ALL = OUTREACH_ROLES;
+/** Who may reword an email while it waits for approval. Approving stays 007's. */
+export const OUTREACH_EDIT_ROLES = ['admin', 'super_admin', 'ops_social_media_manager'];
 
 export function outreachReport(user) {
   const admin = ['admin', 'super_admin'].includes(user.role);
@@ -412,6 +414,7 @@ export function outreachReport(user) {
   `).all().map((r) => ({ ...r, stats: safeJson(r.stats) }));
   return {
     admin,
+    can_edit: OUTREACH_EDIT_ROLES.includes(user.role),
     dataforseo: dataForSeoStatus(),
     cc: outreachCc(),
     runs,
@@ -426,11 +429,33 @@ export function outreachReport(user) {
 const safeJson = (s) => { try { return JSON.parse(s || '{}'); } catch { return {}; } };
 const getProspect = (id) => db.prepare(`SELECT ${PROSPECT_FIELDS} FROM outreach_prospects p JOIN crm_clients c ON c.id = p.client_id LEFT JOIN users u ON u.id = p.assigned_to WHERE p.id = ?`).get(id);
 
+const WAITING = ['to_approve', 'follow_up_to_approve'];
+/** seen_at is the updated_at the person had on screen: never save or approve over text they have not read. */
+const changedSince = (p, seenAt) => seenAt !== undefined && seenAt !== p.updated_at;
+const CHANGED = { status: 409, error: 'Someone changed this email after you opened it. The latest version is loaded now: check it and try again' };
+
+/** Reword an email that waits for approval, without approving it: { email_subject, email_body, contact_email, seen_at }. */
+export function editProspect(id, edits = {}, user) {
+  if (!OUTREACH_EDIT_ROLES.includes(user.role)) return { status: 403, error: 'You cannot edit outreach emails' };
+  const p = getProspect(id);
+  if (!p) return { status: 404, error: 'Prospect not found' };
+  if (!WAITING.includes(p.status)) return { status: 409, error: 'Only emails waiting for approval can be edited' };
+  if (changedSince(p, edits.seen_at)) return CHANGED;
+  const subject = str(edits.email_subject === undefined ? p.email_subject : String(edits.email_subject ?? '').trim(), 300);
+  const body = str(edits.email_body === undefined ? p.email_body : String(edits.email_body ?? '').trim(), 6000);
+  const contact = str(edits.contact_email === undefined ? p.contact_email : String(edits.contact_email ?? '').trim(), 200);
+  if (!subject || !body) return { status: 400, error: 'The email needs a subject and a body' };
+  if (contact && contact !== p.contact_email && !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(contact)) return { status: 400, error: 'That contact email is not valid' };
+  db.prepare("UPDATE outreach_prospects SET email_subject = ?, email_body = ?, contact_email = ?, updated_at = datetime('now') WHERE id = ?").run(subject, body, contact, p.id);
+  return { status: 200, prospect: getProspect(p.id) };
+}
+
 /** 007 approves (with any edits) and assigns: { assigned_to, email_subject, email_body, email_cc, our_url, contact_email }. */
 export function approveProspect(id, edits, user) {
   const p = getProspect(id);
   if (!p) return { status: 404, error: 'Prospect not found' };
-  if (!['to_approve', 'follow_up_to_approve'].includes(p.status)) return { status: 409, error: `This prospect is ${p.status}` };
+  if (!WAITING.includes(p.status)) return { status: 409, error: `This prospect is ${p.status}` };
+  if (changedSince(p, edits?.seen_at)) return CHANGED;
   const assignee = parseInt(edits?.assigned_to, 10) || p.assigned_to;
   if (!assignee || !db.prepare('SELECT 1 FROM users WHERE id = ? AND is_active = 1').get(assignee)) {
     return { status: 400, error: 'Choose who sends it' };
