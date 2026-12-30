@@ -592,6 +592,14 @@ if (IS_PROD || fs.existsSync(frontendPath)) {
 
         ${servicesHtml}
 
+        <h2>D2C, B2B and Healthcare Marketing in Bengaluru</h2>
+        <h3>D2C</h3>
+        <p>As a D2C content agency in Bangalore, we build monthly content plans and campaigns measured against enquiries, bookings and cost per acquisition. We are also a D2C branding agency in Bangalore, covering visual identity, positioning and tone of voice. Read more on our <a href="/landing-pages/d2c-marketing-agency-bengaluru">D2C marketing agency in Bengaluru</a> page.</p>
+        <h3>B2B</h3>
+        <p>For B2B brands we plan, script and publish content, and run social media and campaigns, with reporting in a private client portal. See how it fits together on our <a href="/landing-pages/digital-marketing-agency-bengaluru">digital marketing agency in Bengaluru</a> page.</p>
+        <h3>Healthcare</h3>
+        <p>For clinics and healthcare brands, every piece is built inside advertising rules, with clear plans, honest reporting and one accountable team. Dental practices can start with our <a href="/landing-pages/dental-marketing-agency-bengaluru">dental marketing agency in Bengaluru</a> page.</p>
+
         <h2>Our Capabilities</h2>
         <p>Hyphening Media offers nine capabilities, each with its own page covering what we do and how we work. Explore them below, from content strategy and video production to analytics, campaigns, brand development and news media PR, or see our <a href="/case-studies">case studies</a> and <a href="/blog">blog</a> for examples of the work.</p>
         <p>Based in Bengaluru (Bangalore)? See our <a href="/landing-pages/digital-marketing-agency-bengaluru">digital marketing and social media agency in Bengaluru</a> page, or our <a href="/landing-pages/d2c-marketing-agency-bengaluru">D2C marketing agency in Bengaluru</a> page. For clinics, see our <a href="/landing-pages/dental-marketing-agency-bengaluru">dental marketing agency in Bangalore</a> page, and our pages for <a href="/landing-pages/physiotherapy-marketing-agency-bengaluru">physiotherapy</a>, <a href="/landing-pages/dermatology-marketing-agency-bengaluru">dermatology</a>, <a href="/landing-pages/fertility-clinic-marketing-agency-bengaluru">fertility</a> and <a href="/landing-pages/eye-clinic-marketing-agency-bengaluru">eye clinics</a>.</p>
