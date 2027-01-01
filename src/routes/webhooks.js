@@ -351,7 +351,7 @@ export function executeEvent(eventType, payload) {
       case 'plugin_update_log': return pluginUpdateLog(payload);
       case 'finish_plugin_update': return finishPluginUpdate(payload);
       case 'claim_video_edit': {
-        const job = claimVideo(payload?.worker_id || 'local');
+        const job = claimVideo(payload?.worker_id || 'local', { exportsOnly: payload?.exports_only === true });
         return { success: true, summary: job ? `Claimed video #${job.edit_id} (${job.step})` : 'No video waiting', data: { job } };
       }
       case 'video_edit_file': return receiveVideoFile(payload);

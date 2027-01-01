@@ -12,14 +12,14 @@ import { api, card, muted, label } from './blogMonitorShared.js';
  * Server side: src/routes/videoEdits.js. The editing: scripts/video_worker.mjs.
  */
 const STATUS = {
-  none: ['Needs footage', '#aab4ad'], ready: ['Ready for tonight', '#60a5fa'], queued: ['Waiting for the Mac', '#a5b4fc'], running: ['Being cut', '#a5b4fc'],
+  none: ['Needs footage', '#aab4ad'], ready: ['Footage added', '#60a5fa'], queued: ['To be cut tonight', '#a5b4fc'], running: ['Being cut', '#a5b4fc'],
   review: ['Waiting for approval', '#facc15'], approved: ['Approved, export waiting', '#60a5fa'], exporting: ['Exporting', '#a5b4fc'], done: ['Finished', '#4ade80'], failed: ['Failed', '#f87171'],
 };
 const GROUPS = [
   ['Waiting for approval', ['review']],
   ['Needs attention', ['failed']],
   ['In progress', ['running', 'exporting', 'queued', 'approved']],
-  ['Ready for tonight', ['ready']],
+  ['Footage added, not started', ['ready']],
   ['Approved scripts without footage', ['none']],
   ['Finished', ['done']],
 ];
@@ -93,7 +93,7 @@ function VideoCard({ v, role, act, busy }) {
   const [changing, setChanging] = useState(false);
   const [text, color] = STATUS[status];
   const canEdit = role.admin || role.smm;
-  const run = (title, icon) => <button className="btn btn-secondary" style={small} disabled={busy || !v.brand} onClick={() => act(() => send(`/api/video-edits/${edit.id}/run`), (d) => (d.connector_online ? 'Started on the Mac' : 'Queued. It starts when the Mac is next online.'))}>{icon} {title}</button>;
+  const run = (title, icon) => <button className="btn btn-secondary" style={small} disabled={busy || !v.brand} onClick={() => act(() => send(`/api/video-edits/${edit.id}/run`), (d) => (d.video.edit.status === 'approved' ? 'The export is queued' : 'It will be cut tonight'))}>{icon} {title}</button>;
   return (
     <div data-focus={`video-${v.script_id}`} style={{ ...card, display: 'flex', flexDirection: 'column', gap: '12px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', alignItems: 'baseline' }}>
@@ -124,7 +124,7 @@ function VideoCard({ v, role, act, busy }) {
       {canEdit && (status === 'none' || changing) && <Footage v={v} act={act} busy={busy} onDone={() => setChanging(false)} />}
       {canEdit && ['ready', 'failed'].includes(status) && !changing && (
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-          {status === 'failed' ? run(edit.failed_step === 'export' ? 'Export again' : 'Try again', <RotateCcw size={14} />) : run('Run now', <Play size={14} />)}
+          {status === 'failed' ? run(edit.failed_step === 'export' ? 'Export again' : 'Try again', <RotateCcw size={14} />) : run('Cut tonight', <Play size={14} />)}
           {edit.failed_step !== 'export' && <button className="btn btn-secondary" style={small} onClick={() => setChanging(true)}>Change footage</button>}
           {!v.brand && <span style={{ ...muted, color: '#fde68a' }}>Pick a brand look for {v.client_name} first (at the top).</span>}
         </div>
@@ -184,7 +184,7 @@ export default function VideoMonitorTab({ auth, showToast, focus, fetchTabCounts
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
         <div style={{ textAlign: 'left' }}>
           <h2 style={{ fontSize: '1.1rem', textTransform: 'uppercase', fontWeight: 900, margin: 0 }}>Video Monitor</h2>
-          <p style={{ ...muted, fontSize: '0.85rem', margin: '4px 0 16px', maxWidth: '60ch' }}>Add footage to an approved script. The Mac cuts one video a night to match the script, and it waits here for approval.</p>
+          <p style={{ ...muted, fontSize: '0.85rem', margin: '4px 0 16px', maxWidth: '60ch' }}>Add footage to an approved script. Press Cut tonight, and the Mac cuts it overnight to match the script. It waits here for approval in the morning.</p>
         </div>
         {role.admin && <FleetModeToggle scope="video" showToast={showToast} confirmText="Turn videos to AUTO? At 02:00 IST each night, the video that has waited longest will be cut on the Mac. Nothing is posted, and every video waits here for your approval." />}
       </div>
@@ -202,7 +202,7 @@ export default function VideoMonitorTab({ auth, showToast, focus, fetchTabCounts
             </select>
           </label>
         )}
-        {!data.connector.online && <span style={{ ...muted, color: '#fde68a' }}>The Mac is offline. Videos start when it connects (00:55–05:30 and 11:00–18:00 IST).</span>}
+        {!data.connector.online && <span style={{ ...muted, color: '#fde68a' }}>The Mac is offline. It cuts at night (00:55–05:30 IST), and saves approved videos to Google Drive then or from 11:00 to 18:00.</span>}
       </div>
       {noBrand.length > 0 && <div style={{ ...warnBox, marginBottom: '16px' }}>No brand look yet: {noBrand.map((c) => c.name).join(', ')}. Their videos can&apos;t be cut until {role.admin ? 'one is picked above (choose the client first)' : 'an admin picks one'}. A new client&apos;s font, colours and logo have to be added once.</div>}
 

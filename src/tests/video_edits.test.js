@@ -136,8 +136,10 @@ describe('from footage to finished files', () => {
   it('exports before new cuts, and a failed export is not cut again', () => {
     const waiting = ready();
     v.queueVideo(waiting);
-    let job = v.claimVideo(W);
+    let job = v.claimVideo(W, { exportsOnly: true });
     expect(job).toMatchObject({ edit_id: id, step: 'export', revision: 3 });
+    expect(v.claimVideo(W, { exportsOnly: true })).toBeNull(); // the cut waits for the night
+    expect(status(waiting)).toBe('queued');
     v.failVideo({ edit_id: id, worker_id: W, error: 'disk full' });
     expect(v.getVideoRow(id)).toMatchObject({ status: 'failed', failed_step: 'export' });
     expect(v.queueVideo(id).queued).toBe('approved');
