@@ -48,7 +48,7 @@ function hyphenSelector(el) {
   return `html > ${path.join(' > ')}`;
 }
 
-const hyphenSearchBox = (el) => el.type === 'search' || /^(q|s|search|query|keyword|keywords)$/i.test(el.name || '') || !!el.closest('[role="search"]')
+var hyphenSearchBox = (el) => el.type === 'search' || /^(q|s|search|query|keyword|keywords)$/i.test(el.name || '') || !!el.closest('[role="search"]')
   || /\bsearch\b/i.test(el.placeholder || '');
 
 /** The sign-up form on this page: { fields, by_hand, password, login } or null. */
@@ -87,10 +87,16 @@ function hyphenFields() {
   };
 }
 
+// A country list often shows the dialling code too: "India (+91)", "+91 India".
+var HYPHEN_DIAL = /\(\s*\+?\s?\d[\d\s-]*\)|\+\s?\d[\d\s-]*/;
+
 function hyphenSet(el, value) {
   if (el.tagName === 'SELECT') {
     const want = String(value).trim().toLowerCase();
-    const option = [...el.options].find((o) => o.value && (o.textContent.trim().toLowerCase() === want || o.value.toLowerCase() === want));
+    const usable = [...el.options].filter((o) => o.value);
+    const noCode = (o) => o.textContent.replace(HYPHEN_DIAL, '').replace(/^[^\p{L}]+|[^\p{L})]+$/gu, '').toLowerCase();
+    const close = usable.filter((o) => HYPHEN_DIAL.test(o.textContent) && noCode(o) === want);
+    const option = usable.find((o) => o.textContent.trim().toLowerCase() === want || o.value.toLowerCase() === want) || (close.length === 1 ? close[0] : null);
     if (!option) return false;
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, option.value);
   } else {
@@ -109,7 +115,7 @@ var HYPHEN_GUESSES = [
   [/^(your |business |company |work )?e-?mail( address| id)?$/i, 'email'],
   [/^(your |business |company )?(phone|telephone|mobile|contact)( ?(number|no\.?))?$/i, 'phone'],
   [/^(full |business |street |company )?address( line ?1)?$/i, 'address'],
-  [/^(city|town|city\/town)$/i, 'city'], [/^(state|province|region|state\/province)$/i, 'state'], [/^country$/i, 'country'],
+  [/^(city|town|city\/town)$/i, 'city'], [/^(state|province|region|state\/province)$/i, 'state'], [/^country( code)?$/i, 'country'],
   [/^(zip|pin|postal|post)( ?code)?$|^zip\/postal code$/i, 'postcode'],
   [/^(business |company )?(description|about|about (us|your (business|company)))$/i, 'description'],
   [/^(tagline|short description|slogan)$/i, 'short_description'],
@@ -134,13 +140,23 @@ function hyphenFill({ answers = [], details = [], guess = false }) {
     if (el && hyphenLabel(el) === a.label) put(el, a.value, a.label);
   }
   const value = Object.fromEntries(details.map((d) => [d.key, d.value]));
+  // Next to a country list that holds the dialling code, the number goes in without it.
+  const phoneFor = (el) => {
+    const code = [...(el.form || document).querySelectorAll('select')].filter(hyphenVisible)
+      .map((s) => (s.options[s.selectedIndex]?.value && s.options[s.selectedIndex].textContent.match(HYPHEN_DIAL)?.[0].replace(/\D/g, '')) || '').find(Boolean);
+    const phone = value.phone.trim();
+    return code && phone.startsWith(`+${code}`) ? phone.slice(code.length + 1).replace(/^[\s-]+/, '') : phone;
+  };
+  const phones = []; // last, once the country is chosen
   const isEmpty = (el) => (el.tagName === 'SELECT' ? el.selectedIndex <= 0 : !el.value.trim());
   for (const el of document.querySelectorAll('input, textarea, select')) {
     if (!hyphenType(el) || !hyphenVisible(el) || hyphenSearchBox(el) || !isEmpty(el)) continue;
     const label = hyphenLabel(el);
     const key = guess && HYPHEN_GUESSES.find(([re]) => re.test(label))?.[1];
-    if (key && value[key]) put(el, value[key], label);
+    if (key === 'phone' && value.phone) phones.push([el, label]);
+    else if (key && value[key]) put(el, value[key], label);
   }
+  for (const [el, label] of phones) put(el, phoneFor(el), label);
   // Every empty field of the sign-up form: many sites don't mark the required ones.
   const left = (hyphenFields()?.fields || []).filter((f) => isEmpty(document.querySelector(f.sel))).map((f) => f.label);
   return { filled, left };

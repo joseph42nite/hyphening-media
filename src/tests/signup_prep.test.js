@@ -214,4 +214,25 @@ describe.skipIf(!browser)('in Chrome', () => {
     expect(bare).toEqual({ filled: ['Company name'], left: ['Website', 'Founded', 'Country'] });
     await page.close();
   }, 30000);
+
+  it('picks a country listed with its dialling code, and leaves that code out of the phone number', async () => {
+    const page = await browser.newPage();
+    const fill = readFileSync('extensions/form-filler/fill.js', 'utf8');
+    const details = [{ key: 'phone', value: '+91 80 5550 1234' }, { key: 'country', value: 'India' }, { key: 'email', value: 'a@t.example' }];
+    const run = async (options, label = 'Country', answers = []) => {
+      await page.setContent(`<form><label>Mobile number <input name="m"></label><label>Email <input name="e"></label><label>${label} <select name="c"><option value="">Choose</option>${options.map((o, i) => `<option value="${i + 1}">${o}</option>`).join('')}</select></label></form>`);
+      await page.evaluate(`(() => { ${fill}\n return hyphenFill(${JSON.stringify({ guess: true, answers, details })}); })()`);
+      return page.evaluate(() => [document.querySelector('[name=c]').selectedOptions[0].textContent, document.querySelector('[name=m]').value]);
+    };
+    const local = '80 5550 1234';
+    expect(await run(['British Indian Ocean Territory (+246)', 'India (+91)'])).toEqual(['India (+91)', local]);
+    expect(await run(['Indonesia +62', '+91 India'], 'Country Code')).toEqual(['+91 India', local]);
+    expect(await run(['India (91)'])).toEqual(['India (91)', local]);
+    // No dialling code in the list: the number keeps its own.
+    expect(await run(['Nepal', 'India'])).toEqual(['India', '+91 80 5550 1234']);
+    // Nothing that is clearly India: left for a person.
+    expect(await run(['British Indian Ocean Territory (+246)', 'Indonesia (+62)'])).toEqual(['Choose', '+91 80 5550 1234']);
+    expect(await run(['India (+91)', 'India (+910)'])).toEqual(['Choose', '+91 80 5550 1234']);
+    await page.close();
+  }, 30000);
 });
