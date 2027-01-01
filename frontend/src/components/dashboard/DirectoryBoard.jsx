@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { ExternalLink, Copy } from 'lucide-react';
 import { api, card, muted, label } from './blogMonitorShared.js';
 import { copyText } from './taskActions.jsx';
-import { useSiteLogins, UnlockPanel, LoginBar, SavedLogins, AddLogin } from './SavedLogins.jsx';
+import { useSiteLogins, InstallPanel, UnlockPanel, LoginBar, SavedLogins, AddLogin } from './SavedLogins.jsx';
 
 /**
  * Directory sign-ups of the client picked on Manual tasks, at its top: what is
@@ -102,7 +102,8 @@ function Item({ item, section, data, details, busy, run, showToast, logins }) {
   const fillForm = async () => {
     if (!document.documentElement.dataset.hypheningFill) {
       setShowForm(true);
-      showToast('The Fill form extension is not in this browser yet. Copy the answers instead.', 'error');
+      logins.showInstall();
+      showToast('The Fill form extension is not in this browser yet. See the install steps, or copy the answers.', 'error');
       return;
     }
     let saved = null;
@@ -243,6 +244,7 @@ export default function DirectoryBoard({ clientId, showToast, version, onChange 
         })}
         {logins.use && <button type="button" aria-pressed={tab === 'logins'} onClick={() => setTab('logins')} style={tabStyle(tab === 'logins')}>Saved logins ({savedLogins.length})</button>}
       </div>
+      <InstallPanel logins={logins} />
       <UnlockPanel logins={logins} />
       {tab === 'logins' && <SavedLogins key={clientId} logins={logins} list={savedLogins} clients={data.clients || []} clientId={clientId} />}
       {tab === 'ready' && data.can_lead && toPrepare.length > 0 && (
