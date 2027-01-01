@@ -5,7 +5,7 @@ import { copyText } from './taskActions.jsx';
 import { useSiteLogins, UnlockPanel, LoginBar, SavedLogins, AddLogin } from './SavedLogins.jsx';
 
 /**
- * Directory sign-ups, for all clients, at the top of Manual tasks: what is
+ * Directory sign-ups of the client picked on Manual tasks, at its top: what is
  * ready to sign up for, what is waiting, what needs a decision, and what the
  * night check did. Everyone who can open the page sees it; the directory lead
  * and admins get the buttons. Server side: morningView in
@@ -192,24 +192,29 @@ function Item({ item, section, data, details, busy, run, showToast, logins }) {
 }
 
 /** `version` changes when the tasks below changed; `onChange` tells them this did. */
-export default function DirectoryBoard({ showToast, version, onChange }) {
-  const [data, setData] = useState(null);
+export default function DirectoryBoard({ clientId, showToast, version, onChange }) {
+  const [everyone, setEveryone] = useState(null); // all clients; `data` below is the picked one's
   const [failed, setFailed] = useState(false);
   const [tab, setTab] = useState('ready');
   const [all, setAll] = useState(false);
   const [busy, setBusy] = useState(null);
   const logins = useSiteLogins(showToast);
 
-  const load = useCallback(() => api('/api/manual-tasks/morning').then((d) => { setData(d); setFailed(false); }).catch(() => setFailed(true)), []);
+  const load = useCallback(() => api('/api/manual-tasks/morning').then((d) => { setEveryone(d); setFailed(false); }).catch(() => setFailed(true)), []);
   useEffect(() => { load(); }, [load, version]);
+  useEffect(() => { setAll(false); }, [clientId]);
 
   const run = async (key, fn, done) => {
     setBusy(key);
     try { await fn(); showToast(done, 'success'); } catch (err) { showToast(err.message, 'error'); } finally { setBusy(null); onChange(); }
   };
 
-  if (failed && !data) return <div style={card}><p style={{ ...muted, margin: 0 }}>Directory sign-ups could not be loaded. Refresh to try again.</p></div>;
-  if (!data || (!SECTIONS.some(s => data[s.key].length) && !logins.use)) return null;
+  if (failed && !everyone) return <div style={card}><p style={{ ...muted, margin: 0 }}>Directory sign-ups could not be loaded. Refresh to try again.</p></div>;
+  if (!everyone || (!SECTIONS.some(s => everyone[s.key].length) && !logins.use)) return null;
+  const mine = (rows) => rows.filter(r => String(r.client_id) === String(clientId));
+  const data = { ...everyone, ...Object.fromEntries(SECTIONS.map(s => [s.key, mine(everyone[s.key])])) };
+  const client = (data.clients || []).find(c => String(c.id) === String(clientId));
+  const savedLogins = mine(logins.list);
   const section = SECTIONS.find(s => s.key === tab);
   const items = data[tab] || [];
   // Ready directories with no form yet, a failed one, or answers from old details, by client.
@@ -225,7 +230,7 @@ export default function DirectoryBoard({ showToast, version, onChange }) {
   return (
     <div style={card}>
       <h3 style={{ margin: '0 0 2px', fontSize: '1rem', fontWeight: 800, textTransform: 'uppercase' }}>Directory sign-ups</h3>
-      <span style={muted}>All clients. Sites the night check looked at, and where each sign-up stands.</span>
+      <span style={muted}>{client ? `${client.name}. ` : ''}Sites the night check looked at, and where each sign-up stands.</span>
       <div style={{ ...line, margin: '12px 0 8px' }}>
         {SECTIONS.map(s => {
           const late = data[s.key].filter(i => i.late).length;
@@ -236,10 +241,10 @@ export default function DirectoryBoard({ showToast, version, onChange }) {
             </button>
           );
         })}
-        {logins.use && <button type="button" aria-pressed={tab === 'logins'} onClick={() => setTab('logins')} style={tabStyle(tab === 'logins')}>Saved logins ({logins.list.length})</button>}
+        {logins.use && <button type="button" aria-pressed={tab === 'logins'} onClick={() => setTab('logins')} style={tabStyle(tab === 'logins')}>Saved logins ({savedLogins.length})</button>}
       </div>
       <UnlockPanel logins={logins} />
-      {tab === 'logins' && <SavedLogins logins={logins} clients={data.clients || []} />}
+      {tab === 'logins' && <SavedLogins key={clientId} logins={logins} list={savedLogins} clients={data.clients || []} clientId={clientId} />}
       {tab === 'ready' && data.can_lead && toPrepare.length > 0 && (
         <div style={{ ...line, marginBottom: '8px' }}>
           {toPrepare.map(([id, t]) => (
