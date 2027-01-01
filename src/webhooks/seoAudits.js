@@ -6,6 +6,7 @@
 
 import { supersedeOpenRecommendations } from '../services/recommendations.js';
 import { gapTasks } from '../services/backlinkGap.js';
+import { directoryLead } from '../services/manualTasks.js';
 import db from '../../database.js';
 import { logAction } from '../services/auditLogger.js';
 // Timeout timers are cleared by finishRun as part of closing a run, so the
@@ -225,12 +226,15 @@ export function handleCreateSeoAudit(payload) {
       const insertTask = db.prepare(`
         INSERT INTO seo_recommendations (
           audit_id, client_id, priority, metric, issue, action_required, page_url, status,
-          fix_triage, fix_reason, manual_area, manual_group
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)
+          fix_triage, fix_reason, manual_area, manual_group, assigned_to
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)
       `);
+      // Whoever had this site in an earlier report keeps it; otherwise directories go to their lead.
+      const lastOwner = db.prepare('SELECT assigned_to FROM seo_recommendations WHERE client_id = ? AND manual_group = ? AND assigned_to IS NOT NULL ORDER BY id DESC LIMIT 1');
       for (const t of gapTasks({ clientName, competitor: auditCompetitorDomain, report: result.report_json })) {
         insertTask.run(auditId, payload.client_id, t.priority, t.metric, t.issue, t.action_required, t.page_url,
-          t.fix_triage, t.fix_reason, t.manual_area, t.manual_group);
+          t.fix_triage, t.fix_reason, t.manual_area, t.manual_group,
+          lastOwner.get(payload.client_id, t.manual_group)?.assigned_to || (t.metric === 'Directory listing' ? directoryLead() : null));
         gapTaskCount++;
       }
     }

@@ -14,7 +14,7 @@ import { runMonthlyKeywords } from './keywordPlan.js';
 import { runBlogDecay } from './blogDecay.js';
 import { pushRunSignal } from './macConnector.js';
 import { checkHandoffPublished } from './blogRuns.js';
-import { handleQueueBlogRuns, handleQueueSeoNight, handleQueueSeoFixes } from '../webhooks/agentPipelines.js';
+import { handleQueueBlogRuns, handleQueueSeoNight, handleQueueSeoFixes, handleQueueSiteChecks } from '../webhooks/agentPipelines.js';
 import { draftDue as draftDueInvoices } from './accounts/billing.js';
 import { autoSendDue as autoSendInvoices } from './accounts/send.js';
 import { sendOverdueAlerts } from './accounts/overdueAlerts.js';
@@ -39,6 +39,7 @@ export const NIGHT_JOBS = [
   { name: 'blog drafts', cron: '0 1 * * *', run: handleQueueBlogRuns },
   { name: 'SEO audits', cron: '15 1 * * *', run: handleQueueSeoNight },
   { name: 'SEO fixes', cron: '30 3 * * *', run: handleQueueSeoFixes },
+  { name: 'site checks', cron: '0 4 * * *', run: handleQueueSiteChecks },
 ];
 
 export function runNightJob(job) {
@@ -117,7 +118,7 @@ export function initScheduler() {
     runWeeklyAdsSweep();
   });
 
-  // Night queues: blog drafts, SEO audits, SEO fixes (NIGHT_JOBS below).
+  // Night queues: blog drafts, SEO audits, SEO fixes, site checks (NIGHT_JOBS below).
   for (const job of NIGHT_JOBS) {
     cron.schedule(job.cron, () => {
       if (process.env.NODE_APP_INSTANCE && process.env.NODE_APP_INSTANCE !== '0') return;

@@ -90,6 +90,15 @@ describe('storing a gap report', () => {
     expect(offsite.tasks.map(t => t.page_url)).toEqual(expect.arrayContaining(['https://goodfirms.co/', 'https://news21.co.in/']));
   });
 
+  it('gives directories to their lead, and a site keeps the person it was handed to', () => {
+    const owner = (domain) => db.prepare('SELECT assigned_to FROM seo_recommendations WHERE client_id = ? AND manual_group = ? ORDER BY id DESC LIMIT 1').get(clientId, `gap:${domain}`).assigned_to;
+    expect(owner('goodfirms.co')).toBe('omkar@hypheningmedia.com');
+    expect(owner('news21.co.in')).toBeNull();
+    db.prepare("UPDATE seo_recommendations SET assigned_to = 'social@hypheningmedia.com' WHERE client_id = ? AND manual_group = 'gap:goodfirms.co'").run(clientId);
+    nicoAudit = store('nicodigital.com', nico);
+    expect(owner('goodfirms.co')).toBe('social@hypheningmedia.com');
+  });
+
   it('a report against another competitor leaves the first one\'s tasks open, and shared domains show once', () => {
     const socialAudit = store('socialee.in', [{ domain: 'goodfirms.co', rank: 80, type: 'directory' }]);
     expect(openRecs(nicoAudit)).toHaveLength(3);

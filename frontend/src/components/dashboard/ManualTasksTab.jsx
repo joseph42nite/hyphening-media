@@ -2,13 +2,16 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { RefreshCw, Check, X, ExternalLink, Copy } from 'lucide-react';
 import { api, card, muted, label } from './blogMonitorShared.js';
 import OutreachPanel from './OutreachPanel.jsx';
+import DirectoryBoard from './DirectoryBoard.jsx';
 import { gapSummary } from './outreachShared.js';
+import { SiteChecksBar, SiteLine, siteOf, siteState, keepSite } from './SiteChecks.jsx';
 import { copyText } from './taskActions.jsx';
 
 /**
  * Manual tasks: every open SEO and ads finding a person has to do by hand, and
  * what the Brain and Outbound runs need from the client or a person, one
- * client at a time: Outreach first (emails to send, OutreachPanel), then the
+ * client at a time: the directory sign-ups of all clients first (DirectoryBoard),
+ * then Outreach (emails to send, OutreachPanel), then the
  * tasks grouped by where the work happens. Backlinks & off-site opens with which approved
  * competitors have had a backlink gap check. Shares the SEO Monitor's client
  * choice. Site changes are not here: they have their own page (SiteChangesTab).
@@ -39,7 +42,7 @@ function GapLine({ competitors }) {
   );
 }
 
-function TaskRow({ task, isAdmin, assignees, busy, onAssign, onDone, onSkip, onCopy }) {
+function TaskRow({ task, check, canAssign, canKeep, assignees, busy, onAssign, onDone, onSkip, onCopy, onKeep }) {
   const [skipping, setSkipping] = useState(false);
   const [reason, setReason] = useState('');
   const disabled = busy === task.key;
@@ -64,11 +67,12 @@ function TaskRow({ task, isAdmin, assignees, busy, onAssign, onDone, onSkip, onC
           )}
           {task.campaign && <span>Campaign: {task.campaign}{task.platform ? ` (${task.platform})` : ''}</span>}
         </div>
+        <SiteLine check={check} canKeep={canKeep} onKeep={() => onKeep(task, check)} />
         {task.why_manual && <div style={{ ...muted, marginTop: '2px', fontStyle: 'italic' }}>{task.why_manual}</div>}
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', alignItems: 'flex-end', flex: '0 0 auto' }}>
-        {isAdmin ? (
+        {canAssign ? (
           <select style={selectStyle} value={task.assigned_to || ''} disabled={disabled} onChange={e => onAssign(task, e.target.value || null)}>
             <option value="">Unassigned</option>
             {assignees.map(a => <option key={a} value={a}>{shortName(a)}</option>)}
@@ -105,6 +109,8 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
   const [data, setData] = useState(null);
   const [who, setWho] = useState('all');
   const [busy, setBusy] = useState(null);
+  const [siteFilter, setSiteFilter] = useState('all');
+  const [version, setVersion] = useState(0); // bumped on every reload, so the directory sections follow
 
   useEffect(() => {
     if (!clients.length) return;
@@ -113,9 +119,10 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
 
   const load = useCallback(() => {
     if (!clientId) return;
+    setVersion(v => v + 1);
     api(`/api/manual-tasks?client_id=${clientId}`).then(setData).catch(err => showToast(err.message, 'error'));
   }, [clientId, showToast]);
-  useEffect(() => { setData(null); load(); }, [load]);
+  useEffect(() => { setData(null); setSiteFilter('all'); load(); }, [load]);
 
   const pickClient = (id) => {
     setClientId(id);
@@ -141,10 +148,17 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
     onAssign: (t, to) => act(t, () => post(`/api/manual-tasks/${t.key}/assign`, { assigned_to: to }), to ? `Assigned to ${shortName(to)}` : 'Unassigned'),
     onDone: (t) => act(t, () => post(`/api/manual-tasks/${t.key}/done`), 'Marked done'),
     onSkip: (t, reason) => act(t, () => post(`/api/manual-tasks/${t.key}/skip`, { reason }), 'Marked not doing'),
+    onKeep: (t, check) => act(t, () => keepSite(clientId, check.id), 'Kept'),
   };
 
+  const sites = data?.site_checks?.sites || {};
+  const isDirectory = (t) => data.site_checks?.kinds[siteOf(t)] === 'directory';
+  const bySite = (t) => siteFilter === 'all' || (siteOf(t) !== null && siteState(sites[siteOf(t)]) === siteFilter);
   const visible = (tasks) => tasks.filter(t => who === 'all' || (who === 'none' ? !t.assigned_to : t.assigned_to === who));
   const areas = (data?.areas || []).map(a => ({ ...a, tasks: visible(a.tasks) })).filter(a => a.tasks.length);
+  const siteBar = data?.site_checks && (
+    <SiteChecksBar data={data.site_checks} clientId={clientId} isAdmin={isAdmin} canLead={data.can_lead} filter={siteFilter} onFilter={setSiteFilter} showToast={showToast} reload={load} />
+  );
 
   return (
     <div>
@@ -169,6 +183,8 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
         {data && <div style={{ ...muted, marginTop: '8px' }}>{data.total} open{who !== 'all' ? ` · showing ${areas.reduce((n, a) => n + a.tasks.length, 0)}` : ''}</div>}
       </div>
 
+      <DirectoryBoard showToast={showToast} version={version} onChange={load} />
+
       {/* Outreach first: its emails are the time-sensitive part (follow-ups after 5 days). */}
       <OutreachPanel
         showToast={showToast}
@@ -185,14 +201,18 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
         <div style={card}>
           <h3 style={areaTitle}>Backlinks & off-site (0)</h3>
           <GapLine competitors={data.backlink_gap} />
+          {siteBar}
         </div>
       )}
       {areas.map(area => (
         <div key={area.key} style={card}>
           <h3 style={areaTitle}>{area.label} ({area.tasks.length})</h3>
           {area.key === 'offsite' && <GapLine competitors={data.backlink_gap} />}
-          {area.tasks.map(t => (
-            <TaskRow key={t.key} task={t} isAdmin={isAdmin} assignees={data.assignees} busy={busy} {...handlers} />
+          {area.key === 'offsite' && siteBar}
+          {area.tasks.filter(t => area.key !== 'offsite' || bySite(t)).map(t => (
+            <TaskRow key={t.key} task={t} check={siteOf(t) ? sites[siteOf(t)] : null}
+              canAssign={isAdmin || (data.can_lead && isDirectory(t))} canKeep={isAdmin || (data.can_lead && isDirectory(t) && sites[siteOf(t)]?.cost !== 'paid')}
+              assignees={data.assignees} busy={busy} {...handlers} />
           ))}
         </div>
       ))}

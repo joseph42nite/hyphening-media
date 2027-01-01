@@ -38,7 +38,7 @@ describe('client blog pipeline routes', () => {
 
   it('serves every fleet the scheduler checks, behind authenticate', () => {
     expect(automationRouter.stack.map(l => l.name)).toContain('authenticate');
-    expect(SCOPES).toEqual(['ads', 'seo', 'blog']);
+    expect(SCOPES).toEqual(['ads', 'seo', 'blog', 'site_checks']);
   });
 });
 

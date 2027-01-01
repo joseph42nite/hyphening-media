@@ -15,6 +15,7 @@ import {
 } from '../services/blogRuns.js';
 import { pushRunSignal } from '../services/macConnector.js';
 import { queueOutreachRuns } from '../services/outreach.js';
+import { queueSiteChecks } from '../services/siteChecks.js';
 import { queueNightAudits, queueSeoFixes } from '../services/seoNight.js';
 import { getRun, broadcastRunLog } from '../services/agentRuns.js';
 
@@ -86,6 +87,14 @@ export function handleQueueSeoFixes(payload) {
       : `Nothing queued${why ? ` (${why})` : ''}`,
     data: { queued, skipped },
   };
+}
+
+/** 04:00 IST: queue directory and placement sites to check (site_checks on Auto only), then wake the worker. */
+export function handleQueueSiteChecks(payload) {
+  const { queued, closed, reason } = queueSiteChecks({ by: payload?.by || 'agent' });
+  if (queued) pushRunSignal('site_check');
+  const again = closed ? `, closed ${closed} already decided` : '';
+  return { success: true, summary: queued ? `Queued ${queued} site check(s)${again}` : `Nothing queued (${reason})${again}`, data: { queued, closed } };
 }
 
 /** The bots' list of drafts (no bodies): { statuses?: [...], since_hours? }. */
