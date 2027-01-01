@@ -33,6 +33,7 @@ import { encrypt, decrypt } from './encryption.js';
 import { alertState, alertEmails, ownWords, plainText, sendAlerts } from './outboundAlerts.js';
 import { noteAcceptance } from './outboundMeetingEmails.js';
 import { isAcceptance } from './outboundMeeting.js';
+import { applyOutreachInbound, sendOutreachAlerts } from './outreachSending.js';
 import { getOutboundSettings, recordEvent, sendBlock, emailFooter, normEmail, normDomain, parseEmails } from './coldOutbound.js';
 
 const MAX_FAILURES = 3;
@@ -45,7 +46,7 @@ export function istParts(now = new Date()) {
   const d = new Date(now.getTime() + IST_MS);
   return { date: d.toISOString().slice(0, 10), dow: d.getUTCDay(), hour: d.getUTCHours() };
 }
-const istMidnightUtc = (now) => new Date(Date.parse(`${istParts(now).date}T00:00:00Z`) - IST_MS);
+export const istDayStart = (now) => new Date(Date.parse(`${istParts(now).date}T00:00:00Z`) - IST_MS);
 const sqlTime = (d) => d.toISOString().replace('T', ' ').slice(0, 19);
 
 /** Mon-Fri, 10:00 to 17:59 IST. */
@@ -73,15 +74,18 @@ export function dailyCap(mailbox, clientCap, now = new Date()) {
   return Math.min(clientCap || 25, (mailbox.cap_start ?? 5) + (mailbox.cap_step ?? 2) * sendingDaysBetween(start, today));
 }
 
-/** Cold emails only: answers to people who wrote back (outboundReplies.js) have no step and don't use up the cap. */
+/** Cold emails and backlink outreach (outreachSending.js). Answers to people who wrote back (outboundReplies.js) have no step and don't use up the cap. */
 export function sentToday(mailboxId, now = new Date()) {
+  const since = sqlTime(istDayStart(now));
   return db.prepare(`
-    SELECT COUNT(*) n FROM outbound_messages
-    WHERE mailbox_id = ? AND direction = 'out' AND kind IN ('sent', 'dry_run') AND step IS NOT NULL AND created_at >= ?
-  `).get(mailboxId, sqlTime(istMidnightUtc(now))).n;
+    SELECT (SELECT COUNT(*) FROM outbound_messages
+      WHERE mailbox_id = ? AND direction = 'out' AND kind IN ('sent', 'dry_run') AND step IS NOT NULL AND created_at >= ?)
+    + (SELECT COUNT(*) FROM outreach_messages
+      WHERE mailbox_id = ? AND direction = 'out' AND kind IN ('sent', 'sending') AND created_at >= ?) n
+  `).get(mailboxId, since, mailboxId, since).n;
 }
 
-function randomGapMs() {
+export function randomGapMs() {
   const min = Math.max(1, parseFloat(process.env.OUTBOUND_GAP_MIN_MINUTES) || 4);
   const max = Math.max(min, parseFloat(process.env.OUTBOUND_GAP_MAX_MINUTES) || 11);
   return Math.round((min + Math.random() * (max - min)) * 60000);
@@ -338,7 +342,7 @@ function nextLead(clientId, mailbox, now, dryRun) {
   return null;
 }
 
-const isHardBounce = (err) => (err?.responseCode >= 550 && err?.responseCode < 560)
+export const isHardBounce = (err) => (err?.responseCode >= 550 && err?.responseCode < 560)
   || /user unknown|no such user|mailbox (unavailable|not found)|does not exist|recipient address rejected/i.test(err?.message || '');
 
 /** Send one step. `slots`: the call times it offers (enquiryEmails.js). Returns 'sent', 'dry_run' or 'failed'. */
@@ -523,7 +527,7 @@ export async function pollMailbox(mailbox, now = new Date()) {
         if (m.uid <= last) continue;
         max = Math.max(max, m.uid);
         const raw = m.source ? m.source.toString('utf8') : '';
-        if (applyInbound(mailbox.client_id, mailbox.id, {
+        const msg = {
           messageId: m.envelope?.messageId || header(m.headers, 'Message-ID'),
           fromAddress: m.envelope?.from?.[0]?.address || '',
           subject: m.envelope?.subject || '',
@@ -532,7 +536,10 @@ export async function pollMailbox(mailbox, now = new Date()) {
           autoSubmitted: header(m.headers, 'Auto-Submitted'),
           contentType: header(m.headers, 'Content-Type'),
           raw, text: plainText(raw) || roughText(raw),
-        }, now)) handled++;
+        };
+        // An answer to a backlink email, else one of Outbound's leads, else someone outreach wrote to.
+        if (applyOutreachInbound(mailbox, msg, now) || applyInbound(mailbox.client_id, mailbox.id, msg, now)
+          || applyOutreachInbound(mailbox, msg, now, { bySender: true })) handled++;
       }
     }
     db.prepare('UPDATE outbound_mailboxes SET imap_uidvalidity = ?, imap_last_uid = ?, last_polled_at = ?, last_poll_error = NULL WHERE id = ?').run(validity, max, sqlTime(now), mailbox.id);
@@ -557,6 +564,7 @@ export async function pollOutboundMailboxes(now = new Date()) {
       }
     }
     await sendAlerts(now);
+    await sendOutreachAlerts(now);
   } finally { polling = false; }
 }
 

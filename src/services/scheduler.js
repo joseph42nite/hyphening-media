@@ -23,6 +23,7 @@ import { queueReplyRuns } from './growth.js';
 import { sendAutoReplies } from './outboundReplies.js';
 import { sendMeetingEmails } from './outboundMeetingEmails.js';
 import { runEnquiryTick } from './enquiryEmails.js';
+import { runOutreachSendTick } from './outreachSending.js';
 import { runOutboundSendTick, pollOutboundMailboxes } from './outboundTitan.js';
 
 /**
@@ -230,7 +231,9 @@ export function initScheduler() {
   // only, so cluster mode never sends twice.
   cron.schedule('* * * * *', () => {
     if (process.env.NODE_APP_INSTANCE && process.env.NODE_APP_INSTANCE !== '0') return;
-    runOutboundSendTick().catch(err => console.error('[SCHEDULER] Outbound Titan send failed:', err.message));
+    // Approved backlink emails first, for clients with that on (outreachSending.js): they share the mailboxes' limits and gaps.
+    runOutreachSendTick().catch(err => console.error('[SCHEDULER] Outreach send failed:', err.message))
+      .then(() => runOutboundSendTick()).catch(err => console.error('[SCHEDULER] Outbound Titan send failed:', err.message));
     // Website enquiries: tell the team, then the automatic emails (enquiryEmails.js). Off until turned on.
     runEnquiryTick().catch(err => console.error('[SCHEDULER] Enquiry emails failed:', err.message));
     // Answers Claude may send without approval, for clients with that on.
