@@ -109,11 +109,10 @@ export function prepPrompt(job, fields) {
     '- You may shorten or rephrase the description to suit a field, in plain words, without adding anything. Stay under the field\'s max.',
     '- For a dropdown, the value must be one of its options exactly, and only if the facts clearly point to it.',
     '- from: the keys of the facts you used. Every answer needs at least one.',
-    '- missing: the labels of required fields you could not answer.',
     '- Skip usernames, referral codes, coupons and anything about payment.',
     '',
     'Answer only with JSON between <json> and </json>:',
-    '<json>{"answers": [{"i": 0, "value": "...", "from": ["business_name"]}], "missing": ["..."]}</json>',
+    '<json>{"answers": [{"i": 0, "value": "...", "from": ["business_name"]}]}</json>',
   ].join('\n');
 }
 
@@ -150,9 +149,11 @@ export async function prepare(job, browser, { claudeFn = claude, allowPrivate = 
     await inPage(page, `hyphenFill(${JSON.stringify({ answers })})`).catch(() => {});
     if (answers[0]) await page.locator(answers[0].sel).first().evaluate((el) => el.scrollIntoView({ block: 'center' })).catch(() => {});
     const shot = page.url() !== formUrl ? null : await page.screenshot({ type: 'jpeg', quality: 55, fullPage: false }).catch(() => null);
+    // Many sites don't mark required fields, so every empty one counts; the marked ones come first.
+    const empty = form.fields.filter((f) => !f.typed && !answered.has(f.sel)).sort((a, b) => b.required - a.required);
     return {
       form_url: formUrl, answers,
-      missing: form.fields.filter((f) => f.required && !answered.has(f.sel)).map((f) => f.label),
+      missing: empty.map((f) => f.label),
       by_hand: [...(form.password ? ['Password (make it in the vault)'] : []), ...(captcha ? ['CAPTCHA'] : []), ...form.by_hand, ...(form.first_step ? ['More steps after this one'] : [])],
       shot: shot?.toString('base64') || null,
     };

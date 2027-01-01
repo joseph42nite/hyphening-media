@@ -80,6 +80,7 @@ function hyphenFields() {
     fields: best.fields.slice(0, 60).map((el, i) => ({
       i, sel: hyphenSelector(el), type: hyphenType(el), label: hyphenLabel(el), required: el.required || el.getAttribute('aria-required') === 'true',
       max: el.maxLength > 0 ? el.maxLength : null,
+      typed: el.tagName !== 'SELECT' && !!el.value.trim(),
       options: el.tagName === 'SELECT' ? [...el.options].map((o) => o.textContent.trim()).filter(Boolean).slice(0, 80) : undefined,
     })),
   };
@@ -132,15 +133,15 @@ function hyphenFill({ answers = [], details = [], guess = false }) {
     if (el && hyphenLabel(el) === a.label) put(el, a.value, a.label);
   }
   const value = Object.fromEntries(details.map((d) => [d.key, d.value]));
-  const left = [];
+  const isEmpty = (el) => (el.tagName === 'SELECT' ? el.selectedIndex <= 0 : !el.value.trim());
   for (const el of document.querySelectorAll('input, textarea, select')) {
-    if (!hyphenType(el) || !hyphenVisible(el) || hyphenSearchBox(el) || (el.tagName === 'SELECT' ? el.selectedIndex > 0 : el.value.trim())) continue;
+    if (!hyphenType(el) || !hyphenVisible(el) || hyphenSearchBox(el) || !isEmpty(el)) continue;
     const label = hyphenLabel(el);
     const key = guess && HYPHEN_GUESSES.find(([re]) => re.test(label))?.[1];
-    const before = filled.length;
     if (key && value[key]) put(el, value[key], label);
-    if (filled.length === before && (el.required || el.getAttribute('aria-required') === 'true')) left.push(label);
   }
+  // Every empty field of the sign-up form: many sites don't mark the required ones.
+  const left = (hyphenFields()?.fields || []).filter((f) => isEmpty(document.querySelector(f.sel))).map((f) => f.label);
   return { filled, left };
 }
 
@@ -157,7 +158,7 @@ function hyphenNote(result, client) {
     line('Press Fill form on it in Manual tasks first.');
   } else {
     line(`${result.filled.length} field${result.filled.length === 1 ? '' : 's'} filled for ${client}`, true);
-    if (result.left.length) line(`Still empty: ${result.left.slice(0, 6).join(', ')}.`);
+    if (result.left.length) line(`Still empty: ${result.left.slice(0, 6).join(', ')}${result.left.length > 6 ? ` and ${result.left.length - 6} more` : ''}.`);
     line('Check everything. You make the password, do any CAPTCHA and submit.');
   }
   document.body.append(box);

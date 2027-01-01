@@ -178,7 +178,7 @@ describe.skipIf(!browser)('in Chrome', () => {
     const r = await prepare(job(), browser, { claudeFn, allowPrivate: true });
     expect(r.form_url).toBe(`${base}/add`);
     expect(r.answers).toEqual([{ sel: '#n', label: 'Company name', type: 'text', value: 'Test Co', from: ['business_name'] }]);
-    expect(r.missing).toEqual(['Founded']);
+    expect(r.missing).toEqual(['Founded', 'Website', 'Country']); // marked as required first; Phone already had a value
     expect(r.by_hand).toEqual(['Password (make it in the vault)', 'CAPTCHA', 'I accept the terms']);
     expect(Buffer.from(r.shot, 'base64')[0]).toBe(0xff);
     expect(posts).toEqual([]);
@@ -208,6 +208,10 @@ describe.skipIf(!browser)('in Chrome', () => {
     expect(r).toEqual({ filled: ['Company name', 'Website', 'Country'], left: ['Founded'] });
     const v = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('input,select')].map((e) => [e.name || e.id, e.type === 'checkbox' ? e.checked : e.value])));
     expect(v).toEqual({ q: '', n: 'Test Co', site: 'https://t.example/', phone: 'already typed', year: '', country: 'in', pw: '', trap: '', terms: false });
+    // Without the client's website, the note lists it although the site doesn't mark it as required.
+    await page.setContent(FORM.replace(/<script>[\s\S]*<\/script>/, ''));
+    const bare = await page.evaluate(`(() => { ${fill}\n return hyphenFill(${JSON.stringify({ ...pack, details: [] })}); })()`);
+    expect(bare).toEqual({ filled: ['Company name'], left: ['Website', 'Founded', 'Country'] });
     await page.close();
   }, 30000);
 });
