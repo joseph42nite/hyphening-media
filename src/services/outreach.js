@@ -455,6 +455,9 @@ export function editProspect(id, edits = {}, user) {
   return { status: 200, prospect: getProspect(p.id) };
 }
 
+/** The link this waiting email calls dead, or null. */
+export const deadUrlOf = (id) => db.prepare("SELECT dead_url FROM outreach_prospects WHERE id = ? AND status IN ('to_approve', 'follow_up_to_approve')").get(id)?.dead_url || null;
+
 /** 007 approves (with any edits) and assigns: { assigned_to, email_subject, email_body, email_cc, our_url, contact_email }. */
 export function approveProspect(id, edits, user) {
   const p = getProspect(id);
