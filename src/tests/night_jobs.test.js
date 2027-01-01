@@ -15,12 +15,13 @@ afterAll(() => db.exec('ROLLBACK'));
 const job = (name) => NIGHT_JOBS.find(j => j.name === name);
 
 describe('night jobs', () => {
-  it('run at 01:00, 01:15, 03:30 and 04:00 IST', () => {
+  it('run at 01:00, 01:15, 03:30, 04:00 and 04:30 IST', () => {
     expect(NIGHT_JOBS.map(j => [j.name, j.cron])).toEqual([
       ['blog drafts', '0 1 * * *'],
       ['SEO audits', '15 1 * * *'],
       ['SEO fixes', '30 3 * * *'],
       ['site checks', '0 4 * * *'],
+      ['sign-up forms', '30 4 * * *'],
     ]);
   });
 

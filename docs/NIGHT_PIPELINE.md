@@ -17,6 +17,7 @@ in [MAC_SETUP.md](MAC_SETUP.md).
 | 03:00 | Blog covers drawn | Antigravity's "Hyphening Blog Covers" job | Draws each pending request in `~/.hyphening/covers/requests` (left by the blog worker); the worker attaches them to the drafts on its next pass. Runs again at 06:00. Only runs while Antigravity is open; a draft approved before its cover is drawn keeps its Unsplash photo |
 | 03:30 | Night SEO fixes | Server cron | `queueSeoFixes`: one fix batch per client with a site repo, then wakes the fix worker. Boothroyd reports at 03:35 (`seo-runs.mjs status`). |
 | 04:00 | Directory and placement checks | Server cron, only with the `site_checks` switch on Auto (Manual tasks tab) | `queueSiteChecks`: up to 40 sites from backlink gap tasks; `site_check_worker` reads each one and suggests keep, skip or unsure. Omkar (the social media manager login) leads the directories from the Directory sign-ups sections in Manual tasks, and an admin decides anything that costs money; directories nobody has moved for 3 days (7 when waiting on the directory) show on Today; with a client's auto-close on, clear-cut skips close by themselves and can be reopened. It never submits a listing or spends money |
+| 04:30 | Sign-up forms prepared | Server cron, same `site_checks` switch | `queuePreps`: up to 30 directories in "Ready to sign up"; `signup_prep_worker` opens each sign-up page in Chrome in the background and answers its form from the client's listing details. It can't submit: only page loads are let through. By day a person presses **Fill form**, which needs the Chrome extension in `extensions/form-filler` ([setup](../extensions/form-filler/README.md)) |
 | 05:30 | Mac connector off | Q | `pkill -f scripts/mac_connector.mjs`; a worker already running finishes its pass |
 | 06:30 | Review night drafts | Vesper | |
 | 07:30 | Start-of-day brief | Moneypenny | |
@@ -26,7 +27,7 @@ Day: OpenMausBot is closed from 07:45 to save RAM, so Q's 10:55 health check
 runs only if you open it by hand. The connector still runs 11:00–18:00: launchd's
 `com.hyphening.mac-connector-day` (`scripts/launchd/connector-day.sh`) starts a
 day copy that runs only the workers that don't need the vault (SEO audits, ads,
-Reel Lab, growth, plugins, site checks) and exits by itself outside those hours. Blog drafts,
+Reel Lab, growth, plugins, site checks, sign-up forms) and exits by itself outside those hours. Blog drafts,
 SEO fixes, deploys and outreach pressed by day wait for the night. Plugin
 review Mondays 09:00 (Q), outreach prospects Sundays 02:00 (Boothroyd). Every routine's exact prompt
 is in `~/agent-setup/openmausbot/routines/`.

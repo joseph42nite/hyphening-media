@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Hyphening form filler",
+  "version": "1.0.0",
+  "description": "Fills directory sign-up forms with the answers prepared in Manual tasks. Never types passwords, never submits.",
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Fill this form" },
+  "content_scripts": [
+    { "matches": ["https://ops.hypheningmedia.com/*"], "js": ["portal.js"], "run_at": "document_idle" }
+  ]
+}
