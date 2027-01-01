@@ -63,13 +63,13 @@ export async function syncMetaClient(clientId, { dryRun = false, monthsBack = 3,
     const statuses = new Map(saved.filter(s => s.status).map(s => [s.id, s.status]));
     let statusError = null;
     try {
-      for (const [id, s] of await getMetaCampaignStatuses([...mine.map(c => c.campaignId), ...saved.map(s => s.id)])) statuses.set(id, s);
+      for (const [id, s] of await getMetaCampaignStatuses(client.meta_ads_account_id, [...mine, ...unsorted].map(c => c.campaignId).concat(saved.map(s => s.id)))) statuses.set(id, s);
     } catch (err) {
       // Only a label: the spend is still worth importing without it.
       statusError = err.message;
       console.error(`[META SYNC] ${client.name}: campaign status not read: ${err.message}`);
     }
-    for (const c of mine) c.status = statuses.get(c.campaignId) || null;
+    for (const c of [...mine, ...unsorted]) c.status = statuses.get(c.campaignId) || null;
 
     const manualRow = db.prepare(`
       SELECT id, total_ad_spend_inr FROM marketing_ad_campaigns

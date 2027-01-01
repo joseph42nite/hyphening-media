@@ -10,7 +10,7 @@ import { buildFactPack, currentMonth } from '../services/adsFacts.js';
 const TOKEN = 'test-meta-token';
 const ACCOUNT = '999000111';
 const month = currentMonth();
-let muse, hyph, calls, pages, account, statuses;
+let muse, hyph, calls, pages, account, statuses, unlisted;
 
 const row = (id, name, spend, extra = {}) => ({
   campaign_id: id, campaign_name: name, spend: String(spend), impressions: '1000', inline_link_clicks: '50', date_start: `${month}-01`, ...extra,
@@ -28,7 +28,8 @@ beforeEach(() => {
   hyph = addClient('T Hyph', 'Hyphening', 0);
   process.env.META_ADS_ACCESS_TOKEN = TOKEN;
   calls = [];
-  statuses = { 11: 'ACTIVE', 12: 'DELETED' };
+  statuses = { 11: 'ACTIVE', 12: 'DELETED', 13: 'PAUSED', 14: 'PAUSED' };
+  unlisted = [];
   account = { account_id: ACCOUNT, name: 'Shared', currency: 'INR', timezone_name: 'Asia/Kolkata' };
   pages = [{ data: [
     row('11', 'Muse-ing | Anish Ahuja | Booking | Jan 2027', 3000, { actions: [{ action_type: 'lead', value: '6' }, { action_type: 'offsite_conversion.fb_pixel_lead', value: '6' }] }),
@@ -41,11 +42,12 @@ beforeEach(() => {
   ] }];
   vi.stubGlobal('fetch', vi.fn(async (url, opts) => {
     calls.push({ url: String(url), opts });
-    const ids = new URL(url).searchParams.get('ids')?.split(',');
-    if (ids) {
-      if (ids.some(id => !statuses[id])) return reply({ error: { code: 100, message: 'Unsupported get request' } }, 400);
-      return reply(Object.fromEntries(ids.map(id => [id, { id, effective_status: statuses[id] }])));
-    }
+    const { pathname, searchParams } = new URL(url);
+    // As Meta does since v26.
+    if (searchParams.has('ids')) return reply({ error: { code: 100, message: 'The ids query parameter is deprecated in v26.0+.' } }, 400);
+    if (pathname.endsWith('/campaigns')) return reply({ data: Object.entries(statuses).filter(([id]) => !unlisted.includes(id)).map(([id, s]) => ({ id, effective_status: s })) });
+    const one = pathname.match(/\/(\d+)$/)?.[1];
+    if (one) return statuses[one] ? reply({ id: one, effective_status: statuses[one] }) : reply({ error: { code: 100, message: 'Unsupported get request' } }, 400);
     if (!String(url).includes('/insights')) return reply(account);
     const after = new URL(url).searchParams.get('after');
     return reply(pages[after ? Number(after) : 0]);
@@ -192,6 +194,18 @@ describe('campaign status', () => {
     expect(rowsOf(muse)[1].total_ad_spend_inr).toBe(2000);
   });
 
+  it('asks by ID for a campaign the list leaves out', async () => {
+    unlisted = ['12'];
+    await syncMetaClient(muse);
+    expect(saved()).toEqual({ 11: 'ACTIVE', 12: 'DELETED' });
+  });
+
+  it('marks unsorted campaigns too', async () => {
+    const r = await syncMetaClient(muse);
+    expect(r.unsorted.map(u => u.status)).toEqual(['PAUSED', 'PAUSED']);
+    expect(allUnsorted().filter(u => u.accountId === ACCOUNT).map(u => u.status)).toEqual(['PAUSED', 'PAUSED']);
+  });
+
   it("doesn't call a campaign deleted because its ID can't be read", async () => {
     delete statuses[12];
     expect((await syncMetaClient(muse)).statusError).toBe(null);
@@ -201,7 +215,7 @@ describe('campaign status', () => {
   it('still imports, and keeps the last known status, when the check fails', async () => {
     await syncMetaClient(muse);
     const real = fetch;
-    vi.stubGlobal('fetch', async (url, o) => String(url).includes('ids=') ? reply({ error: { code: 17, message: 'slow down' } }, 400) : real(url, o));
+    vi.stubGlobal('fetch', async (url, o) => String(url).includes('/campaigns') ? reply({ error: { code: 17, message: 'slow down' } }, 400) : real(url, o));
     pages[0].data[1].spend = '2100';
     const r = await syncMetaClient(muse);
     expect(r).toMatchObject({ ok: true, toUpdate: 2 });
