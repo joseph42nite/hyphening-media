@@ -4,8 +4,8 @@ import { api, muted, label } from './blogMonitorShared.js';
 
 /**
  * The night check of directory and placement sites, inside Manual tasks →
- * Backlinks & off-site: a bar with the counts, the filter and the admin's
- * buttons, a line on each checked task, and the skips already closed.
+ * Backlinks & off-site: a bar with the counts, the filter and the
+ * buttons of admins and the directory lead, a line on each checked task, and the skips already closed.
  * Server side: src/services/siteChecks.js.
  */
 const VERDICT = {
@@ -29,7 +29,7 @@ export function siteState(check) {
 
 const post = (name, body) => api(`/api/manual-tasks/site-checks/${name}`, { method: 'POST', body: JSON.stringify(body) });
 
-export function SiteLine({ check, isAdmin, onKeep }) {
+export function SiteLine({ check, canKeep, onKeep }) {
   if (!check) return null;
   if (check.status === 'failed') return <div style={{ ...muted, marginTop: '4px' }}>Site check didn't work: {check.error}</div>;
   if (check.status !== 'done') return <div style={{ ...muted, marginTop: '4px' }}>Waiting for its site check</div>;
@@ -42,12 +42,12 @@ export function SiteLine({ check, isAdmin, onKeep }) {
       {check.submit_url && (
         <a href={check.submit_url} target="_blank" rel="noopener noreferrer" style={{ color: 'inherit' }}>Open the form <ExternalLink size={11} /></a>
       )}
-      {isAdmin && siteState(check) === 'skip' && <button type="button" style={linkButton} onClick={onKeep}>Keep it</button>}
+      {canKeep && siteState(check) === 'skip' && <button type="button" style={linkButton} onClick={onKeep}>Keep it</button>}
     </div>
   );
 }
 
-export function SiteChecksBar({ data, clientId, isAdmin, filter, onFilter, showToast, reload }) {
+export function SiteChecksBar({ data, clientId, isAdmin, canLead, filter, onFilter, showToast, reload }) {
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [showClosed, setShowClosed] = useState(false);
@@ -57,7 +57,9 @@ export function SiteChecksBar({ data, clientId, isAdmin, filter, onFilter, showT
   const count = { keep: 0, skip: 0, unsure: 0, waiting: 0 };
   for (const c of checks) count[siteState(c)]++;
   const queued = checks.filter(c => c && ['queued', 'running'].includes(c.status)).length;
-  const skips = checks.filter(c => siteState(c) === 'skip').map(c => c.id);
+  // A directory lead closes directories; paid placements are an admin's.
+  const mine = (c) => isAdmin || (canLead && c.kind === 'directory');
+  const skips = checks.filter(c => siteState(c) === 'skip' && mine(c)).map(c => c.id);
   const left = count.waiting - queued;
   const canAuto = data.auto_close || data.reviewed >= data.reviews_needed;
 
@@ -80,9 +82,9 @@ export function SiteChecksBar({ data, clientId, isAdmin, filter, onFilter, showT
           <strong>Site checks</strong>
           {chip('keep', 'Worth doing')}{chip('skip', 'Suggested skip')}{chip('unsure', 'Your call')}{chip('waiting', 'Not checked')}
         </div>
-        {isAdmin && (
+        {canLead && (
           <div style={row}>
-            {left > 0 && (
+            {isAdmin && left > 0 && (
               <button className="btn btn-secondary" disabled={busy} title="Runs on the Mac, next time it is connected"
                 onClick={() => act(() => post('queue', body), r => (r.queued ? `${r.queued} site(s) waiting for the Mac` : 'Nothing new to check'))}>
                 <Search size={13} /> Check {Math.min(left, data.per_run)} now
@@ -121,7 +123,7 @@ export function SiteChecksBar({ data, clientId, isAdmin, filter, onFilter, showT
             <div key={c.id} style={{ ...row, borderTop: '1px solid var(--border-color)', padding: '6px 0', marginTop: '6px' }}>
               <strong>{c.domain}</strong>
               <span style={{ ...muted, flex: '1 1 260px' }}>{c.reason} ({c.decided_by})</span>
-              {isAdmin && <button className="btn btn-secondary" disabled={busy} onClick={() => act(() => post('reopen', { ...body, id: c.id }), () => `${c.domain} reopened`)}>Reopen</button>}
+              {mine(c) && <button className="btn btn-secondary" disabled={busy} onClick={() => act(() => post('reopen', { ...body, id: c.id }), () => `${c.domain} reopened`)}>Reopen</button>}
             </div>
           ))}
         </div>

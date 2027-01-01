@@ -35,6 +35,7 @@ const BLOCKED = 'Bash,Read,Write,Edit,NotebookEdit,Glob,Grep,Task,Skill';
 const HEADERS = { 'user-agent': 'Mozilla/5.0 (compatible; HyphenSiteCheck/1.0)' };
 const PAGE_CHARS = 6000;
 const EXTRA_PAGES = 2;
+const CAPTCHA = /g-recaptcha|recaptcha\/(api|enterprise)|hcaptcha\.com|challenges\.cloudflare\.com\/turnstile|cf-turnstile/i;
 /** Links worth reading besides the homepage: how to get on the site, and what it costs. */
 const USEFUL_LINK = {
   directory: /add[-_ ]?(your[-_ ]?)?(listing|business|company|site)|submit|get[-_ ]?listed|list[-_ ]?your|claim|register|pricing|plans/i,
@@ -81,11 +82,12 @@ export async function loadSite(domain, fetchFn = fetch) {
 
 /** The words of the homepage and its useful pages: [{ url, text }]. */
 async function readPages(site, job, fetchFn) {
-  const pages = [{ url: site.url, text: pageText(site.html).slice(0, PAGE_CHARS) }];
+  const page = (url, html) => ({ url, text: pageText(html).slice(0, PAGE_CHARS), captcha: CAPTCHA.test(html) });
+  const pages = [{ ...page(site.url, site.html), captcha: false }]; // a CAPTCHA there is rarely the sign-up's
   for (const url of usefulLinks(site.html, site.url, job.domain, job.kind)) {
     try {
       const res = await get(url, fetchFn);
-      if (res.ok) pages.push({ url, text: pageText(await res.text()).slice(0, PAGE_CHARS) });
+      if (res.ok) pages.push(page(url, await res.text()));
     } catch { /* the homepage alone is enough to judge most sites */ }
   }
   return pages.filter((p) => p.text);
@@ -122,8 +124,10 @@ export function checkPrompt(job, pages = []) {
     '- cost: "free", "paid" or "unknown". price_note: the price as the site states it, or empty.',
     `- submit_url: the exact page on ${job.domain} where a person ${directory ? 'adds the listing' : 'asks about placements'}, if you found it, or empty.`,
     '',
+    directory ? '- signup: what signing up asks for. captcha, email (a confirmation email) and phone (a code by text or call), each "yes" only if the site shows or says so, otherwise "maybe".' : '',
+    '',
     'Answer only with JSON between <json> and </json>:',
-    '<json>{"verdict": "keep", "skip_code": "", "clear_cut": false, "reason": "...", "cost": "unknown", "price_note": "", "submit_url": ""}</json>',
+    '<json>{"verdict": "keep", "skip_code": "", "clear_cut": false, "reason": "...", "cost": "unknown", "price_note": "", "submit_url": "", "signup": {"captcha": "maybe", "email": "maybe", "phone": "maybe"}}</json>',
     ...pages.flatMap((p) => ['', `----- page from the site: ${p.url} -----`, p.text]),
     pages.length ? '----- end of the site\'s pages -----' : '',
   ].filter((line, i, all) => line !== '' || all[i - 1] !== '').join('\n');
@@ -147,11 +151,13 @@ export async function checkSite(job, { claudeFn = claude, fetchFn = fetch } = {}
     return { verdict: 'skip', skip_code: 'dead', clear_cut: true, reason: 'The website no longer exists: its address does not resolve.', cost: 'unknown' };
   }
   if (site.state === 'down') return { verdict: 'unsure', reason: 'The website did not load from our side. Open it once by hand before deciding.', cost: 'unknown' };
-  const a = jsonBetweenTags(await claudeFn(checkPrompt(job, await readPages(site, job, fetchFn))));
+  const pages = await readPages(site, job, fetchFn);
+  const a = jsonBetweenTags(await claudeFn(checkPrompt(job, pages)));
   if (!a?.verdict) throw new Error('no usable answer from Claude');
   return {
     verdict: a.verdict, skip_code: a.skip_code || null, clear_cut: a.clear_cut === true, reason: a.reason,
     cost: a.cost, price_note: a.price_note || null, submit_url: a.submit_url || null,
+    signup: { ...a.signup, ...(pages.some((p) => p.captcha) ? { captcha: 'yes' } : {}) },
   };
 }
 

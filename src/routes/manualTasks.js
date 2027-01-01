@@ -14,6 +14,11 @@
  *   POST /api/manual-tasks/site-checks/decide      { ids, decision: 'keep' | 'skip' }
  *   POST /api/manual-tasks/site-checks/reopen      { id }
  *   POST /api/manual-tasks/site-checks/auto-close  { on }
+ *   POST /api/manual-tasks/site-checks/waiting     { id, waiting_for | null, note? }
+ *   POST /api/manual-tasks/site-checks/account     { id, vault }  the vault's name, never a password
+ *   GET  /api/manual-tasks/morning                 the sections for all clients
+ * queue and auto-close are an admin's. A directory lead may do the rest and
+ * assign, for directories that cost nothing (siteChecks.js decides).
  *
  * "Fix tonight" on a site change uses the existing
  * POST /api/seo-night/recommendations/:id/fix-tonight.
@@ -22,10 +27,13 @@
 import { Router } from 'express';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { logAction } from '../services/auditLogger.js';
-import { listManualTasks, assignManualTask, closeManualTask } from '../services/manualTasks.js';
+import { listManualTasks, assignManualTask, closeManualTask, assignees } from '../services/manualTasks.js';
 import { OUTREACH_ROLES } from '../services/outreach.js';
 import { gapStatusByCompetitor } from '../services/backlinkGap.js';
-import { siteChecksFor, queueSiteChecks, decideSites, reopenSite, setAutoClose, rememberSkip } from '../services/siteChecks.js';
+import {
+  siteChecksFor, queueSiteChecks, decideSites, reopenSite, setAutoClose, rememberSkip, morningView, setWaiting, setAccount,
+  isDirectoryTask, isAdminRole, canLeadDirectories, LEAD_ROLES,
+} from '../services/siteChecks.js';
 import { pushRunSignal } from '../services/macConnector.js';
 import db from '../../database.js';
 
@@ -42,10 +50,19 @@ router.get('/', authorize(...STAFF, 'api_readonly'), (req, res) => {
     const gap = gapStatusByCompetitor(clientId);
     const backlinkGap = db.prepare("SELECT domain, label FROM client_competitors WHERE client_id = ? AND status = 'approved' ORDER BY domain")
       .all(clientId).map((c) => ({ ...c, gap: gap[c.domain] || null }));
-    res.json({ ...listManualTasks(clientId), backlink_gap: backlinkGap, site_checks: siteChecksFor(clientId) });
+    res.json({ ...listManualTasks(clientId), backlink_gap: backlinkGap, site_checks: siteChecksFor(clientId), can_lead: canLeadDirectories(req.user.role) });
   } catch (err) {
     console.error('[MANUAL TASKS] list failed:', err.message);
     res.status(500).json({ error: 'Could not load manual tasks' });
+  }
+});
+
+router.get('/morning', authorize(...STAFF, 'api_readonly'), (req, res) => {
+  try {
+    res.json({ ...morningView(), assignees: assignees(), can_lead: canLeadDirectories(req.user.role), is_admin: isAdminRole(req.user.role) });
+  } catch (err) {
+    console.error('[MANUAL TASKS] morning failed:', err.message);
+    res.status(500).json({ error: 'Could not load the directory sections' });
   }
 });
 
@@ -55,7 +72,8 @@ function send(res, result) {
   return result.status === 200 ? res.json({ ok: true }) : res.status(result.status).json({ error: result.error });
 }
 
-router.post('/:key/assign', authorize('admin'), (req, res) => {
+router.post('/:key/assign', authorize('admin', ...LEAD_ROLES), (req, res) => {
+  if (!isAdminRole(req.user.role) && !isDirectoryTask(req.params.key)) return res.status(403).json({ error: 'You can only assign directory tasks' });
   const result = assignManualTask(req.params.key, req.body?.assigned_to || null);
   if (result.status === 200) log(req, 'manual_task_assign', { to: req.body?.assigned_to || null });
   send(res, result);
@@ -82,7 +100,7 @@ function siteAction(name, roles, act) {
     const clientId = Number(req.body?.client_id);
     if (!Number.isInteger(clientId) || clientId <= 0) return res.status(400).json({ error: 'client_id is required' });
     try {
-      const { status, error, ...data } = act(clientId, req.body, req.user.email);
+      const { status, error, ...data } = act(clientId, req.body, req.user.email, { lead: !isAdminRole(req.user.role) });
       if (status !== 200) return res.status(status).json({ error });
       const { client_id, ...diff } = req.body;
       logAction({ actorId: req.user.id, actorEmail: req.user.email, action: `site_checks_${name}`, entityType: 'client', entityId: clientId, diff });
@@ -99,8 +117,10 @@ siteAction('queue', ['admin'], (clientId, _body, by) => {
   if (result.queued) pushRunSignal('site_check');
   return { status: 200, ...result };
 });
-siteAction('decide', ['admin'], (clientId, body, by) => decideSites(clientId, body.ids, body.decision, by));
-siteAction('reopen', ['admin'], (clientId, body, by) => reopenSite(clientId, body.id, by));
+siteAction('decide', LEAD_ROLES, (clientId, body, by, who) => decideSites(clientId, body.ids, body.decision, by, who));
+siteAction('reopen', LEAD_ROLES, (clientId, body, by, who) => reopenSite(clientId, body.id, by, who));
+siteAction('waiting', LEAD_ROLES, (clientId, body, _by, who) => setWaiting(clientId, body.id, body.waiting_for, body.note, who));
+siteAction('account', LEAD_ROLES, (clientId, body, by, who) => setAccount(clientId, body.id, body.vault, by, who));
 siteAction('auto-close', ['admin'], (clientId, body, by) => setAutoClose(clientId, body.on === true, by));
 
 export default router;

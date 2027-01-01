@@ -49,6 +49,12 @@ export function assignees() {
   return raw.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 }
 
+/** Who new directory tasks go to (DIRECTORY_TASK_LEAD); nobody if that isn't an assignee. */
+export function directoryLead() {
+  const lead = (process.env.DIRECTORY_TASK_LEAD || 'omkar@hypheningmedia.com').trim().toLowerCase();
+  return assignees().includes(lead) ? lead : null;
+}
+
 export function areaFor(rec, fleet) {
   if (fleet === 'growth') return rec.kind === 'ask_client' ? 'client' : 'outbound';
   if (WORKER_AREAS.includes(rec.manual_area)) return rec.manual_area;

@@ -16,6 +16,7 @@
 import db from '../../database.js';
 import { dueAuditsByClient } from './tabNotifications.js';
 import { countManualTasks } from './manualTasks.js';
+import { lateDirectoryTasks, WAITING_FOR } from './siteChecks.js';
 import { failedBucket } from './siteChanges.js';
 import { updatesToApprove } from './plugins.js';
 import { money, formatDate } from './accounts/util.js';
@@ -229,6 +230,22 @@ const SECTIONS = [
         count: rows.reduce((n, r) => n + r.count, 0),
         items: rows.slice(0, ROWS).map((r) => ({ id: r.client_id, go: { client_id: r.client_id, item: 'seo-cards' }, label: r.client, detail: r.cards.replaceAll('_', ' '), when: `${r.count} due` })),
         more: Math.max(0, rows.length - ROWS),
+      };
+    },
+  },
+  {
+    // The reminder for directory sign-ups: shown until someone moves them on.
+    key: 'late_directories', title: 'Directory tasks waiting too long', page: 'manual', tone: 'warning', roles: [SMM],
+    build: () => {
+      const rows = lateDirectoryTasks();
+      const what = { ready: 'ready to sign up', skip: 'skip or keep?', decision: 'needs a decision' };
+      return {
+        count: rows.length,
+        items: rows.slice(0, ROWS).map((r) => ({
+          id: r.id, go: { client_id: r.client_id }, label: `${r.client} · ${r.domain}`,
+          detail: r.stage === 'waiting' ? `waiting: ${WAITING_FOR[r.waiting_for].label.toLowerCase()}` : what[r.stage],
+          when: `${r.quiet_days} days`,
+        })),
       };
     },
   },
