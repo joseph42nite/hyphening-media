@@ -139,7 +139,7 @@ function Item({ item, section, data, details, busy, run, showToast, logins }) {
       {section === 'waiting' && item.waiting_note && <div style={{ marginTop: '2px' }}>{item.waiting_note}</div>}
       {section !== 'overnight' && expectations(item) && <div style={{ ...muted, marginTop: '4px' }}>{expectations(item)}</div>}
       {section === 'ready' && item.client_approves && <div style={{ marginTop: '4px', color: '#facc15', fontSize: '0.8rem' }}>The client must approve the profile text before it is submitted.</div>}
-      {item.account_vault && !login && <div style={{ ...muted, marginTop: '4px' }}>Account exists. Login is in the vault: {item.account_vault}</div>}
+      {item.account_vault && !login && <div style={{ ...muted, marginTop: '4px' }}>Account exists. Add its login to Saved logins.</div>}
       {login && <LoginBar login={login} logins={logins} client={item.client} />}
       {section === 'decision' && item.admin_only && !data.is_admin && <div style={{ ...muted, marginTop: '4px' }}>It costs money, so an admin decides.</div>}
 

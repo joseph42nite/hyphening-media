@@ -154,7 +154,7 @@ export async function prepare(job, browser, { claudeFn = claude, allowPrivate = 
     return {
       form_url: formUrl, answers,
       missing: empty.map((f) => f.label),
-      by_hand: [...(form.password ? ['Password (make it in the vault)'] : []), ...(captcha ? ['CAPTCHA'] : []), ...form.by_hand, ...(form.first_step ? ['More steps after this one'] : [])],
+      by_hand: [...(form.password ? ['Password (the portal makes it)'] : []), ...(captcha ? ['CAPTCHA'] : []), ...form.by_hand, ...(form.first_step ? ['More steps after this one'] : [])],
       shot: shot?.toString('base64') || null,
     };
   } finally {
