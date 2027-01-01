@@ -13,8 +13,9 @@ import { logAction } from '../services/auditLogger.js';
 import { pushRunSignal } from '../services/macConnector.js';
 import {
   outreachReport, editProspect, approveProspect, rejectProspect, markSent, markOutcome, queueOutreachRuns, setSetting, outreachCc,
-  addQuoteRequest, OUTREACH_ROLES, OUTREACH_EDIT_ROLES,
+  addQuoteRequest, deadUrlOf, OUTREACH_ROLES, OUTREACH_EDIT_ROLES,
 } from '../services/outreach.js';
+import { deadLinkState } from '../services/deadLink.js';
 import { saveSending, sendSample, takeByHand } from '../services/outreachSending.js';
 
 const router = Router();
@@ -90,10 +91,20 @@ router.patch('/:id', authorize(...OUTREACH_EDIT_ROLES), (req, res) => {
   reply(res, r);
 });
 
-router.post('/:id/approve', authorize('admin'), (req, res) => {
-  const r = approveProspect(parseInt(req.params.id, 10), req.body || {}, req.user);
-  if (r.status === 200) logAction({ actorId: req.user.id, actorEmail: req.user.email, action: 'outreach_approved', entityType: 'outreach_prospect', entityId: r.prospect.id });
-  reply(res, r);
+/** Answers { confirm } instead, unless link_checked is set, when the link the email calls dead works now. */
+router.post('/:id/approve', authorize('admin'), async (req, res) => {
+  try {
+    const deadUrl = req.body?.link_checked ? null : deadUrlOf(parseInt(req.params.id, 10));
+    if (deadUrl && await deadLinkState(deadUrl) === 'works') {
+      return res.json({ confirm: `This email says a link is dead, but it opens now:\n\n${deadUrl}\n\nApprove it anyway?` });
+    }
+    const r = approveProspect(parseInt(req.params.id, 10), req.body || {}, req.user);
+    if (r.status === 200) logAction({ actorId: req.user.id, actorEmail: req.user.email, action: 'outreach_approved', entityType: 'outreach_prospect', entityId: r.prospect.id });
+    reply(res, r);
+  } catch (err) {
+    console.error('[OUTREACH] Approve error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
 });
 
 router.post('/:id/reject', authorize('admin'), (req, res) => reply(res, rejectProspect(parseInt(req.params.id, 10))));

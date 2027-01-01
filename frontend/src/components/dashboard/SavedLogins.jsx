@@ -113,8 +113,8 @@ export function UnlockPanel({ logins }) {
 }
 
 /** A login that already exists: for a task (`fixed`), or for any site. */
-export function AddLogin({ logins, fixed, clients = [], onClose }) {
-  const [v, setV] = useState({ client_id: fixed?.client_id || '', domain: fixed?.domain || '', username: '', password: '', login_url: '' });
+export function AddLogin({ logins, fixed, clients = [], clientId = '', onClose }) {
+  const [v, setV] = useState({ client_id: fixed?.client_id || clientId, domain: fixed?.domain || '', username: '', password: '', login_url: '' });
   const [busy, setBusy] = useState(false);
   const set = (k) => ({ value: v[k], disabled: busy, onChange: e => setV({ ...v, [k]: e.target.value }), style: { ...field, width: '100%' } });
   const save = async (e) => {
@@ -240,20 +240,21 @@ function Access({ logins }) {
   );
 }
 
-export function SavedLogins({ logins, clients }) {
+/** `list` is the picked client's logins; a new one starts on that client. */
+export function SavedLogins({ logins, list, clients, clientId }) {
   const [adding, setAdding] = useState(false);
   const [access, setAccess] = useState(false);
   const byClient = new Map();
-  for (const l of logins.list) byClient.set(l.client, [...(byClient.get(l.client) || []), l]);
+  for (const l of list) byClient.set(l.client, [...(byClient.get(l.client) || []), l]);
   return (
     <div>
       <div style={line}>
         <button type="button" className="btn btn-primary" onClick={() => logins.needTrust() && setAdding(!adding)}>Add a login</button>
         {logins.state.is_admin && <button type="button" className="btn btn-secondary" aria-expanded={access} onClick={() => logins.needTrust() && setAccess(!access)}>Who can use them</button>}
       </div>
-      {adding && <AddLogin logins={logins} clients={clients} onClose={() => setAdding(false)} />}
+      {adding && <AddLogin logins={logins} clients={clients} clientId={clientId} onClose={() => setAdding(false)} />}
       {access && logins.state.trusted && <Access logins={logins} />}
-      {!logins.list.length && <p style={{ ...muted, margin: '10px 0 0' }}>No logins saved yet. Fill form makes one for each new sign-up.</p>}
+      {!list.length && <p style={{ ...muted, margin: '10px 0 0' }}>No logins saved for this client yet. Fill form makes one for each new sign-up.</p>}
       {[...byClient].map(([client, rows]) => (
         <div key={client} style={{ marginTop: '14px' }}>
           <strong>{client}</strong>

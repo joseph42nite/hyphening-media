@@ -10,7 +10,7 @@ import { copyText } from './taskActions.jsx';
 /**
  * Manual tasks: every open SEO and ads finding a person has to do by hand, and
  * what the Brain and Outbound runs need from the client or a person, one
- * client at a time: the directory sign-ups of all clients first (DirectoryBoard),
+ * client at a time: its directory sign-ups first (DirectoryBoard),
  * then Outreach (emails to send, OutreachPanel), then the
  * tasks grouped by where the work happens. Backlinks & off-site opens with which approved
  * competitors have had a backlink gap check. Shares the SEO Monitor's client
@@ -183,7 +183,7 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
         {data && <div style={{ ...muted, marginTop: '8px' }}>{data.total} open{who !== 'all' ? ` · showing ${areas.reduce((n, a) => n + a.tasks.length, 0)}` : ''}</div>}
       </div>
 
-      <DirectoryBoard showToast={showToast} version={version} onChange={load} />
+      <DirectoryBoard clientId={clientId} showToast={showToast} version={version} onChange={load} />
 
       {/* Outreach first: its emails are the time-sensitive part (follow-ups after 5 days). */}
       <OutreachPanel
