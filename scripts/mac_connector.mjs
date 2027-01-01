@@ -64,6 +64,8 @@ const WORKERS = {
   video: { cmd: 'node', args: ['scripts/video_worker.mjs', '--once'] },
   // Client Brain and Outbound monitor cards (marketing-skills plugin).
   growth: { cmd: 'node', args: ['scripts/growth_worker.mjs', '--once'] },
+  // The night's encrypted copy of the portal's data on the external drive (night only: the day copy can't reach it).
+  backup: { cmd: 'node', args: ['scripts/offsite_backup_worker.mjs', '--once'] },
 };
 
 // Workers start only inside these IST windows: 00:55-05:30 and 11:00-18:00.
@@ -135,7 +137,7 @@ function runWorker(kind, { sweep = false } = {}) {
 
 // plugins: two updates at once would both rewrite installed_plugins.json.
 // ig: it drains the whole queue, so a second click while it runs is already covered.
-const SINGLE_RUN = new Set(['blog', 'blog_publish', 'seo_fix', 'deploy', 'outreach', 'quotes', 'site_check', 'signup_prep', 'plugins', 'ig', 'growth', 'video']);
+const SINGLE_RUN = new Set(['blog', 'blog_publish', 'seo_fix', 'deploy', 'outreach', 'quotes', 'site_check', 'signup_prep', 'plugins', 'ig', 'growth', 'video', 'backup']);
 const running = new Map(); // kind -> how many are running
 
 let stopping = false;

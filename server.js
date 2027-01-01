@@ -57,6 +57,7 @@ import blogRunRoutes from './src/routes/blogRuns.js';
 import seoNightRoutes from './src/routes/seoNight.js';
 import pluginRoutes from './src/routes/plugins.js';
 import manualTaskRoutes from './src/routes/manualTasks.js';
+import siteLoginRoutes from './src/routes/siteLogins.js';
 import outreachRoutes from './src/routes/outreach.js';
 import reelLabRoutes from './src/routes/reelLab.js';
 import videoEditRoutes from './src/routes/videoEdits.js';
@@ -340,6 +341,7 @@ app.use('/api/blog-runs', blogRunRoutes);
 app.use('/api/seo-night', seoNightRoutes);
 app.use('/api/plugins', pluginRoutes);
 app.use('/api/manual-tasks', manualTaskRoutes);
+app.use('/api/site-logins', siteLoginRoutes); // saved directory logins, behind an emailed code
 app.use('/api/outreach', outreachRoutes);
 app.use('/api/reel-lab', reelLabRoutes);
 app.use('/api/video-edits', videoEditRoutes); // Video Monitor

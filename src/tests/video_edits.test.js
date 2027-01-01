@@ -185,6 +185,18 @@ describe('files from the Mac', () => {
   });
 });
 
+it('gives up the oldest downloads when the disk runs low, never the one being sent', () => {
+  db.prepare('DELETE FROM video_edits').run();
+  const done = (days) => { const id = ready(); db.prepare("UPDATE video_edits SET status = 'done', files_json = '[]', files_expire_at = datetime('now', ?) WHERE id = ?").run(`+${days} days`, id); return id; };
+  const newer = done(6); const older = done(1); const sending = done(0);
+  const answers = [0, v.MIN_FREE_BYTES];
+  expect(v.makeRoom(sending, () => answers.shift())).toBe(true);
+  expect(v.getVideoRow(older).files_json).toBe(null);
+  expect(v.getVideoRow(newer).files_json).toBe('[]');
+  expect(v.makeRoom(sending, () => 0)).toBe(false);
+  expect(v.getVideoRow(sending).files_json).toBe('[]');
+});
+
 describe('the night', () => {
   it('queues one on Auto, none on Manual', () => {
     db.prepare('DELETE FROM video_edits').run();

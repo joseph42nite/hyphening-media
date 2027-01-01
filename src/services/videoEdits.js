@@ -28,6 +28,8 @@ export const PER_NIGHT = 1;
 export const KEEP_DAYS = 7;
 /** Silent this long (the worker logs every step), a job is dead. The longest step is drawing the captions. */
 export const STALE_MINUTES = 90;
+/** The database shares this disk: videos never take the last of it. */
+export const MIN_FREE_BYTES = 800 * 1024 ** 2;
 const MAX_LOG_CHARS = 8000;
 const MAX_FILE_BYTES = 1024 ** 3;
 const FILE_NAME = /^[a-z0-9][a-z0-9._-]{0,99}$/i;
@@ -52,6 +54,23 @@ export function filePath(id, name) {
   return fs.existsSync(p) ? p : null;
 }
 
+const freeBytes = () => { const s = fs.statfsSync(FILES_DIR); return s.bavail * s.bsize; };
+
+function expire(id) {
+  removeFiles(id);
+  db.prepare("UPDATE video_edits SET files_json = NULL, files_expire_at = NULL, updated_at = datetime('now') WHERE id = ?").run(id);
+}
+
+/** When the disk runs low, the oldest finished downloads go early (the Mac keeps them). False when that isn't enough. */
+export function makeRoom(exceptId, free = freeBytes) {
+  while (free() < MIN_FREE_BYTES) {
+    const old = db.prepare("SELECT id FROM video_edits WHERE files_json IS NOT NULL AND files_expire_at IS NOT NULL AND status = 'done' AND id <> ? ORDER BY files_expire_at LIMIT 1").get(exceptId);
+    if (!old) return false;
+    expire(old.id);
+  }
+  return true;
+}
+
 /** One piece of a file from the Mac: { edit_id, worker_id, name, offset, data (base64) }. */
 export function receiveVideoFile({ edit_id, worker_id, name, offset, data } = {}) {
   const row = getVideoRow(edit_id);
@@ -66,6 +85,7 @@ export function receiveVideoFile({ edit_id, worker_id, name, offset, data } = {}
   // 0 starts the file again. A piece sent twice (its answer got lost) is written in the same place.
   if (!Number.isInteger(at) || at < 0 || at > have) return { success: false, summary: `Expected byte ${have}, got ${offset}` };
   fs.mkdirSync(folderOf(row.id), { recursive: true });
+  if (!makeRoom(row.id)) return { success: false, summary: 'The website is out of disk space' };
   const fd = fs.openSync(dest, at === 0 ? 'w' : 'r+');
   try { fs.writeSync(fd, buf, 0, buf.length, at); } finally { fs.closeSync(fd); }
   db.prepare("UPDATE video_edits SET updated_at = datetime('now') WHERE id = ?").run(row.id);
@@ -75,10 +95,7 @@ export function receiveVideoFile({ edit_id, worker_id, name, offset, data } = {}
 /** Finished files past their week leave the website. */
 export function deleteExpiredFiles() {
   const rows = db.prepare("SELECT id FROM video_edits WHERE files_expire_at IS NOT NULL AND files_expire_at < datetime('now') AND status = 'done'").all();
-  for (const r of rows) {
-    removeFiles(r.id);
-    db.prepare("UPDATE video_edits SET files_json = NULL, files_expire_at = NULL, updated_at = datetime('now') WHERE id = ?").run(r.id);
-  }
+  for (const r of rows) expire(r.id);
   return rows.length;
 }
 

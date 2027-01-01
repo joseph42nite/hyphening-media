@@ -117,7 +117,7 @@ function VideoCard({ v, role, act, busy, keepDays }) {
           ))}
           <span style={muted}>Here until {day(edit.files_expire_at)}</span>
         </div>
-      ) : <div style={muted}>The downloads were removed after {keepDays} days. The Mac still has them{edit.mac_folder ? ` in ${edit.mac_folder}` : ''}.</div>)}
+      ) : <div style={muted}>The downloads were removed (after {keepDays} days, or sooner if the website needed the space). The Mac still has them{edit.mac_folder ? ` in ${edit.mac_folder}` : ''}.</div>)}
 
       {edit?.change_notes?.length > 0 && status !== 'done' && (
         <div style={{ ...muted, textAlign: 'left' }}>{edit.change_notes.map((n) => <div key={n.at}>Asked after version {n.revision}: {n.note}</div>)}</div>

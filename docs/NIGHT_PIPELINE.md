@@ -12,6 +12,7 @@ in [MAC_SETUP.md](MAC_SETUP.md).
 | 00:35 | OpenMausBot and Antigravity open | launchd `com.hyphening.openmausbot-night` | `scripts/launchd/openmausbot-night.sh tick` opens both in the background; ticks at 01:15, 02:00, 03:00, 04:00 and 05:00 reopen one that quit |
 | 00:45 | Health check | Q | `scripts/health-check.sh --write` |
 | 00:55 | Mac connector on | Q | `scripts/mac_connector.mjs` dials the portal; on connect it runs every worker once (catch-up), then sweeps every 10 minutes |
+| 00:55 | Backup to the external drive | Night connector, `backup` worker | `offsite_backup_worker` copies the live database, uploads, blog audio and covers to `Hyphening Backups` on the Mac Valhalla drive, encrypted, checks the copy opens, and keeps 30. Tries again every 10 minutes until 05:30. The Today page warns admins after 2 days without one. The server's `.env` is not included. The key is `~/.config/hyphening/backup.key` on the Mac |
 | 01:00 | Night blog drafts | Server cron | `queueBlogRuns` (Blog fleet on Auto), then wakes the blog worker. Leiter reports at 01:05 (`blog-runs.mjs list queued,running`). |
 | 01:15 | Night SEO audits | Server cron | `queueNightAudits`: every SEO-on client's cards past their cadence (`dueSkills` in `src/services/seoNight.js`), then wakes the SEO worker. Tanner reports at 01:20 (`seo-runs.mjs status`). |
 | 02:00 | Night video | Server cron, only with the `video` switch on Auto (Video Monitor tab) | `queueVideoNight`: the oldest approved script with footage, one a night, then wakes the video worker. See [Videos](#videos) |
@@ -53,7 +54,8 @@ Video Monitor (`/dashboard?page=videos`) turns an approved script and its raw fo
 3. An admin approves it or asks for changes in plain words. Approval deletes the preview and pictures from the website.
    The finished video stays on the Mac.
 4. The worker then uploads the final MP4 and a Premiere Pro package (zip: timeline XML, trimmed clips, caption layer, sound, SRT)
-   for the editor, who needs no access to the Mac or to Claude. Those downloads are deleted from the website after 7 days.
+   for the editor, who needs no access to the Mac or to Claude. Those downloads are deleted from the website after 7 days,
+   or sooner if the server has under 800 MB free (it shares the disk with the database).
 
 A client needs a brand look once: a folder in `video-brands/` (`brand.json`, logo, fonts), then **Brand look** on the page.
 The Mac needs ffmpeg, TinyASR, numpy for `/usr/bin/python3`, Node 22+ in nvm and the Xcode command line tools (face check).
