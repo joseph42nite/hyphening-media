@@ -19,6 +19,7 @@ import { countManualTasks } from './manualTasks.js';
 import { lateDirectoryTasks, WAITING_FOR } from './siteChecks.js';
 import { failedBucket } from './siteChanges.js';
 import { updatesToApprove } from './plugins.js';
+import { offsiteBackupWarning } from './offsiteBackup.js';
 import { money, formatDate } from './accounts/util.js';
 import { gstReturns, describeReturn } from './accounts/gst.js';
 import { statementsDue } from './accounts/statementsDue.js';
@@ -65,6 +66,15 @@ const PLUGIN_PAGE = { seo: 'seo', blog: 'blogmonitor', outbound: 'outbound', ads
 const VERDICT = { safe: 'safe', test_first: 'test first', wait: 'wait' };
 
 const SECTIONS = [
+  {
+    // Shown only while no good copy has reached the external drive for 2 days. Opens the SEO Monitor, where the Mac's night connection is.
+    key: 'offsite_backup', title: 'Backup needs attention', page: 'seo', tone: 'danger',
+    roles: [], // admin only
+    build: () => {
+      const w = offsiteBackupWarning();
+      return { count: w ? 1 : 0, items: w ? [{ id: 'offsite-backup', ...w }] : [] };
+    },
+  },
   // ---------------------------------------------------------------- accounts
   {
     // GST returns coming due, from the filing set in Accounts → Setup. Each stays until it is marked filed.
