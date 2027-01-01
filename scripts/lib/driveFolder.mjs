@@ -8,7 +8,8 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { findFile, findFolder, accountEmail } from './drive.mjs';
+import { run } from './proc.mjs';
+import { findFile, canOpen, accountEmail } from './drive.mjs';
 
 export const REELS = process.env.VIDEO_DRIVE_FOLDER || 'Hyphening Reels';
 const CLOUD = path.join(os.homedir(), 'Library/CloudStorage');
@@ -37,9 +38,11 @@ export function reelsFolder(cloud = CLOUD) {
 /** Everything in place to save a video? { dir, id } of the reels folder; throws in plain words when not. */
 export async function checkDrive() {
   const dir = reelsFolder();
-  const folder = await findFolder(REELS);
-  if (!folder) throw new Error(`Share the "${REELS}" folder in Google Drive with ${accountEmail()} as Viewer, so its links can be found.`);
-  return { dir, id: folder.id };
+  // Drive for desktop writes each folder's Drive id on it. Searching by name misses some kinds of sharing.
+  const id = (await run('/usr/bin/xattr', ['-p', 'com.google.drivefs.item-id#S', dir])).out.trim();
+  if (!/^[-\w]{20,}$/.test(id)) throw new Error(`"${REELS}" has not reached Google Drive yet. Check that Drive is running on the Mac.`);
+  if (!await canOpen(id)) throw new Error(`Share the "${REELS}" folder in Google Drive with ${accountEmail()} as Viewer, so its links can be found.`);
+  return { dir, id };
 }
 
 /** Copy files into <reels>/<client>/<title>/ and wait for their links: [{ from, name }] -> [{ name, bytes, link }]. */
