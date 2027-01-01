@@ -60,6 +60,8 @@ const WORKERS = {
   plugins: { cmd: 'node', args: ['scripts/plugin_update_worker.mjs', '--once'] },
   // The Script Tracker's "From viral reel", "Improve hooks" and "Shoot plan".
   ig: { cmd: 'node', args: ['scripts/ig_worker.mjs', '--once'] },
+  // Video Monitor: cuts a reel to its script, then the final files and the Premiere package (no vault needed).
+  video: { cmd: 'node', args: ['scripts/video_worker.mjs', '--once'] },
   // Client Brain and Outbound monitor cards (marketing-skills plugin).
   growth: { cmd: 'node', args: ['scripts/growth_worker.mjs', '--once'] },
 };
@@ -133,7 +135,7 @@ function runWorker(kind, { sweep = false } = {}) {
 
 // plugins: two updates at once would both rewrite installed_plugins.json.
 // ig: it drains the whole queue, so a second click while it runs is already covered.
-const SINGLE_RUN = new Set(['blog', 'blog_publish', 'seo_fix', 'deploy', 'outreach', 'quotes', 'site_check', 'signup_prep', 'plugins', 'ig', 'growth']);
+const SINGLE_RUN = new Set(['blog', 'blog_publish', 'seo_fix', 'deploy', 'outreach', 'quotes', 'site_check', 'signup_prep', 'plugins', 'ig', 'growth', 'video']);
 const running = new Map(); // kind -> how many are running
 
 let stopping = false;

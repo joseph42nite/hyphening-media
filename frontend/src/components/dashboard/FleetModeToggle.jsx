@@ -10,7 +10,7 @@ import { authFetch } from '../../api.js';
  * unattended. `scheduleReady={false}` for a fleet whose night schedule isn't
  * built yet, so Auto doesn't look like it's doing something it can't.
  */
-const LABELS = { ads: 'Ads', seo: 'SEO', blog: 'Blog' };
+const LABELS = { ads: 'Ads', seo: 'SEO', blog: 'Blog', video: 'Video' };
 
 export default function FleetModeToggle({ scope, showToast, confirmText, scheduleReady = true, onChange }) {
   const [mode, setMode] = useState(null);

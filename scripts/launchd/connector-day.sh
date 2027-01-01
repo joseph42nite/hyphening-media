@@ -25,7 +25,7 @@ DOMAIN="gui/$(id -u)"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 LOG="$HOME/Library/Logs/mac-connector-day.log"
 SELF="$REPO/scripts/launchd/$(basename "$0")"
-KINDS=seo,ads,ig,growth,plugins,quotes,site_check,signup_prep
+KINDS=seo,ads,ig,growth,plugins,quotes,site_check,signup_prep,video
 HOURS=11:00-18:00
 
 log() { echo "[$(TZ=Asia/Kolkata date '+%Y-%m-%d %H:%M IST')] $*"; }

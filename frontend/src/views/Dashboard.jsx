@@ -4,7 +4,7 @@ import { API_BASE, authFetch, openEventStream } from '../api.js';
 import {
   Folder, Calendar, Shield, FileSpreadsheet,
   MessageSquare, FileText, Bell, BellOff, Cpu, Megaphone, UserPlus, Award, ClipboardCheck,
-  ClipboardList, Send, Landmark, Sun, PenLine, Wrench, Lightbulb } from 'lucide-react';
+  ClipboardList, Send, Landmark, Sun, PenLine, Wrench, Lightbulb, Clapperboard } from 'lucide-react';
 import OpsShell, { roleLabelOf } from '../components/ops/OpsShell.jsx';
 import TodayPage, { useToday } from '../components/ops/TodayPage.jsx';
 
@@ -18,6 +18,7 @@ import { mergeMessages, applyNewestPage, applyOlderPage } from '../lib/chatText.
 import ContentModal from '../components/dashboard/ContentModal.jsx';
 import BlogTab from '../components/dashboard/BlogTab.jsx';
 import BlogMonitorTab from '../components/dashboard/BlogMonitorTab.jsx';
+import VideoMonitorTab from '../components/dashboard/VideoMonitorTab.jsx';
 import CaseStudiesTab from '../components/dashboard/CaseStudiesTab.jsx';
 import ClientsTab from '../components/dashboard/ClientsTab.jsx';
 import SeoMonitorTab from '../components/dashboard/SeoMonitorTab.jsx';
@@ -944,6 +945,7 @@ export default function Dashboard({ auth, setAuth, showToast }) {
       page(canManual, 'manual', 'Manual tasks', ClipboardList, getTabBadgeCount('manual', tabCounts.manual), tabCounts.manual ? `${tabCounts.manual} manual task(s) open` : undefined),
     ] },
     { group: 'Content', items: [
+      page(isAdmin || isSMM || isVideoEditor, 'videos', 'Video Monitor', Clapperboard, getTabBadgeCount('videos', tabCounts.videos), tabCounts.videos ? `${tabCounts.videos} video(s) waiting for approval` : undefined),
       page(isAdmin, 'blogmonitor', 'Blog Monitor', ClipboardCheck, getTabBadgeCount('blogmonitor', tabCounts.blogmonitor), tabCounts.blogmonitor ? `${tabCounts.blogmonitor} post(s) waiting for you` : undefined),
       page(isAdmin, 'gaps', 'Gaps', Lightbulb),
       page(isAdmin, 'blog', 'Blogs', PenLine, getTabBadgeCount('blog', tabCounts.blog), tabCounts.blog ? `${tabCounts.blog} draft post(s)` : undefined),
@@ -1084,6 +1086,10 @@ export default function Dashboard({ auth, setAuth, showToast }) {
             setScriptMonth={setScriptMonth}
             fetchTabCounts={fetchTabCounts}
           />
+        )}
+
+        {activeTab === 'videos' && (
+          <VideoMonitorTab key={focus?.client_id || 'all'} auth={auth} showToast={showToast} focus={focus} fetchTabCounts={fetchTabCounts} />
         )}
 
         {activeTab === 'reports' && (
