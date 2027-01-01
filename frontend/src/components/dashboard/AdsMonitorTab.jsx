@@ -1212,7 +1212,7 @@ function UnsortedCampaigns({ rows }) {
       </p>
       {rows.map(r => (
         <div key={`${r.platform}${r.campaignId}`} style={{ display: 'flex', gap: 12, flexWrap: 'wrap', padding: '5px 0', borderTop: '1px solid rgba(223, 231, 224, 0.08)', fontSize: '0.8rem', color: 'rgba(223, 231, 224, 0.85)' }}>
-          <span style={{ flex: '1 1 220px', minWidth: 0, overflowWrap: 'anywhere' }}>{r.name}</span>
+          <span style={{ flex: '1 1 220px', minWidth: 0, overflowWrap: 'anywhere' }}>{r.name}<CampaignStatus status={r.status} /></span>
           <span>{r.platform} · {inr(Math.round(r.spend))}</span>
           <span style={{ color: '#fbbf24' }}>{why(r)}</span>
         </div>

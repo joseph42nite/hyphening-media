@@ -123,30 +123,39 @@ export function getAdLeads(adId, since) {
   });
 }
 
+const STATUSES = ['ACTIVE', 'PAUSED', 'DELETED', 'ARCHIVED', 'IN_PROCESS', 'WITH_ISSUES'];
+
 /**
  * Meta's status for each campaign: Map of id to ACTIVE, PAUSED, ARCHIVED, DELETED...
- * Asked for by ID, because Meta leaves deleted campaigns out of its lists.
- * One unreadable ID fails its whole batch, so that batch is halved until the
- * bad ID is alone; it is then left out, never assumed deleted.
+ * Reads the account's list, then asks one by one for any it left out: Meta can
+ * hide deleted campaigns from lists. (Asking for many by ID at once ended in v26.)
+ * An ID Meta won't read is left out, never assumed deleted.
  */
-export async function getMetaCampaignStatuses(ids) {
+export async function getMetaCampaignStatuses(accountId, ids) {
+  const wanted = new Set(ids.map(String));
   const found = new Map();
-  const read = async (batch) => {
-    let body;
+  if (!wanted.size) return found;
+  let after = null;
+  do {
+    const page = await graph(`${act(accountId)}/campaigns`, {
+      fields: 'id,effective_status', limit: '200',
+      filtering: JSON.stringify([{ field: 'effective_status', operator: 'IN', value: STATUSES }]),
+      ...(after ? { after } : {}),
+    });
+    for (const c of page.data || []) if (wanted.has(String(c.id)) && c.effective_status) found.set(String(c.id), c.effective_status);
+    const next = page.paging?.next ? page.paging.cursors?.after : null;
+    after = next && next !== after ? next : null;
+  } while (after);
+
+  for (const id of wanted) {
+    if (found.has(id)) continue;
     try {
-      body = await graph('', { ids: batch.join(','), fields: 'id,effective_status' });
+      const c = await graph(id, { fields: 'id,effective_status' });
+      if (c.effective_status) found.set(id, c.effective_status);
     } catch (err) {
       if (![100, 803].includes(err.code)) throw err;
-      if (batch.length === 1) return;
-      const half = Math.ceil(batch.length / 2);
-      await read(batch.slice(0, half));
-      await read(batch.slice(half));
-      return;
     }
-    for (const id of batch) if (body[id]?.effective_status) found.set(id, body[id].effective_status);
-  };
-  const all = [...new Set(ids.map(String))];
-  for (let i = 0; i < all.length; i += 50) await read(all.slice(i, i + 50));
+  }
   return found;
 }
 

@@ -98,10 +98,10 @@ export function saveUnsorted(platform, accountId, unsorted) {
   const id = accountDigits(accountId);
   db.prepare('DELETE FROM ads_unsorted_campaigns WHERE platform = ? AND account_id = ?').run(platform, id);
   const ins = db.prepare(`
-    INSERT INTO ads_unsorted_campaigns (platform, account_id, external_campaign_id, name, spend, last_month, reason, owner_client_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO ads_unsorted_campaigns (platform, account_id, external_campaign_id, name, spend, last_month, reason, owner_client_id, platform_status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
-  for (const u of unsorted) ins.run(platform, id, u.campaignId, u.name, u.spend, u.lastMonth, u.reason, u.ownerId);
+  for (const u of unsorted) ins.run(platform, id, u.campaignId, u.name, u.spend, u.lastMonth, u.reason, u.ownerId, u.status ?? null);
 }
 
 /** Removes synced rows for campaigns since renamed to another client, so their spend isn't counted twice. */
@@ -125,7 +125,7 @@ export function allUnsorted() {
   const inUse = new Set(Object.entries(ACCOUNT_COLUMN).flatMap(([platform, column]) =>
     db.prepare(`SELECT ${column} AS v FROM crm_clients`).all().map(r => `${platform}:${accountDigits(r.v)}`)));
   return db.prepare(`
-    SELECT u.platform, u.account_id AS accountId, u.external_campaign_id AS campaignId, u.name, u.spend, u.last_month AS lastMonth, u.reason, c.name AS ownerName
+    SELECT u.platform, u.account_id AS accountId, u.external_campaign_id AS campaignId, u.name, u.spend, u.last_month AS lastMonth, u.reason, u.platform_status AS status, c.name AS ownerName
     FROM ads_unsorted_campaigns u LEFT JOIN crm_clients c ON c.id = u.owner_client_id
     ORDER BY u.platform DESC, u.spend DESC
   `).all().filter(u => inUse.has(`${u.platform}:${u.accountId}`));
