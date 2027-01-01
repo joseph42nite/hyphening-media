@@ -16,6 +16,7 @@ in [MAC_SETUP.md](MAC_SETUP.md).
 | 01:15 | Night SEO audits | Server cron | `queueNightAudits`: every SEO-on client's cards past their cadence (`dueSkills` in `src/services/seoNight.js`), then wakes the SEO worker. Tanner reports at 01:20 (`seo-runs.mjs status`). |
 | 03:00 | Blog covers drawn | Antigravity's "Hyphening Blog Covers" job | Draws each pending request in `~/.hyphening/covers/requests` (left by the blog worker); the worker attaches them to the drafts on its next pass. Runs again at 06:00. Only runs while Antigravity is open; a draft approved before its cover is drawn keeps its Unsplash photo |
 | 03:30 | Night SEO fixes | Server cron | `queueSeoFixes`: one fix batch per client with a site repo, then wakes the fix worker. Boothroyd reports at 03:35 (`seo-runs.mjs status`). |
+| 04:00 | Directory and placement checks | Server cron, only with the `site_checks` switch on Auto (Manual tasks tab) | `queueSiteChecks`: up to 40 sites from backlink gap tasks; `site_check_worker` reads each one and suggests keep, skip or unsure. 007 closes the skips in Manual tasks; with a client's auto-close on, clear-cut skips close by themselves and can be reopened. It never submits a listing or spends money |
 | 05:30 | Mac connector off | Q | `pkill -f scripts/mac_connector.mjs`; a worker already running finishes its pass |
 | 06:30 | Review night drafts | Vesper | |
 | 07:30 | Start-of-day brief | Moneypenny | |
@@ -25,7 +26,7 @@ Day: OpenMausBot is closed from 07:45 to save RAM, so Q's 10:55 health check
 runs only if you open it by hand. The connector still runs 11:00–18:00: launchd's
 `com.hyphening.mac-connector-day` (`scripts/launchd/connector-day.sh`) starts a
 day copy that runs only the workers that don't need the vault (SEO audits, ads,
-Reel Lab, growth, plugins) and exits by itself outside those hours. Blog drafts,
+Reel Lab, growth, plugins, site checks) and exits by itself outside those hours. Blog drafts,
 SEO fixes, deploys and outreach pressed by day wait for the night. Plugin
 review Mondays 09:00 (Q), outreach prospects Sundays 02:00 (Boothroyd). Every routine's exact prompt
 is in `~/agent-setup/openmausbot/routines/`.
@@ -40,7 +41,7 @@ night doesn't run work early.
 ## When it doesn't run
 
 The server queues the night's work itself (00:30 deploys, 01:00 blog, 01:15
-audits, 03:30 fixes; `NIGHT_JOBS` in `src/services/scheduler.js`). The work
+audits, 03:30 fixes, 04:00 site checks; `NIGHT_JOBS` in `src/services/scheduler.js`). The work
 only *runs* while the Mac connector is on, and Q starts that at 00:55. If
 OpenMausBot isn't running, the work is queued but waits: nothing runs that
 night and the bots post no reports. It all runs when the connector next comes

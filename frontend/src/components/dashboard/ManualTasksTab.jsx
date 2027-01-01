@@ -3,6 +3,7 @@ import { RefreshCw, Check, X, ExternalLink, Copy } from 'lucide-react';
 import { api, card, muted, label } from './blogMonitorShared.js';
 import OutreachPanel from './OutreachPanel.jsx';
 import { gapSummary } from './outreachShared.js';
+import { SiteChecksBar, SiteLine, siteOf, siteState, keepSite } from './SiteChecks.jsx';
 import { copyText } from './taskActions.jsx';
 
 /**
@@ -39,7 +40,7 @@ function GapLine({ competitors }) {
   );
 }
 
-function TaskRow({ task, isAdmin, assignees, busy, onAssign, onDone, onSkip, onCopy }) {
+function TaskRow({ task, check, isAdmin, assignees, busy, onAssign, onDone, onSkip, onCopy, onKeep }) {
   const [skipping, setSkipping] = useState(false);
   const [reason, setReason] = useState('');
   const disabled = busy === task.key;
@@ -64,6 +65,7 @@ function TaskRow({ task, isAdmin, assignees, busy, onAssign, onDone, onSkip, onC
           )}
           {task.campaign && <span>Campaign: {task.campaign}{task.platform ? ` (${task.platform})` : ''}</span>}
         </div>
+        <SiteLine check={check} isAdmin={isAdmin} onKeep={() => onKeep(task, check)} />
         {task.why_manual && <div style={{ ...muted, marginTop: '2px', fontStyle: 'italic' }}>{task.why_manual}</div>}
       </div>
 
@@ -105,6 +107,7 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
   const [data, setData] = useState(null);
   const [who, setWho] = useState('all');
   const [busy, setBusy] = useState(null);
+  const [siteFilter, setSiteFilter] = useState('all');
 
   useEffect(() => {
     if (!clients.length) return;
@@ -115,7 +118,7 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
     if (!clientId) return;
     api(`/api/manual-tasks?client_id=${clientId}`).then(setData).catch(err => showToast(err.message, 'error'));
   }, [clientId, showToast]);
-  useEffect(() => { setData(null); load(); }, [load]);
+  useEffect(() => { setData(null); setSiteFilter('all'); load(); }, [load]);
 
   const pickClient = (id) => {
     setClientId(id);
@@ -141,10 +144,16 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
     onAssign: (t, to) => act(t, () => post(`/api/manual-tasks/${t.key}/assign`, { assigned_to: to }), to ? `Assigned to ${shortName(to)}` : 'Unassigned'),
     onDone: (t) => act(t, () => post(`/api/manual-tasks/${t.key}/done`), 'Marked done'),
     onSkip: (t, reason) => act(t, () => post(`/api/manual-tasks/${t.key}/skip`, { reason }), 'Marked not doing'),
+    onKeep: (t, check) => act(t, () => keepSite(clientId, check.id), 'Kept'),
   };
 
+  const sites = data?.site_checks?.sites || {};
+  const bySite = (t) => siteFilter === 'all' || (siteOf(t) !== null && siteState(sites[siteOf(t)]) === siteFilter);
   const visible = (tasks) => tasks.filter(t => who === 'all' || (who === 'none' ? !t.assigned_to : t.assigned_to === who));
   const areas = (data?.areas || []).map(a => ({ ...a, tasks: visible(a.tasks) })).filter(a => a.tasks.length);
+  const siteBar = data?.site_checks && (
+    <SiteChecksBar data={data.site_checks} clientId={clientId} isAdmin={isAdmin} filter={siteFilter} onFilter={setSiteFilter} showToast={showToast} reload={load} />
+  );
 
   return (
     <div>
@@ -185,14 +194,16 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
         <div style={card}>
           <h3 style={areaTitle}>Backlinks & off-site (0)</h3>
           <GapLine competitors={data.backlink_gap} />
+          {siteBar}
         </div>
       )}
       {areas.map(area => (
         <div key={area.key} style={card}>
           <h3 style={areaTitle}>{area.label} ({area.tasks.length})</h3>
           {area.key === 'offsite' && <GapLine competitors={data.backlink_gap} />}
-          {area.tasks.map(t => (
-            <TaskRow key={t.key} task={t} isAdmin={isAdmin} assignees={data.assignees} busy={busy} {...handlers} />
+          {area.key === 'offsite' && siteBar}
+          {area.tasks.filter(t => area.key !== 'offsite' || bySite(t)).map(t => (
+            <TaskRow key={t.key} task={t} check={siteOf(t) ? sites[siteOf(t)] : null} isAdmin={isAdmin} assignees={data.assignees} busy={busy} {...handlers} />
           ))}
         </div>
       ))}
