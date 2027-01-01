@@ -60,6 +60,7 @@ import manualTaskRoutes from './src/routes/manualTasks.js';
 import siteLoginRoutes from './src/routes/siteLogins.js';
 import outreachRoutes from './src/routes/outreach.js';
 import reelLabRoutes from './src/routes/reelLab.js';
+import videoEditRoutes from './src/routes/videoEdits.js';
 import shootPlanRoutes from './src/routes/shootPlans.js';
 import growthRoutes from './src/routes/growth.js';
 import outboundEventRoutes from './src/routes/outboundEvents.js';
@@ -343,6 +344,7 @@ app.use('/api/manual-tasks', manualTaskRoutes);
 app.use('/api/site-logins', siteLoginRoutes); // saved directory logins, behind an emailed code
 app.use('/api/outreach', outreachRoutes);
 app.use('/api/reel-lab', reelLabRoutes);
+app.use('/api/video-edits', videoEditRoutes); // Video Monitor
 app.use('/api/shoot-plans', shootPlanRoutes);
 app.use('/api/clients', growthRoutes);      // Client Brain, cold outbound, monitor cards
 app.use('/api/outbound', outboundEventRoutes); // sending and booking tools post events (x-outbound-key)

@@ -4,6 +4,7 @@
  * Dispatched from src/routes/webhooks.js after the signature check.
  */
 
+import { queueVideoNight } from '../services/videoEdits.js';
 import { queueNightRefreshes, releaseTonight } from '../services/blogRefresh.js';
 import db from '../../database.js';
 import {
@@ -103,6 +104,13 @@ export function handleQueueSignupPreps(payload) {
   const { queued, reason } = queuePreps({ by: payload?.by || 'agent' });
   if (queued) pushRunSignal('signup_prep');
   return { success: true, summary: queued ? `Queued ${queued} sign-up form(s)` : `Nothing queued (${reason})`, data: { queued } };
+}
+
+/** 02:00 IST: queue the video that has waited longest (Video Monitor's own switch), then wake the worker. */
+export function handleQueueVideos() {
+  const { queued, reason } = queueVideoNight();
+  if (queued) pushRunSignal('video');
+  return { success: true, summary: queued ? `Queued ${queued} video(s)` : `Nothing queued (${reason})`, data: { queued } };
 }
 
 /** The bots' list of drafts (no bodies): { statuses?: [...], since_hours? }. */

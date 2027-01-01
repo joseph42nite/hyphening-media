@@ -15,6 +15,7 @@ in [MAC_SETUP.md](MAC_SETUP.md).
 | 00:55 | Backup to the external drive | Night connector, `backup` worker | `offsite_backup_worker` copies the live database, uploads, blog audio and covers to `Hyphening Backups` on the Mac Valhalla drive, encrypted, checks the copy opens, and keeps 30. Tries again every 10 minutes until 05:30. The Today page warns admins after 2 days without one. The server's `.env` is not included. The key is `~/.config/hyphening/backup.key` on the Mac |
 | 01:00 | Night blog drafts | Server cron | `queueBlogRuns` (Blog fleet on Auto), then wakes the blog worker. Leiter reports at 01:05 (`blog-runs.mjs list queued,running`). |
 | 01:15 | Night SEO audits | Server cron | `queueNightAudits`: every SEO-on client's cards past their cadence (`dueSkills` in `src/services/seoNight.js`), then wakes the SEO worker. Tanner reports at 01:20 (`seo-runs.mjs status`). |
+| 02:00 | Night video | Server cron, only with the `video` switch on Auto (Video Monitor tab) | `queueVideoNight`: the oldest approved script with footage, one a night, then wakes the video worker. See [Videos](#videos) |
 | 03:00 | Blog covers drawn | Antigravity's "Hyphening Blog Covers" job | Draws each pending request in `~/.hyphening/covers/requests` (left by the blog worker); the worker attaches them to the drafts on its next pass. Runs again at 06:00. Only runs while Antigravity is open; a draft approved before its cover is drawn keeps its Unsplash photo |
 | 03:30 | Night SEO fixes | Server cron | `queueSeoFixes`: one fix batch per client with a site repo, then wakes the fix worker. Boothroyd reports at 03:35 (`seo-runs.mjs status`). |
 | 04:00 | Directory and placement checks | Server cron, only with the `site_checks` switch on Auto (Manual tasks tab) | `queueSiteChecks`: up to 40 sites from backlink gap tasks; `site_check_worker` reads each one and suggests keep, skip or unsure. Omkar (the social media manager login) leads the directories from the Directory sign-ups sections in Manual tasks, and an admin decides anything that costs money; directories nobody has moved for 3 days (7 when waiting on the directory) show on Today; with a client's auto-close on, clear-cut skips close by themselves and can be reopened. It never submits a listing or spends money |
@@ -39,6 +40,25 @@ the connector's catch-up pass, still inside the 00:30–03:00 deploy window. The
 connector also refuses to start workers outside those hours itself
 (`WINDOWS_IST` in `scripts/mac_connector.mjs`), so one started by hand at
 night doesn't run work early.
+
+## Videos
+
+Video Monitor (`/dashboard?page=videos`) turns an approved script and its raw footage into a finished reel.
+
+1. Someone adds a Google Drive link (or presses **It is on the Mac** and puts the clips in `~/Projects/hyphening-videos/<number>-<title>/footage`).
+   Drive must be shared with the service account the page names, or open to anyone with the link.
+2. `scripts/video_worker.mjs` listens with TinyASR, matches the best take of each script line, cuts pauses, restarts and
+   anything not in the script, adds captions in the client's font and the end card, and sends a small preview and one picture per line.
+   Captions show what was said, even where it differs from the script; the script only corrects spelling. Differences are listed for the check.
+   The full-size video never leaves the Mac until it is approved. Footage must arrive in full colour: nothing is graded.
+3. An admin approves it or asks for changes in plain words. Approval deletes the preview and pictures from the website.
+   The finished video stays on the Mac.
+4. The worker then uploads the final MP4 and a Premiere Pro package (zip: timeline XML, trimmed clips, caption layer, sound, SRT)
+   for the editor, who needs no access to the Mac or to Claude. Those downloads are deleted from the website after 7 days,
+   or sooner if the server has under 800 MB free (it shares the disk with the database).
+
+A client needs a brand look once: a folder in `video-brands/` (`brand.json`, logo, fonts), then **Brand look** on the page.
+The Mac needs ffmpeg, TinyASR, numpy for `/usr/bin/python3`, Node 22+ in nvm and the Xcode command line tools (face check).
 
 ## When it doesn't run
 

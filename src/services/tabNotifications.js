@@ -225,6 +225,11 @@ function countOpenAdsActions(since) {
 // many are open, whether or not the tab has been seen.
 const countOpenManualTasks = () => countManualTasks().total;
 
+/** Videos cut and waiting for approval in the Video Monitor. */
+function countVideosWaiting(since) {
+  return db.prepare(`SELECT COUNT(*) AS n FROM video_edits WHERE status = 'review' AND ${NORM('finished_at')} > ?`).get(since).n;
+}
+
 const COUNTERS = {
   seo: countDueAudits,
   manual: countOpenManualTasks,
@@ -234,6 +239,7 @@ const COUNTERS = {
   tasks: countOverdueTasks,
   blog: countDraftPosts,
   blogmonitor: countBlogRunsWaiting,
+  videos: countVideosWaiting,
 };
 
 /** Tab ids that carry a badge, so callers can reject anything else. */

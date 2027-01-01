@@ -1,0 +1,20 @@
+{
+  "name": "Dr. Divya Sharma",
+  "language": "en",
+  "fps": 25,
+  "fonts": [
+    { "family": "Geist", "file": "fonts/geist-latin.woff2", "weight": "100 900" },
+    { "family": "Playfair Display", "file": "fonts/playfair-display-latin-700-italic.woff2", "weight": "700", "style": "italic" }
+  ],
+  "captions": {
+    "font": "Geist", "weight": 600, "size": 74, "tracking": -0.02, "top": 1180, "max_words": 3,
+    "color": "#FFFFFF", "shadow": "26,15,10", "key_color": "#763C26", "key_background": "#E5C39E"
+  },
+  "zoom": { "wide": 1.05, "tight": 1.12, "tight_x": -18, "y": 40 },
+  "cut": { "max_gap": 0.08, "loudness": -14 },
+  "endcard": {
+    "seconds": 2.6, "logo": "logo.svg", "background": "radial-gradient(ellipse at 50% 40%, #FFFDFA 0%, #F6ECE2 60%, #ECD9C8 100%)",
+    "color": "#3B3633", "soft_color": "#7A6A60", "accent": "#763C26", "title_font": "Playfair Display", "title_style": "italic", "title_weight": 700,
+    "eyebrow": "WHITEFIELD · BANGALORE", "title": "Dr. Divya Sharma", "line": "MBBS, MD (SKIN)"
+  }
+}

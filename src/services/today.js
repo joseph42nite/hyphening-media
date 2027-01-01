@@ -205,6 +205,16 @@ const SECTIONS = [
     ),
   },
   {
+    key: 'videos_review', title: 'Videos waiting for your approval', page: 'videos', tone: 'warning',
+    roles: [], // admin only
+    build: () => listed(
+      `SELECT x.*, ${clientName} AS client, (SELECT title FROM marketing_scripts WHERE id = x.script_id) AS title
+       FROM video_edits x WHERE x.status = 'review' ORDER BY x.finished_at`,
+      [],
+      (r) => ({ id: r.id, go: { client_id: r.client_id, item: `video-${r.script_id}` }, label: `${r.client} · ${r.title}`, detail: r.revision > 1 ? `version ${r.revision}` : undefined }),
+    ),
+  },
+  {
     key: 'site_changes_ok', title: 'Site changes waiting for your OK', page: 'sitechanges', tone: 'warning',
     go: { bucket: 'needs_ok' },
     roles: [], // admin only

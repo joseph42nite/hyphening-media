@@ -15,10 +15,11 @@ afterAll(() => db.exec('ROLLBACK'));
 const job = (name) => NIGHT_JOBS.find(j => j.name === name);
 
 describe('night jobs', () => {
-  it('run at 01:00, 01:15, 03:30, 04:00 and 04:30 IST', () => {
+  it('run at 01:00, 01:15, 02:00, 03:30, 04:00 and 04:30 IST', () => {
     expect(NIGHT_JOBS.map(j => [j.name, j.cron])).toEqual([
       ['blog drafts', '0 1 * * *'],
       ['SEO audits', '15 1 * * *'],
+      ['videos', '0 2 * * *'],
       ['SEO fixes', '30 3 * * *'],
       ['site checks', '0 4 * * *'],
       ['sign-up forms', '30 4 * * *'],
@@ -26,7 +27,7 @@ describe('night jobs', () => {
   });
 
   it('queue nothing while the fleets are on Manual', () => {
-    for (const scope of ['blog', 'seo', 'ads', 'site_checks']) setMode(scope, 'manual');
+    for (const scope of ['blog', 'seo', 'ads', 'site_checks', 'video']) setMode(scope, 'manual');
     for (const j of NIGHT_JOBS) expect(runNightJob(j).summary).toMatch(/^Nothing queued/);
   });
 

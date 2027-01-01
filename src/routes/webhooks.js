@@ -42,6 +42,7 @@ import { claimSiteChecks, submitSiteCheck, failSiteCheck, siteCheckSummaryLines 
 import { claimPreps, submitPrep, failPrep } from '../services/signupPrep.js';
 import { reportOffsiteBackup } from '../services/offsiteBackup.js';
 import { claimShootPlans, submitShootPlan, failShootPlan, appendShootPlanLog } from '../services/shootPlan.js';
+import { claimVideo, receiveVideoFile, appendVideoLog, submitVideoCut, finishVideoExport, failVideo } from '../services/videoEdits.js';
 import { claimReelLabRuns, submitReelLabResult, failReelLabRun, appendReelLabLog } from '../services/reelLab.js';
 import { claimPluginUpdates, reportPluginStatus, reportPluginReview, pluginUpdateLog, finishPluginUpdate, pluginSummaryLines } from '../services/plugins.js';
 import { claimGrowthRuns, growthRunLog, submitGrowthResult, failGrowthRun, outboundSummaryLines } from '../services/growth.js';
@@ -83,6 +84,7 @@ export const KNOWN_EVENTS = [
   'claim_signup_preps', 'submit_signup_prep', 'fail_signup_prep',
   'report_offsite_backup',
   'claim_plugin_updates', 'report_plugin_status', 'report_plugin_review', 'plugin_update_log', 'finish_plugin_update',
+  'claim_video_edit', 'video_edit_file', 'video_edit_log', 'submit_video_cut', 'finish_video_export', 'fail_video_edit',
   'claim_reel_lab_runs', 'submit_reel_lab_result', 'fail_reel_lab_run', 'reel_lab_log',
   'claim_shoot_plans', 'submit_shoot_plan', 'fail_shoot_plan', 'shoot_plan_log',
   'claim_growth_runs', 'growth_run_log', 'submit_growth_result', 'fail_growth_run',
@@ -227,6 +229,9 @@ router.post('/webhook', (req, res) => {
     // Execute event immediately
     const result = executeEvent(event_type, payload);
     
+    // One video is a hundred pieces: they would bury the audit log and the live feed.
+    if (event_type === 'video_edit_file' && result.success) return res.json({ status: 'executed', event_type, message: result.summary });
+
     logAction({
       action: 'webhook_executed',
       entityType: 'webhook',
@@ -345,6 +350,15 @@ export function executeEvent(eventType, payload) {
       case 'report_plugin_review': return reportPluginReview(payload);
       case 'plugin_update_log': return pluginUpdateLog(payload);
       case 'finish_plugin_update': return finishPluginUpdate(payload);
+      case 'claim_video_edit': {
+        const job = claimVideo(payload?.worker_id || 'local');
+        return { success: true, summary: job ? `Claimed video #${job.edit_id} (${job.step})` : 'No video waiting', data: { job } };
+      }
+      case 'video_edit_file': return receiveVideoFile(payload);
+      case 'video_edit_log': return appendVideoLog(payload);
+      case 'submit_video_cut': return submitVideoCut(payload);
+      case 'finish_video_export': return finishVideoExport(payload);
+      case 'fail_video_edit': return failVideo(payload);
       case 'claim_reel_lab_runs': {
         const runs = claimReelLabRuns(payload?.worker_id || 'local', Math.min(parseInt(payload?.limit, 10) || 1, 3));
         return { success: true, summary: `Claimed ${runs.length} Reel Lab run(s)`, data: { runs } };
