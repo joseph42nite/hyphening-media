@@ -7,7 +7,8 @@
  *   and submits prospects (submitOutreachResults) or the reason it couldn't
  *   (failOutreachRun). 007 approves in the SEO Monitor's Outreach section; the
  *   assigned staff member copies the email or opens it in Gmail, sends it, and
- *   marks it sent. Nothing is emailed by the portal.
+ *   marks it sent. For clients with sending turned on, outreachSending.js
+ *   sends it instead and reads the replies.
  *
  * Every run records whether DataForSEO worked, so a missing login or an empty
  * balance shows up in the SEO Monitor and the morning brief, not as silence.
@@ -24,6 +25,7 @@ import crypto from 'crypto';
 import db from '../../database.js';
 import { addBlogTopics } from './blogRuns.js';
 import { outreachGapCandidates } from './backlinkGap.js';
+import { isAutomatic, messagesFor, sendingState } from './outreachSending.js';
 
 export const KINDS = ['broken_link', 'competitor_gap', 'mention', 'quote_request', 'article_pitch'];
 /** Kinds that put words in the client's mouth: the client may need to approve them. */
@@ -408,6 +410,8 @@ export function outreachReport(user) {
              COALESCE(p.deadline, '9999-12-31'), p.domain_rank DESC, p.id DESC
     LIMIT 500
   `).all(...(seesAll ? [] : [user.id]));
+  const sending = Object.fromEntries(db.prepare('SELECT id FROM crm_clients WHERE is_active = 1 AND seo_enabled = 1').all().map((c) => [c.id, sendingState(c.id)]));
+  const messages = messagesFor(rows.map((p) => p.id));
   const runs = db.prepare(`
     SELECT r.*, c.name AS client_name FROM outreach_runs r JOIN crm_clients c ON c.id = r.client_id
     WHERE r.id IN (SELECT MAX(id) FROM outreach_runs GROUP BY client_id) ORDER BY c.name
@@ -418,7 +422,8 @@ export function outreachReport(user) {
     dataforseo: dataForSeoStatus(),
     cc: outreachCc(),
     runs,
-    prospects: rows,
+    sending,
+    prospects: rows.map((p) => ({ ...p, automatic: isAutomatic(p), messages: messages[p.id] || [] })),
     // Clients whose approval PR emails wait for in the portal.
     client_review: db.prepare("SELECT id FROM crm_clients WHERE blog_review_required IS NOT NULL AND blog_review_required <> 'none'").all().map((c) => c.id),
     sources: QUOTE_SOURCES,
@@ -465,7 +470,7 @@ export function approveProspect(id, edits, user) {
   if (!subject || !body) return { status: 400, error: 'The email needs a subject and a body' };
   db.prepare(`
     UPDATE outreach_prospects SET status = ?, assigned_to = ?, email_subject = ?, email_body = ?, email_cc = ?, our_url = ?,
-      contact_email = ?, approved_by = ?, approved_at = datetime('now'), updated_at = datetime('now') WHERE id = ?
+      contact_email = ?, approved_by = ?, approved_at = datetime('now'), by_hand = 0, send_failures = 0, send_error = NULL, updated_at = datetime('now') WHERE id = ?
   `).run(p.status === 'follow_up_to_approve' ? 'follow_up_to_send' : needsClientReview(p.client_id, p.kind) ? 'client_review' : 'to_send', assignee, subject, body,
     str(edits?.email_cc ?? p.email_cc, 1000), str(edits?.our_url ?? p.our_url, 1000), str(edits?.contact_email ?? p.contact_email, 200),
     user.email, p.id);

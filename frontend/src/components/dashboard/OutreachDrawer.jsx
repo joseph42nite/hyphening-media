@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle, XCircle, X, Copy, Mail, Send, Trophy, MessageSquare, Ban, ExternalLink, Save } from 'lucide-react';
 import { muted, label } from './blogMonitorShared.js';
+import { SendingNote, EmailLog } from './OutreachSending.jsx';
 import { KIND_LABEL, STATUS_LABEL, SOURCE_LABEL, gmailComposeUrl, deadlineBadge, isWebUrl } from './outreachShared.js';
 
 const field = { marginBottom: '12px' };
@@ -12,8 +13,11 @@ const linkStyle = { fontSize: '0.82rem', overflowWrap: 'anywhere' };
  * manager can edit and save while it waits for approval; the assignee copies the
  * email or opens it in Gmail, sends it, marks it sent, and records the outcome.
  */
-export default function OutreachDrawer({ prospect: p, admin, canEdit, staff, defaultCc, busy, onClose, onSave, onApprove, onReject, onSent, onOutcome, showToast }) {
+export default function OutreachDrawer({ prospect: p, admin, canEdit, staff, defaultCc, busy, onClose, onSave, onApprove, onReject, onSent, onOutcome, sending, onByHand, onSample, showToast }) {
   const waitingApproval = ['to_approve', 'follow_up_to_approve'].includes(p.status);
+  // Once the Ops Center has sent it, the conversation below shows it.
+  const inLog = !waitingApproval && !['to_send', 'follow_up_to_send', 'client_review'].includes(p.status) && (p.messages || []).some(m => m.kind === 'sent');
+  const live = p.automatic && sending?.mode === 'live';
   const toSend = ['to_send', 'follow_up_to_send'].includes(p.status);
   const [draft, setDraft] = useState({});
   const cc = defaultCc.join(', '); // a string, so a background refresh does not wipe what is being typed
@@ -97,7 +101,7 @@ export default function OutreachDrawer({ prospect: p, admin, canEdit, staff, def
             </div>
           </div>
 
-          <div style={{ ...field, borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
+          {!inLog && <div style={{ ...field, borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
             <div style={label}>{isQuote ? 'Answer' : 'Email'}{p.follow_up_count > 0 || p.status.startsWith('follow_up') ? ' (follow-up)' : ''}</div>
             {editable ? (
               <>
@@ -115,11 +119,13 @@ export default function OutreachDrawer({ prospect: p, admin, canEdit, staff, def
               <div style={{ fontSize: '0.88rem', marginTop: '6px' }}>
                 <div style={{ fontWeight: 700 }}>{p.email_subject}</div>
                 <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', margin: '6px 0 0' }}>{p.email_body}</pre>
-                {p.email_cc && <div style={{ ...muted, marginTop: '6px' }}>CC: {p.email_cc}</div>}
-                {p.assignee_name && <div style={muted}>Sent by: {p.assignee_name}</div>}
+                {p.email_cc && !live && <div style={{ ...muted, marginTop: '6px' }}>CC: {p.email_cc}</div>}
+                {p.assignee_name && <div style={muted}>{live || p.mailbox_id ? 'Looked after by' : 'Sent by'}: {p.assignee_name}</div>}
+                <SendingNote prospect={p} sending={sending} />
               </div>
             )}
-          </div>
+          </div>}
+          <EmailLog messages={p.messages} site={p.site_domain} />
           {p.reply_note && <div style={field}><div style={label}>Notes</div><div style={{ fontSize: '0.85rem' }}>{p.reply_note}</div></div>}
           {p.live_url && <div style={field}><div style={label}>Live link</div><a href={p.live_url} target="_blank" rel="noopener noreferrer" style={linkStyle}>{p.live_url}</a>{p.link_verified_at && <span style={muted}> · checked {p.link_verified_at}</span>}</div>}
         </div>
@@ -137,7 +143,12 @@ export default function OutreachDrawer({ prospect: p, admin, canEdit, staff, def
           {admin && p.status === 'drafting' && (
             <button className="btn btn-secondary" disabled={busy === `r${p.id}`} onClick={() => onReject(p)}><XCircle size={14} /> Drop request</button>
           )}
-          {toSend && (
+          {admin && (waitingApproval || toSend) && sending?.mailboxes.some(m => m.picked) && defaultCc.length > 0 && (
+            <button className="btn btn-secondary" disabled={edited || busy === `t${p.id}`} title={edited ? 'Approve or undo your edits first' : 'One real email to a colleague. The website is not contacted'}
+              onClick={() => { const to = window.prompt(`Send a real sample to which colleague? (${cc})`, defaultCc[0]); if (to) onSample(p, to.trim()); }}><Mail size={14} /> Send a sample</button>
+          )}
+          {toSend && live && <button className="btn btn-secondary" disabled={busy === `h${p.id}`} onClick={() => onByHand(p)}>Send by hand instead</button>}
+          {toSend && !live && (
             <>
               <a className="btn btn-primary" href={gmailComposeUrl(p)} target="_blank" rel="noopener noreferrer"><Mail size={14} /> Open in Gmail</a>
               <button className="btn btn-secondary" onClick={() => copy(p.email_subject, 'Subject')}><Copy size={14} /> Subject</button>

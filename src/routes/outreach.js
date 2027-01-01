@@ -2,7 +2,8 @@
  * Backlink outreach, mounted at /api/outreach: the SEO Monitor's Outreach
  * section. 007 approves, rejects and assigns; the social media manager can
  * reword an email while it waits for approval; the assigned staff member marks
- * an email sent and records the outcome. Nothing here sends email.
+ * an email sent and records the outcome. Clients with sending on have it sent
+ * by src/services/outreachSending.js.
  * Logic lives in src/services/outreach.js.
  */
 
@@ -14,6 +15,7 @@ import {
   outreachReport, editProspect, approveProspect, rejectProspect, markSent, markOutcome, queueOutreachRuns, setSetting, outreachCc,
   addQuoteRequest, OUTREACH_ROLES, OUTREACH_EDIT_ROLES,
 } from '../services/outreach.js';
+import { saveSending, sendSample, takeByHand } from '../services/outreachSending.js';
 
 const router = Router();
 router.use(authenticate);
@@ -57,6 +59,29 @@ router.put('/cc', authorize('admin'), (req, res) => {
   setSetting('outreach_cc', String(req.body?.emails || '').slice(0, 1000), req.user.email);
   res.json({ cc: outreachCc() });
 });
+
+/** PUT /api/outreach/sending/:clientId — { mode: off|test|live, mailbox_ids, per_mailbox } */
+router.put('/sending/:clientId', authorize('admin'), (req, res) => {
+  const clientId = parseInt(req.params.clientId, 10);
+  const r = saveSending(clientId, req.body || {}, req.user.email);
+  if (r.status === 200) logAction({ actorId: req.user.id, actorEmail: req.user.email, action: `outreach_sending_${r.state.mode}`, entityType: 'client', entityId: clientId });
+  reply(res, r, { state: r.state });
+});
+
+/** POST /api/outreach/:id/sample — { to }: one real email to a colleague on the staff list. */
+router.post('/:id/sample', authorize('admin'), async (req, res) => {
+  try {
+    const r = await sendSample(parseInt(req.params.id, 10), req.body?.to);
+    if (r.status === 200) logAction({ actorId: req.user.id, actorEmail: req.user.email, action: 'outreach_sample', entityType: 'outreach_prospect', entityId: parseInt(req.params.id, 10) });
+    reply(res, r, { from: r.from });
+  } catch (err) {
+    console.error('[OUTREACH] Sample error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+/** POST /api/outreach/:id/by-hand — a person sends this one. */
+router.post('/:id/by-hand', authorize(...STAFF), (req, res) => reply(res, takeByHand(parseInt(req.params.id, 10))));
 
 /** PATCH /api/outreach/:id — { email_subject, email_body, contact_email, seen_at }: reword it, without approving. */
 router.patch('/:id', authorize(...OUTREACH_EDIT_ROLES), (req, res) => {

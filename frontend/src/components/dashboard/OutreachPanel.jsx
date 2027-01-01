@@ -1,13 +1,15 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { RefreshCw, Search, AlertTriangle, CheckCircle, Quote } from 'lucide-react';
 import OutreachDrawer from './OutreachDrawer.jsx';
+import { SendingBar } from './OutreachSending.jsx';
 import { api, card, muted, label } from './blogMonitorShared.js';
 import { KIND_LABEL, STATUS_LABEL, VIEWS, SOURCE_LABEL, deadlineBadge } from './outreachShared.js';
 
 /**
  * Backlink outreach, the last section of the Manual tasks tab. The Mac finds
  * prospects weekly (DataForSEO + Claude), 007 approves and assigns them, and
- * the assigned staff member sends from their own Gmail. Whether DataForSEO
+ * the assigned staff member sends from their own Gmail, or the Ops Center
+ * sends it for clients with Sending on. Whether DataForSEO
  * worked on the last run is shown first, so a missing login or an empty
  * balance is never silent.
  *
@@ -82,11 +84,13 @@ export default function OutreachPanel({ showToast, clientId, seoOn = true }) {
   const saveCc = () => act('cc', async () => { await api('/api/outreach/cc', { method: 'PUT', body: JSON.stringify({ emails: ccDraft }) }); setCcDraft(null); }, 'CC list saved');
   const approve = (p, draft) => act(`a${p.id}`, async () => {
     const d = await api(`/api/outreach/${p.id}/approve`, { method: 'POST', body: JSON.stringify({ ...draft, seen_at: p.updated_at }) });
-    return { note: d.prospect?.status === 'client_review' ? `Approved: it waits for ${p.client_name} in their portal, then goes to the sender` : 'Approved: it\'s in the sender\'s To send list' };
+    return { note: d.prospect?.status === 'client_review' ? `Approved: it waits for ${p.client_name} in their portal, then goes to the sender` : d.prospect?.by_hand || data.sending?.[clientId]?.mode !== 'live' ? 'Approved: it\'s in the To send list' : 'Approved. To send shows whether it goes by itself' };
   });
   const save = (p, { email_subject, email_body, contact_email }) => act(`e${p.id}`, () => api(`/api/outreach/${p.id}`, {
     method: 'PATCH', body: JSON.stringify({ email_subject, email_body, contact_email, seen_at: p.updated_at }),
   }), 'Saved. It still waits for approval');
+  const byHand = (p) => act(`h${p.id}`, () => api(`/api/outreach/${p.id}/by-hand`, { method: 'POST' }), 'The Ops Center will not send this one');
+  const sample = (p, to) => act(`t${p.id}`, async () => { const d = await api(`/api/outreach/${p.id}/sample`, { method: 'POST', body: JSON.stringify({ to }) }); return { note: `Sample sent to ${to} from ${d.from}. Reply to it to check the alert` }; });
   const reject = (p) => act(`r${p.id}`, () => api(`/api/outreach/${p.id}/reject`, { method: 'POST' }), 'Rejected').then(ok => ok && setOpenId(null));
   const sent = (p) => act(`s${p.id}`, () => api(`/api/outreach/${p.id}/sent`, { method: 'POST' }), 'Marked sent; a follow-up is drafted after 5 days without a reply');
   const outcome = (p, kind) => {
@@ -116,7 +120,7 @@ export default function OutreachPanel({ showToast, clientId, seoOn = true }) {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
         <div>
           <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, textTransform: 'uppercase' }}>Outreach</h3>
-          <span style={muted}>Expert quotes, article pitches and link asks. Approve and assign; the sender opens it in Gmail and marks it sent.</span>
+          <span style={muted}>Expert quotes, article pitches and link asks. Approve and assign each one; Sending says who sends it.</span>
         </div>
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
           <button className="btn btn-secondary" onClick={load} title="Refresh"><RefreshCw size={14} /></button>
@@ -141,7 +145,7 @@ export default function OutreachPanel({ showToast, clientId, seoOn = true }) {
 
       {data.admin && (
         <div style={{ ...muted, marginBottom: '8px' }}>
-          CC on every email (internal staff): {ccDraft === null
+          Staff list (told about replies; copied on emails sent by hand): {ccDraft === null
             ? <><strong style={{ color: 'var(--text-primary)' }}>{data.cc.join(', ') || 'nobody yet'}</strong> · <button type="button" style={{ all: 'unset', cursor: 'pointer', textDecoration: 'underline' }} onClick={() => setCcDraft(data.cc.join(', '))}>edit</button></>
             : <span style={{ display: 'inline-flex', gap: '6px' }}>
                 <input className="form-control" style={{ minWidth: '320px' }} value={ccDraft} onChange={e => setCcDraft(e.target.value)} placeholder="name@hypheningmedia.com, …" />
@@ -150,6 +154,8 @@ export default function OutreachPanel({ showToast, clientId, seoOn = true }) {
               </span>}
         </div>
       )}
+
+      {data.admin && data.sending?.[clientId] && <SendingBar clientId={clientId} state={data.sending[clientId]} showToast={showToast} reload={load} />}
 
       {quote && (
         <div style={{ margin: '10px 0', padding: '12px', borderRadius: '8px', border: '1px solid var(--border-color)', display: 'grid', gap: '8px' }}>
@@ -196,6 +202,7 @@ export default function OutreachPanel({ showToast, clientId, seoOn = true }) {
           </span>
           <span style={{ ...muted, alignSelf: 'center' }}>
             {STATUS_LABEL[p.status]}{p.assignee_name ? ` · ${p.assignee_name}` : ''}{!p.contact_email && ['to_approve', 'to_send'].includes(p.status) ? ' · no email found' : ''}
+            {p.send_error ? <span style={{ color: '#f87171' }}> · needs a person</span> : p.automatic && view === 'send' ? (data.sending?.[clientId]?.mode === 'live' ? ' · sends by itself' : ' · in test') : ''}
           </span>
         </button>
       ); })}
@@ -214,6 +221,9 @@ export default function OutreachPanel({ showToast, clientId, seoOn = true }) {
           onSave={save}
           onReject={reject}
           onSent={sent}
+          sending={data.sending?.[clientId]}
+          onByHand={byHand}
+          onSample={sample}
           onOutcome={outcome}
         />
       )}
