@@ -1,8 +1,9 @@
-/* exported hyphenFill, hyphenNote, hyphenFields */
+/* exported hyphenFill, hyphenLogin, hyphenNote, hyphenFields */
 // Shared by the extension and scripts/signup_prep_worker.mjs, so the form a
 // person fills is read and filled exactly as it was when it was prepared.
-// Never touches passwords, tick boxes, files or CAPTCHAs, never replaces what
-// someone typed, and never submits.
+// Never touches tick boxes, files or CAPTCHAs, never replaces what someone
+// typed, and never submits. Only hyphenLogin types a password, and only the
+// extension calls it, with a login saved in the portal for this site.
 
 var HYPHEN_TYPES = { text: 'text', email: 'email', tel: 'tel', url: 'url', number: 'number' };
 
@@ -145,6 +146,38 @@ function hyphenFill({ answers = [], details = [], guess = false }) {
   return { filled, left };
 }
 
+/**
+ * The login saved in the portal for this site. Signing up: into every empty
+ * password box of the sign-up form. Signing in: the username and the one
+ * password box. Returns what happened to the password: 'filled', 'too_long',
+ * 'typed' (something is already there) or null when the page has no place for it.
+ */
+function hyphenLogin({ mode, username, password }) {
+  const usable = (el) => hyphenVisible(el) && !el.disabled && !el.readOnly;
+  const boxes = [...document.querySelectorAll('input[type=password]')].filter((el) => usable(el) && el.autocomplete !== 'one-time-code');
+  const byForm = new Map();
+  for (const el of boxes) byForm.set(el.form || document.body, [...(byForm.get(el.form || document.body) || []), el]);
+  const textIn = (root) => [...root.querySelectorAll('input')].filter((el) => usable(el) && ['text', 'email', 'tel'].includes(el.type) && !hyphenSearchBox(el));
+  const wordsIn = (root) => [...root.querySelectorAll('button, input[type=submit]')].map((b) => b.textContent || b.value).join(' ');
+  // An email and one password is either; the button or the address says which.
+  const joining = /register|sign-?up|join|create/i.test(location.pathname);
+  const isSignIn = (root, els) => els.length === 1 && textIn(root).length <= 1 && !joining && !/sign ?up|register|create|join/i.test(wordsIn(root));
+  const isName = (el) => el.type === 'email' || /username|email/.test(el.autocomplete) || /e-?mail|user|login/i.test(`${hyphenLabel(el)} ${el.name}`);
+
+  const [root, els] = [...byForm].find(([r, e]) => isSignIn(r, e) === (mode === 'signin')) || [];
+  if (mode === 'signin') {
+    // Some sites ask for the email first and the password on the next page.
+    const names = root ? textIn(root) : boxes.length ? [] : textIn(document.body).filter((el) => isName(el) && !el.closest('footer') && !/subscribe|newsletter/i.test(el.form ? wordsIn(el.form) : ''));
+    if (names.length === 1 && !names[0].value.trim()) hyphenSet(names[0], username);
+  }
+  if (!els) return null;
+  if (els.some((el) => el.value)) return 'typed';
+  // A shorter box would cut the password, and the saved one would then be wrong.
+  if (els.some((el) => el.maxLength > 0 && el.maxLength < password.length)) return 'too_long';
+  els.forEach((el) => hyphenSet(el, password));
+  return 'filled';
+}
+
 /** A small note on the page saying what was done. */
 function hyphenNote(result, client) {
   document.getElementById('hyphening-fill-note')?.remove();
@@ -159,7 +192,13 @@ function hyphenNote(result, client) {
   } else {
     line(`${result.filled.length} field${result.filled.length === 1 ? '' : 's'} filled for ${client}`, true);
     if (result.left.length) line(`Still empty: ${result.left.slice(0, 6).join(', ')}${result.left.length > 6 ? ` and ${result.left.length - 6} more` : ''}.`);
-    line('Check everything. You make the password, do any CAPTCHA and submit.');
+    const password = {
+      filled: 'The password saved in the portal is filled in.',
+      typed: 'There was already something in the password box, so it was left alone.',
+      too_long: 'This site wants a shorter password. Make one that fits, and save it with Change login in the portal.',
+    }[result.password];
+    if (password) line(password, result.password === 'too_long');
+    line(`Check everything. You ${password ? '' : 'make the password, '}do any CAPTCHA and submit.`);
   }
   document.body.append(box);
   setTimeout(() => box.remove(), 12000);

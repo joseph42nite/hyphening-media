@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { ExternalLink, Copy } from 'lucide-react';
 import { api, card, muted, label } from './blogMonitorShared.js';
 import { copyText } from './taskActions.jsx';
+import { useSiteLogins, UnlockPanel, LoginBar, SavedLogins, AddLogin } from './SavedLogins.jsx';
 
 /**
  * Directory sign-ups, for all clients, at the top of Manual tasks: what is
@@ -21,6 +22,7 @@ const RESULT = { skip: ['Suggests skipping', '#f87171'], closed: ['Closed', '#f8
 const CHECK_NAMES = { captcha: 'CAPTCHA', email: 'email check', phone: 'phone code' };
 const field = { padding: '4px 8px', border: '1px solid rgba(223, 231, 224, 0.18)', borderRadius: '6px', fontSize: '0.75rem', background: 'rgba(5, 7, 10, 0.85)', color: 'var(--text-primary)' };
 const line = { display: 'flex', gap: '6px 10px', flexWrap: 'wrap', alignItems: 'center' };
+const tabStyle = (on) => ({ padding: '6px 12px', borderRadius: '8px', cursor: 'pointer', font: 'inherit', fontSize: '0.8rem', fontWeight: 700, background: on ? 'rgba(223, 231, 224, 0.1)' : 'none', color: on ? 'var(--text-primary)' : 'var(--text-muted)', border: `1px solid ${on ? 'currentColor' : 'var(--border-color)'}` });
 const shortName = (email) => (email ? email.split('@')[0] : 'Unassigned');
 const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
 
@@ -79,8 +81,8 @@ function DetailsForm({ details, disabled, showToast, onSave }) {
   );
 }
 
-function Item({ item, section, data, details, busy, run, showToast }) {
-  const [form, setForm] = useState(null); // 'waiting' | 'vault' | 'skip'
+function Item({ item, section, data, details, busy, run, showToast, logins }) {
+  const [form, setForm] = useState(null); // 'waiting' | 'login' | 'skip'
   const [choice, setChoice] = useState('email_confirmation');
   const [text, setText] = useState('');
   const [showDetails, setShowDetails] = useState(false);
@@ -89,22 +91,27 @@ function Item({ item, section, data, details, busy, run, showToast }) {
   const body = { client_id: item.client_id };
   const post = (name, extra, done) => run(item.key || item.id, () => api(`/api/manual-tasks/site-checks/${name}`, { method: 'POST', body: JSON.stringify({ ...body, ...extra }) }), done).then(() => setForm(null));
   const task = (action, extra, done) => run(item.key, () => api(`/api/manual-tasks/${item.key}/${action}`, { method: 'POST', body: JSON.stringify(extra || {}) }), done).then(() => setForm(null));
-  const open = (name) => { setForm(name); setText(name === 'vault' ? item.account_vault || '' : ''); };
+  const open = (name) => { setForm(name); setText(''); };
   const disabled = busy !== null;
   const button = (children, onClick, props) => <button type="button" className="btn btn-secondary" disabled={disabled} onClick={onClick} {...props}>{children}</button>;
   const [result, color] = RESULT[item.stage];
   const option = data.waiting_options.find(o => o.key === item.waiting_for);
   const prep = section === 'ready' ? item.prep : null;
   // The extension (extensions/form-filler) takes the answers from here; the page then opens in a new tab.
-  const fillForm = () => {
+  const login = logins.find(item);
+  const fillForm = async () => {
     if (!document.documentElement.dataset.hypheningFill) {
       setShowForm(true);
       showToast('The Fill form extension is not in this browser yet. Copy the answers instead.', 'error');
       return;
     }
-    window.postMessage({ type: 'hyphening-fill', pack: { domain: item.domain, client: item.client, answers: prep.answers, details: details.fields } }, window.location.origin);
-    window.open(prep.form_url, '_blank', 'noopener');
-    showToast('On the sign-up page, press the Hyphening button in Chrome\'s toolbar', 'success');
+    let saved = null;
+    const email = prep.answers.find(a => a.type === 'email')?.value || details.fields.find(f => f.key === 'email')?.value;
+    if (logins.use && (login || email)) {
+      saved = await logins.start(item, email);
+      if (!saved) return; // it asked for a code, or said what went wrong
+    }
+    logins.openSite(prep.form_url, { domain: item.domain, client: item.client, answers: prep.answers, details: details.fields, login: saved && { mode: 'signup', username: saved.username, password: saved.password } });
   };
   const canPick = may && ['ready', 'waiting'].includes(section) && item.kind === 'directory';
 
@@ -131,7 +138,8 @@ function Item({ item, section, data, details, busy, run, showToast }) {
       {section === 'waiting' && item.waiting_note && <div style={{ marginTop: '2px' }}>{item.waiting_note}</div>}
       {section !== 'overnight' && expectations(item) && <div style={{ ...muted, marginTop: '4px' }}>{expectations(item)}</div>}
       {section === 'ready' && item.client_approves && <div style={{ marginTop: '4px', color: '#facc15', fontSize: '0.8rem' }}>The client must approve the profile text before it is submitted.</div>}
-      {item.account_vault && <div style={{ ...muted, marginTop: '4px' }}>Account exists. Login is in the vault: {item.account_vault}</div>}
+      {item.account_vault && !login && <div style={{ ...muted, marginTop: '4px' }}>Account exists. Login is in the vault: {item.account_vault}</div>}
+      {login && <LoginBar login={login} logins={logins} client={item.client} />}
       {section === 'decision' && item.admin_only && !data.is_admin && <div style={{ ...muted, marginTop: '4px' }}>It costs money, so an admin decides.</div>}
 
       {prep && prep.status !== 'ready' && <div style={{ ...muted, marginTop: '4px' }}>{prep.status === 'failed' ? `Form not prepared: ${prep.error}` : 'The form is being prepared on the Mac.'}</div>}
@@ -146,7 +154,7 @@ function Item({ item, section, data, details, busy, run, showToast }) {
         {may && !form && (
           <>
             {canPick && button(section === 'waiting' ? 'Change' : 'Started, waiting on…', () => open('waiting'))}
-            {canPick && button(item.account_vault ? 'Change vault' : 'Account made', () => open('vault'))}
+            {canPick && logins.use && !login && button('Already have a login', () => logins.needTrust() && open('login'))}
             {section === 'waiting' && button('Ready again', () => post('waiting', { id: item.id, waiting_for: null }, 'Back to ready'))}
             {['ready', 'waiting'].includes(section) && button('Listed: done', () => task('done', {}, 'Marked done'))}
             {(section === 'decision' ? item.verdict : section === 'overnight' && item.stage === 'skip') && button(section === 'decision' && item.admin_only ? 'Go ahead' : 'Keep', () => post('decide', { ids: [item.id], decision: 'keep' }, 'Kept'))}
@@ -156,11 +164,11 @@ function Item({ item, section, data, details, busy, run, showToast }) {
         )}
       </div>
 
-      {form && (
+      {form === 'login' && <AddLogin logins={logins} fixed={item} onClose={() => setForm(null)} />}
+      {form && form !== 'login' && (
         <form style={{ ...line, marginTop: '8px' }} onSubmit={e => {
           e.preventDefault();
           if (form === 'waiting') post('waiting', { id: item.id, waiting_for: choice, note: text }, choice === 'payment' ? 'Sent to an admin to decide' : 'Saved');
-          if (form === 'vault') post('account', { id: item.id, vault: text }, 'Saved');
           if (form === 'skip') task('skip', { reason: text }, 'Marked not doing');
         }}>
           {form === 'waiting' && (
@@ -168,11 +176,10 @@ function Item({ item, section, data, details, busy, run, showToast }) {
               {data.waiting_options.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}
             </select>
           )}
-          <input autoFocus style={{ ...field, flex: '1 1 200px', maxWidth: '320px' }} value={text} onChange={e => setText(e.target.value)} maxLength={form === 'vault' ? 60 : 200} autoComplete="off"
-            placeholder={{ waiting: 'Note (optional)', vault: 'Name of the vault', skip: 'Why not?' }[form]} aria-label={{ waiting: 'Note', vault: 'Name of the vault', skip: 'Why not?' }[form]} />
+          <input autoFocus style={{ ...field, flex: '1 1 200px', maxWidth: '320px' }} value={text} onChange={e => setText(e.target.value)} maxLength={200} autoComplete="off"
+            placeholder={form === 'waiting' ? 'Note (optional)' : 'Why not?'} aria-label={form === 'waiting' ? 'Note' : 'Why not?'} />
           <button type="submit" className="btn btn-secondary" disabled={disabled || (form === 'skip' && !text.trim())}>Save</button>
           {button('Cancel', () => setForm(null))}
-          {form === 'vault' && <span style={muted}>Only where the login is kept. Never type the password here.</span>}
         </form>
       )}
 
@@ -191,6 +198,7 @@ export default function DirectoryBoard({ showToast, version, onChange }) {
   const [tab, setTab] = useState('ready');
   const [all, setAll] = useState(false);
   const [busy, setBusy] = useState(null);
+  const logins = useSiteLogins(showToast);
 
   const load = useCallback(() => api('/api/manual-tasks/morning').then((d) => { setData(d); setFailed(false); }).catch(() => setFailed(true)), []);
   useEffect(() => { load(); }, [load, version]);
@@ -201,9 +209,9 @@ export default function DirectoryBoard({ showToast, version, onChange }) {
   };
 
   if (failed && !data) return <div style={card}><p style={{ ...muted, margin: 0 }}>Directory sign-ups could not be loaded. Refresh to try again.</p></div>;
-  if (!data || !SECTIONS.some(s => data[s.key].length)) return null;
+  if (!data || (!SECTIONS.some(s => data[s.key].length) && !logins.use)) return null;
   const section = SECTIONS.find(s => s.key === tab);
-  const items = data[tab];
+  const items = data[tab] || [];
   // Ready directories with no form yet, a failed one, or answers from old details, by client.
   const byClient = new Map();
   for (const i of data.ready) {
@@ -223,12 +231,15 @@ export default function DirectoryBoard({ showToast, version, onChange }) {
           const late = data[s.key].filter(i => i.late).length;
           return (
             <button key={s.key} type="button" aria-pressed={tab === s.key} onClick={() => { setTab(s.key); setAll(false); }}
-              style={{ padding: '6px 12px', borderRadius: '8px', cursor: 'pointer', font: 'inherit', fontSize: '0.8rem', fontWeight: 700, background: tab === s.key ? 'rgba(223, 231, 224, 0.1)' : 'none', color: tab === s.key ? 'var(--text-primary)' : 'var(--text-muted)', border: `1px solid ${tab === s.key ? 'currentColor' : 'var(--border-color)'}` }}>
+              style={tabStyle(tab === s.key)}>
               {s.title} ({data[s.key].length}){late > 0 && s.key !== 'overnight' && <span style={{ color: '#fb923c' }}> · {late} late</span>}
             </button>
           );
         })}
+        {logins.use && <button type="button" aria-pressed={tab === 'logins'} onClick={() => setTab('logins')} style={tabStyle(tab === 'logins')}>Saved logins ({logins.list.length})</button>}
       </div>
+      <UnlockPanel logins={logins} />
+      {tab === 'logins' && <SavedLogins logins={logins} clients={data.clients || []} />}
       {tab === 'ready' && data.can_lead && toPrepare.length > 0 && (
         <div style={{ ...line, marginBottom: '8px' }}>
           {toPrepare.map(([id, t]) => (
@@ -239,8 +250,8 @@ export default function DirectoryBoard({ showToast, version, onChange }) {
           ))}
         </div>
       )}
-      {!items.length && <p style={{ ...muted, margin: '8px 0 0' }}>{section.empty}</p>}
-      {shown.map(i => <Item key={`${tab}-${i.id}`} item={i} section={tab} data={data} details={data.details[i.client_id]} busy={busy} run={run} showToast={showToast} />)}
+      {section && !items.length && <p style={{ ...muted, margin: '8px 0 0' }}>{section.empty}</p>}
+      {shown.map(i => <Item key={`${tab}-${i.id}`} item={i} section={tab} data={data} details={data.details[i.client_id]} busy={busy} run={run} showToast={showToast} logins={logins} />)}
       {items.length > SHOWN && <button type="button" className="btn btn-secondary" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${items.length}`}</button>}
     </div>
   );
