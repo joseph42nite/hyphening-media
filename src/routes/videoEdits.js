@@ -3,7 +3,7 @@
  * the editing happens on the Mac (scripts/video_worker.mjs).
  *
  * Admins and the social media manager attach footage, run and send back; only an
- * admin approves. Video editors see their own clients' videos and download files.
+ * admin approves. Video editors see their own clients' videos and open their files.
  */
 
 import { Router } from 'express';
@@ -30,7 +30,7 @@ const audit = (req, action, id, diff) => logAction({ actorId: req.user.id, actor
 
 /** GET /api/video-edits — every approved reel script with its video. */
 router.get('/', authorize(...VIEWERS), handle((req, res) => {
-  res.json({ videos: videos.listVideos(req.user), brands: videos.listBrands(), connector: connectorStatus(), keep_days: videos.KEEP_DAYS });
+  res.json({ videos: videos.listVideos(req.user), brands: videos.listBrands(), connector: connectorStatus() });
 }));
 
 /** PUT /api/video-edits/brand { client_id, brand } — the look a client's videos use. */
@@ -78,13 +78,12 @@ router.post('/:id/approve', authorize('admin'), handle((req, res) => {
   res.json({ video: videos.getVideo(id), connector_online: pushRunSignal('video') });
 }));
 
-/** GET /api/video-edits/:id/files/:name — preview, scene picture or final file (?download=1). */
+/** GET /api/video-edits/:id/files/:name — preview or scene picture. Final files are in Google Drive. */
 router.get('/:id/files/:name', authorize(...VIEWERS), handle((req, res) => {
   const row = videos.getVideoRow(Number(req.params.id));
   const only = videos.clientsFor(req.user);
   const file = row && (!only || only.includes(row.client_id)) ? videos.filePath(row.id, req.params.name) : null;
   if (!file) return res.status(404).json({ error: 'File not found' });
-  if (req.query.download) return res.download(file, { dotfiles: 'allow' });
   res.sendFile(file, { dotfiles: 'allow' });
 }));
 

@@ -33,6 +33,34 @@ async function token() {
 
 const get = async (url, headers = {}) => fetch(url, { headers: { authorization: `Bearer ${await token()}`, ...headers } });
 
+/** The address folders are shared with. */
+export const accountEmail = () => JSON.parse(fs.readFileSync(KEY_FILE, 'utf8')).client_email;
+
+async function search(q) {
+  const res = await get(`${API}?${new URLSearchParams({ q: `${q} and trashed = false`, pageSize: '50', orderBy: 'createdTime desc', fields: 'files(id,name,size,webViewLink)', supportsAllDrives: 'true', includeItemsFromAllDrives: 'true' })}`);
+  if (!res.ok) throw new Error(`Google Drive answered HTTP ${res.status}`);
+  return (await res.json()).files || [];
+}
+const quoted = (s) => `'${String(s).replace(/[\\']/g, '\\$&')}'`;
+
+/** A folder shared with the account by name (not one that is only "anyone with the link": Drive can't search those). */
+export const findFolder = async (name) => (await search(`name = ${quoted(name)} and mimeType = '${FOLDER}'`))[0] || null;
+
+/** The file at folderId/<folders>/<name>, once it has arrived whole: { id, link }, or null. */
+export async function findFile(folderId, folders, name, bytes) {
+  let parents = [folderId];
+  for (const f of folders) {
+    const next = [];
+    for (const p of parents) next.push(...(await search(`'${p}' in parents and name = ${quoted(f)} and mimeType = '${FOLDER}'`)).map((x) => x.id));
+    parents = next;
+  }
+  for (const p of parents) {
+    const f = (await search(`'${p}' in parents and name = ${quoted(name)}`)).find((x) => Number(x.size) === bytes);
+    if (f) return { id: f.id, link: f.webViewLink };
+  }
+  return null;
+}
+
 /** The file or folder id in a Drive link, or null. */
 export function driveId(link) {
   const m = /\/(?:folders|d)\/([-\w]{20,})/.exec(link || '') || /[?&]id=([-\w]{20,})/.exec(link || '');
@@ -42,8 +70,7 @@ export function driveId(link) {
 async function info(id) {
   const res = await get(`${API}/${id}?fields=id,name,mimeType,size,shortcutDetails&supportsAllDrives=true`);
   if (res.status === 404) {
-    const email = JSON.parse(fs.readFileSync(KEY_FILE, 'utf8')).client_email;
-    throw new Error(`Google Drive won't open that link. Share the folder with ${email} (Viewer), or set it to "Anyone with the link".`);
+    throw new Error(`Google Drive won't open that link. Share the folder with ${accountEmail()} (Viewer), or set it to "Anyone with the link".`);
   }
   if (!res.ok) throw new Error(`Google Drive answered HTTP ${res.status}`);
   return res.json();

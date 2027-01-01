@@ -5,8 +5,8 @@
  * Staff attach footage to a script; the Mac (scripts/video_worker.mjs) claims
  * the job over the signed webhook, cuts it to the script, and sends back a small
  * preview and one picture per scene. Approving deletes those from the website and
- * queues the export; the finished files stay here for KEEP_DAYS so the editor can
- * download them, and on the Mac for good. Footage never touches the website.
+ * queues the export: the Mac puts the finished files in Google Drive and sends the
+ * links. Full-size video and footage never touch the website.
  *
  * ready -> queued -> running -> review -> approved -> exporting -> done
  *                      ^-- changes asked --'         (failed from either step)
@@ -24,14 +24,12 @@ const BRANDS_DIR = path.join(ROOT, 'video-brands');
 
 /** One video takes the Mac most of an hour, and blogs and SEO share the night. */
 export const PER_NIGHT = 1;
-/** Finished files leave the website after this long; the Mac keeps them. */
-export const KEEP_DAYS = 7;
 /** Silent this long (the worker logs every step), a job is dead. The longest step is drawing the captions. */
 export const STALE_MINUTES = 90;
 /** The database shares this disk: videos never take the last of it. */
-export const MIN_FREE_BYTES = 800 * 1024 ** 2;
+const MIN_FREE_BYTES = 800 * 1024 ** 2;
 const MAX_LOG_CHARS = 8000;
-const MAX_FILE_BYTES = 1024 ** 3;
+const MAX_FILE_BYTES = 200 * 1024 ** 2; // a preview is a few MB
 const FILE_NAME = /^[a-z0-9][a-z0-9._-]{0,99}$/i;
 /** A script is ready to edit once the client has approved it. */
 const APPROVED = ['Client Approved', 'Posted'];
@@ -54,27 +52,13 @@ export function filePath(id, name) {
   return fs.existsSync(p) ? p : null;
 }
 
-const freeBytes = () => { const s = fs.statfsSync(FILES_DIR); return s.bavail * s.bsize; };
-
-function expire(id) {
-  removeFiles(id);
-  db.prepare("UPDATE video_edits SET files_json = NULL, files_expire_at = NULL, updated_at = datetime('now') WHERE id = ?").run(id);
-}
-
-/** When the disk runs low, the oldest finished downloads go early (the Mac keeps them). False when that isn't enough. */
-export function makeRoom(exceptId, free = freeBytes) {
-  while (free() < MIN_FREE_BYTES) {
-    const old = db.prepare("SELECT id FROM video_edits WHERE files_json IS NOT NULL AND files_expire_at IS NOT NULL AND status = 'done' AND id <> ? ORDER BY files_expire_at LIMIT 1").get(exceptId);
-    if (!old) return false;
-    expire(old.id);
-  }
-  return true;
-}
+/** Room left for the database once this is refused. */
+const lowOnSpace = () => { const s = fs.statfsSync(FILES_DIR); return s.bavail * s.bsize < MIN_FREE_BYTES; };
 
 /** One piece of a file from the Mac: { edit_id, worker_id, name, offset, data (base64) }. */
 export function receiveVideoFile({ edit_id, worker_id, name, offset, data } = {}) {
   const row = getVideoRow(edit_id);
-  if (!row || !['running', 'exporting'].includes(row.status)) return { success: false, summary: `Video #${edit_id} is not being worked on` };
+  if (!row || row.status !== 'running') return { success: false, summary: `Video #${edit_id} is not being worked on` };
   if (row.worker !== worker_id) return { success: false, summary: `Video #${edit_id} belongs to another worker` };
   if (!FILE_NAME.test(String(name || ''))) return { success: false, summary: 'Bad file name' };
   const buf = Buffer.from(String(data || ''), 'base64');
@@ -85,18 +69,11 @@ export function receiveVideoFile({ edit_id, worker_id, name, offset, data } = {}
   // 0 starts the file again. A piece sent twice (its answer got lost) is written in the same place.
   if (!Number.isInteger(at) || at < 0 || at > have) return { success: false, summary: `Expected byte ${have}, got ${offset}` };
   fs.mkdirSync(folderOf(row.id), { recursive: true });
-  if (!makeRoom(row.id)) return { success: false, summary: 'The website is out of disk space' };
+  if (lowOnSpace()) return { success: false, summary: 'The website is out of disk space' };
   const fd = fs.openSync(dest, at === 0 ? 'w' : 'r+');
   try { fs.writeSync(fd, buf, 0, buf.length, at); } finally { fs.closeSync(fd); }
   db.prepare("UPDATE video_edits SET updated_at = datetime('now') WHERE id = ?").run(row.id);
   return { success: true, summary: `${name}: ${at + buf.length} bytes` };
-}
-
-/** Finished files past their week leave the website. */
-export function deleteExpiredFiles() {
-  const rows = db.prepare("SELECT id FROM video_edits WHERE files_expire_at IS NOT NULL AND files_expire_at < datetime('now') AND status = 'done'").all();
-  for (const r of rows) expire(r.id);
-  return rows.length;
 }
 
 // ------------------------------------------------------------------ brands
@@ -129,7 +106,7 @@ function serialize(r) {
     edit: r.id ? {
       id: r.id, status: r.status, footage_link: r.footage_link, revision: r.revision,
       change_notes: parse(r.change_notes, []), result: parse(r.result_json, null),
-      files: parse(r.files_json, null), files_expire_at: r.files_expire_at, mac_folder: r.mac_folder,
+      files: parse(r.files_json, null), mac_folder: r.mac_folder,
       failed_step: r.failed_step, error: r.error, log: r.log ? r.log.split('\n').filter(Boolean) : [],
       approved_by: r.approved_by, approved_at: r.approved_at, queued_at: r.queued_at, started_at: r.started_at,
       finished_at: r.finished_at, updated_at: r.updated_at,
@@ -244,7 +221,6 @@ export function approveVideo(id, { revision, by } = {}) {
 // ------------------------------------------------------------------ the night and the Mac
 /** 02:00 IST, Auto only: queue the videos that have waited longest. Changes asked for were queued already and count. */
 export function queueVideoNight() {
-  deleteExpiredFiles();
   failStaleVideos();
   if (getMode('video') !== 'auto') return { queued: 0, reason: 'video is on Manual' };
   const busy = db.prepare("SELECT COUNT(*) AS n FROM video_edits WHERE status IN ('queued', 'running')").get().n;
@@ -320,17 +296,16 @@ export function submitVideoCut(p) {
   return { success: true, summary: `Video #${row.id} is waiting for approval` };
 }
 
-/** The final files are on the website: { files: [name], mac_folder }. */
+/** The final files are in Google Drive: { files: [{ name, bytes, link }], mac_folder }. */
 export function finishVideoExport(p) {
   const row = working(p);
   if (!row || row.status !== 'exporting') return notWorking(p);
-  const names = Array.isArray(p.files) ? p.files : [];
-  if (!names.length || names.some((n) => !filePath(row.id, n))) return { success: false, summary: 'Final files missing on the website' };
-  const files = names.map((name) => ({ name, bytes: fs.statSync(filePath(row.id, name)).size }));
+  const files = (Array.isArray(p.files) ? p.files : []).map((f) => ({ name: String(f?.name || ''), bytes: Number(f?.bytes) || 0, link: String(f?.link || '') }));
+  if (!files.length || files.some((f) => !FILE_NAME.test(f.name) || !/^https:\/\/(drive|docs)\.google\.com\/\S+$/.test(f.link))) return { success: false, summary: 'The Google Drive links are missing' };
   db.prepare(`
-    UPDATE video_edits SET status = 'done', files_json = ?, files_expire_at = datetime('now', ?), mac_folder = ?,
+    UPDATE video_edits SET status = 'done', files_json = ?, mac_folder = ?,
       finished_at = datetime('now'), updated_at = datetime('now') WHERE id = ?
-  `).run(JSON.stringify(files), `+${KEEP_DAYS} days`, clean(p.mac_folder, 500), row.id);
+  `).run(JSON.stringify(files), clean(p.mac_folder, 500), row.id);
   return { success: true, summary: `Video #${row.id} is finished` };
 }
 
