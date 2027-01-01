@@ -43,8 +43,13 @@ async function search(q) {
 }
 const quoted = (s) => `'${String(s).replace(/[\\']/g, '\\$&')}'`;
 
-/** A folder shared with the account by name (not one that is only "anyone with the link": Drive can't search those). */
-export const findFolder = async (name) => (await search(`name = ${quoted(name)} and mimeType = '${FOLDER}'`))[0] || null;
+/** Whether the account can open this folder. */
+export async function canOpen(id) {
+  const res = await get(`${API}/${id}?fields=id&supportsAllDrives=true`);
+  if (res.ok) return true;
+  if ([403, 404].includes(res.status)) return false;
+  throw new Error(`Google Drive answered HTTP ${res.status}`);
+}
 
 /** The file at folderId/<folders>/<name>, once it has arrived whole: { id, link }, or null. */
 export async function findFile(folderId, folders, name, bytes) {
