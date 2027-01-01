@@ -45,6 +45,8 @@ night doesn't run work early.
 
 Video Monitor (`/dashboard?page=videos`) turns an approved script and its raw footage into a finished reel.
 
+0. Nothing is cut until someone presses **Cut tonight** (or the `video` switch is on Auto). Cutting runs only at night, 00:55–05:30;
+   every video pressed is cut, one after another. Exports of approved videos also run by day.
 1. Someone adds a Google Drive link (or presses **It is on the Mac** and puts the clips in `~/Projects/hyphening-videos/<number>-<title>/footage`).
    Drive must be shared with the service account the page names, or open to anyone with the link.
 2. `scripts/video_worker.mjs` listens with TinyASR, matches the best take of each script line, cuts pauses, restarts and
@@ -56,6 +58,8 @@ Video Monitor (`/dashboard?page=videos`) turns an approved script and its raw fo
 4. The worker then saves the final MP4 and a Premiere Pro package (zip: timeline XML, trimmed clips, caption layer, sound, SRT)
    in Google Drive, `Hyphening Reels/<client>/<title>/`, and the page links to them. The editor needs no access to the Mac or
    to Claude. Full-size video never touches the server.
+
+The worker opens Google Drive on the Mac when it needs it and closes it when it is done.
 
 Once, on the Mac: Google Drive for desktop, signed in, with a `Hyphening Reels` folder in My Drive, shared with the editor and
 (as Viewer) with the service account, which finds the links. Until then a cut still works, and its card says what is missing.

@@ -15,7 +15,8 @@
  * Footage arrives in full colour: nothing is graded and faces and skin are never
  * retouched. The picture is only turned upright, cropped and zoomed. Nothing is posted anywhere.
  *
- * The Mac connector starts it (`--once`) at night or when someone clicks Run now.
+ * The Mac connector starts it (`--once`). It cuts only at night (00:30-05:30 IST), what
+ * someone clicked; approved videos are exported at any time. `--now` cuts by day too.
  *
  *   VIDEO_DIR         where videos are kept     (default ~/Projects/hyphening-videos)
  *   VIDEO_WORKER_ID   name in the logs          (default hostname)
@@ -32,7 +33,7 @@ import { fileURLToPath } from 'url';
 import { hook } from './lib/hook.mjs';
 import { run, runClaude, jsonBetweenTags, tail } from './lib/proc.mjs';
 import { listVideos, download } from './lib/drive.mjs';
-import { checkDrive, saveToDrive } from './lib/driveFolder.mjs';
+import { checkDrive, saveToDrive, closeDrive } from './lib/driveFolder.mjs';
 import * as plan from './lib/videoPlan.mjs';
 import { W, H, layOut, captionGroups, captionPage, srt, premiereXml } from './lib/videoOutputs.mjs';
 
@@ -501,9 +502,17 @@ async function work(job) {
   } finally { clearInterval(alive); }
 }
 
+/** Cutting takes most of the Mac, so it waits for the night. */
+function isNight(now = new Date()) {
+  const ist = new Date(now.getTime() + 330 * MIN);
+  const m = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+  return m >= 30 && m < 330;
+}
+
 for (;;) {
-  const r = await hook('claim_video_edit', { worker_id: WORKER });
+  const r = await hook('claim_video_edit', { worker_id: WORKER, exports_only: !isNight() && !process.argv.includes('--now') });
   const job = r.data?.job;
   if (!job) { console.log('[video-worker] Nothing waiting.'); break; }
   await work(job);
 }
+if (await closeDrive()) console.log('[video-worker] Closed Google Drive.');

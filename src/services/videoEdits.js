@@ -242,11 +242,11 @@ export function failStaleVideos() {
   `).run(`-${STALE_MINUTES} minutes`).changes;
 }
 
-/** The next job for the Mac. Exports first: they are short and someone is waiting. */
-export function claimVideo(workerId) {
+/** The next job for the Mac. Exports first: they are short and someone is waiting. By day the Mac asks for exports only. */
+export function claimVideo(workerId, { exportsOnly = false } = {}) {
   failStaleVideos();
   const claim = db.transaction(() => {
-    const row = db.prepare("SELECT * FROM video_edits WHERE status IN ('approved', 'queued') ORDER BY status = 'queued', queued_at, id LIMIT 1").get();
+    const row = db.prepare("SELECT * FROM video_edits WHERE status = 'approved' OR (status = 'queued' AND ?) ORDER BY status = 'queued', queued_at, id LIMIT 1").get(exportsOnly ? 0 : 1);
     if (!row) return null;
     const step = row.status === 'approved' ? 'export' : 'cut';
     const script = db.prepare('SELECT title, script_text FROM marketing_scripts WHERE id = ?').get(row.script_id);
