@@ -41,7 +41,7 @@ async function graph(path, params, secret = token()) {
   if (!res.ok || body?.error) {
     const detail = String(body?.error?.message || `HTTP ${res.status}`).replaceAll(secret, '[token]').slice(0, 200);
     const hint = explainMetaError(res.status, body);
-    throw new Error(hint ? `${hint} (${detail})` : `Meta Ads API ${res.status}: ${detail}`);
+    throw Object.assign(new Error(hint ? `${hint} (${detail})` : `Meta Ads API ${res.status}: ${detail}`), { code: body?.error?.code });
   }
   return body;
 }
@@ -121,6 +121,33 @@ export function getAdLeads(adId, since) {
     fields: 'id,created_time,field_data', limit: '100',
     filtering: JSON.stringify([{ field: 'time_created', operator: 'GREATER_THAN', value: since }]),
   });
+}
+
+/**
+ * Meta's status for each campaign: Map of id to ACTIVE, PAUSED, ARCHIVED, DELETED...
+ * Asked for by ID, because Meta leaves deleted campaigns out of its lists.
+ * One unreadable ID fails its whole batch, so that batch is halved until the
+ * bad ID is alone; it is then left out, never assumed deleted.
+ */
+export async function getMetaCampaignStatuses(ids) {
+  const found = new Map();
+  const read = async (batch) => {
+    let body;
+    try {
+      body = await graph('', { ids: batch.join(','), fields: 'id,effective_status' });
+    } catch (err) {
+      if (![100, 803].includes(err.code)) throw err;
+      if (batch.length === 1) return;
+      const half = Math.ceil(batch.length / 2);
+      await read(batch.slice(0, half));
+      await read(batch.slice(half));
+      return;
+    }
+    for (const id of batch) if (body[id]?.effective_status) found.set(id, body[id].effective_status);
+  };
+  const all = [...new Set(ids.map(String))];
+  for (let i = 0; i < all.length; i += 50) await read(all.slice(i, i + 50));
+  return found;
 }
 
 /** One row per campaign per calendar month. Clicks are link clicks, so they compare with Google's. */

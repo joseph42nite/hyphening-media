@@ -25,6 +25,19 @@ export function nameBelongsTo(prefix, name) {
   return String(name ?? '').includes('|') && key(parseCampaignName(name).client) === key(prefix);
 }
 
+/** Adds Meta's status to each artist or gig, when all its campaigns that month share one. */
+export function withCampaignStatus(clientId, month, groups) {
+  const same = (a, b) => key(a) === key(b);
+  const rows = db.prepare(`
+    SELECT ad_campaign_name AS name, platform_status AS status FROM marketing_ad_campaigns
+    WHERE client_id = ? AND COALESCE(NULLIF(month, ''), SUBSTR(created_at, 1, 7)) = ?
+  `).all(clientId, month).map(r => ({ ...parseCampaignName(r.name), status: r.status }));
+  return groups.map(g => {
+    const found = new Set(rows.filter(r => same(r.subject, g.subject) && same(r.goal, g.goal)).map(r => r.status));
+    return { ...g, status: found.size === 1 ? [...found][0] : null };
+  });
+}
+
 /** Sells something (tickets) rather than collecting enquiries, so it has no cost per lead. */
 export function isSalesCampaign(name) {
   return clean(name).split('|').slice(1).some(p => /^(tickets?|sales?)$/i.test(p.trim()));
