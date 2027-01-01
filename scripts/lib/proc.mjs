@@ -6,7 +6,8 @@ import { spawn } from 'child_process';
 import { seoPythonEnv } from './plugins.mjs';
 
 /**
- * Run a command; resolves { code, out, err }. Never rejects on a non-zero exit.
+ * Run a command; resolves { code, out, err, stopped }. Never rejects on a
+ * non-zero exit. `stopped`: this helper ended it (time limit or stall).
  *
  * `killTree`: run it in its own process group and stop the whole group on a
  * timeout. Without it only the direct child is stopped: on 2026-11-21 a
@@ -16,7 +17,8 @@ import { seoPythonEnv } from './plugins.mjs';
  * `stallMs` + `progress`: also stop it when `progress()` (sync or async, any
  * number that grows while work happens, e.g. bytes downloaded) has not changed
  * for `stallMs`, checked every `checkMs`. A slow but moving download is left
- * alone; `timeoutMs` stays the hard cap.
+ * alone; `timeoutMs` stays the hard cap. Time the Mac spends asleep between two
+ * checks is not counted as stalled.
  */
 export function run(cmd, args, { input, timeoutMs, cwd, env, killTree = false, stallMs, progress, checkMs = 60000 } = {}) {
   return new Promise((resolve, reject) => {
@@ -37,7 +39,8 @@ export function run(cmd, args, { input, timeoutMs, cwd, env, killTree = false, s
     let watch = null;
     if (stallMs && progress) {
       let last;
-      let lastChange = Date.now();
+      let idle = 0;
+      let lastCheck = Date.now();
       let busy = false;
       watch = setInterval(async () => {
         if (busy || stopped) return;
@@ -45,7 +48,10 @@ export function run(cmd, args, { input, timeoutMs, cwd, env, killTree = false, s
         try {
           let v;
           try { v = await progress(); } catch { v = undefined; }
-          if (v !== last) { last = v; lastChange = Date.now(); } else if (Date.now() - lastChange >= stallMs && !stopped) {
+          const now = Date.now();
+          idle += Math.min(now - lastCheck, 2 * checkMs);
+          lastCheck = now;
+          if (v !== last) { last = v; idle = 0; } else if (idle >= stallMs && !stopped) {
             stopped = true;
             stop();
             err += `\n[stalled: no progress for ${Math.round(stallMs / 60000)} min]`;
@@ -56,7 +62,7 @@ export function run(cmd, args, { input, timeoutMs, cwd, env, killTree = false, s
     proc.stdout.on('data', (d) => { out += d; });
     proc.stderr.on('data', (d) => { err += d; });
     proc.on('error', reject);
-    proc.on('close', (code) => { if (timer) clearTimeout(timer); if (watch) clearInterval(watch); resolve({ code, out, err }); });
+    proc.on('close', (code) => { if (timer) clearTimeout(timer); if (watch) clearInterval(watch); resolve({ code, out, err, stopped }); });
     if (input !== undefined) proc.stdin.write(input);
     proc.stdin.end();
   });
