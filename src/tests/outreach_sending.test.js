@@ -4,7 +4,9 @@ import * as o from '../services/outreach.js';
 import * as s from '../services/outreachSending.js';
 import * as titan from '../services/outboundTitan.js';
 import * as ob from '../services/coldOutbound.js';
+import outreachRouter from '../routes/outreach.js';
 import { _setSender } from '../services/outboundAlerts.js';
+import { deadLinkState, _setIo } from '../services/deadLink.js';
 
 const ENV = { OUTBOUND_UNSUBSCRIBE_BASE_URL: 'https://ops.example.test', OUTBOUND_UNSUBSCRIBE_SECRET: 'x', OUTBOUND_MAILBOX_KEY: 'c'.repeat(64), OUTREACH_AGENCY_CLIENT_ID: '', OUTBOUND_DRY_RUN: '' };
 const saved = {};
@@ -52,7 +54,7 @@ beforeAll(() => {
   process.env.OUTREACH_AGENCY_CLIENT_ID = String(agency);
 });
 afterAll(() => {
-  db.exec('ROLLBACK'); _setSender(null);
+  db.exec('ROLLBACK'); _setSender(null); _setIo(null);
   for (const k of Object.keys(ENV)) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
 });
 beforeEach(() => {
@@ -244,6 +246,47 @@ describe('a sample', () => {
     await s.sendOutreachAlerts(new Date());
     expect(alerts[0].m.subject).toMatch(/^Sample: /);
     expect(s.messagesFor([id])[id]).toBeUndefined();
+  });
+});
+
+describe('a link the email calls dead', () => {
+  const answers = (map) => _setIo({
+    lookup: async (h) => { if (h === 'gone.test') throw Object.assign(new Error('no'), { code: 'ENOTFOUND' }); return [{ address: h === 'inside.test' ? '127.0.0.1' : '93.184.216.34', family: 4 }]; },
+    fetch: async (u) => { const r = map[u]; if (!r) throw Object.assign(new Error('slow'), { name: 'TimeoutError' }); return { status: r[0], headers: new Headers(r[1] ? { location: r[1] } : {}) }; },
+  });
+
+  it('is read as dead, working or unsure', async () => {
+    answers({ 'https://a.test/404': [404], 'https://a.test/ok': [200], 'https://a.test/moved': [301, '/ok'], 'https://a.test/lost': [302, '/404'], 'https://a.test/403': [403], 'https://a.test/500': [500], 'https://a.test/loop': [302, '/loop'], 'https://a.test/in': [302, 'http://inside.test/'] });
+    for (const [u, want] of [['404', 'dead'], ['ok', 'works'], ['moved', 'works'], ['lost', 'dead'], ['403', 'unsure'], ['500', 'unsure'], ['slow', 'unsure'], ['loop', 'unsure'], ['in', 'unsure']]) expect([u, await deadLinkState(`https://a.test/${u}`)]).toEqual([u, want]);
+    expect(await deadLinkState('https://gone.test/x')).toBe('dead');
+    expect(await deadLinkState('http://inside.test/x')).toBe('unsure');
+    expect(await deadLinkState('not a link')).toBe('unsure');
+  });
+
+  it('is checked again just before sending, and in test', async () => {
+    answers({ 'https://a.test/404': [404], 'https://a.test/ok': [200] });
+    for (const mode of ['live', 'test']) {
+      const c = client(`u${mode}`); const b = mailbox(c, `u${mode}`); on(c, [b], mode, 10);
+      const make = (url) => { const id = prospect(c); db.prepare('UPDATE outreach_prospects SET dead_url = ? WHERE id = ?').run(url, id); return id; };
+      const works = make('https://a.test/ok'); const unsure = make('https://a.test/slow'); const dead = make('https://a.test/404');
+      for (let i = 0; i < 4; i++) await s.sendOutreachFor(c, later(i * 20));
+      expect(row(works)).toMatchObject({ status: 'to_send', send_error: expect.stringMatching(/works now/) });
+      expect(row(unsure)).toMatchObject({ status: 'to_send', send_error: expect.stringMatching(/could not confirm/) });
+      expect(msgs(works).length + msgs(unsure).length).toBe(0);
+      expect(msgs(dead).map((m) => m.kind)).toEqual([mode === 'live' ? 'sent' : 'dry_run']);
+    }
+  });
+
+  it('asks before approving when it works', async () => {
+    answers({ 'https://a.test/404': [404], 'https://a.test/ok': [200] });
+    const handler = outreachRouter.stack.find((l) => l.route?.path === '/:id/approve').route.stack.at(-1).handle;
+    const approve = async (id, body = {}) => { const out = {}; await handler({ params: { id }, body: { assigned_to: staff, ...body }, user: admin }, { json: (b) => { out.body = b; }, status: (n) => ({ json: (b) => { out.status = n; out.body = b; } }) }); return out; };
+    const c = client('v'); const make = (url) => { const id = prospect(c, { approve: false }); db.prepare('UPDATE outreach_prospects SET dead_url = ? WHERE id = ?').run(url, id); return id; };
+    const works = make('https://a.test/ok'); const dead = make('https://a.test/404');
+    expect((await approve(works)).body.confirm).toMatch(/opens now/);
+    expect(row(works).status).toBe('to_approve');
+    await approve(works, { link_checked: true }); expect(row(works).status).toBe('to_send');
+    await approve(dead); expect(row(dead).status).toBe('to_send');
   });
 });
 

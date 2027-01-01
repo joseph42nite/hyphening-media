@@ -14,6 +14,7 @@
  *   the mailbox's inbox can be read, so a reply or "unsubscribe" can't be missed;
  *   we have a page to offer (article pitches need none);
  *   the address is on neither client's do-not-contact list, and got nothing from us in 7 days;
+ *   a link the email calls dead is still dead, checked just before it goes (deadLink.js);
  *   someone is set to hear about replies (the staff list, outreachCc).
  * Anything that can't be sent stays in To send with the reason, for a person.
  *
@@ -26,6 +27,7 @@ import crypto from 'crypto';
 import db from '../../database.js';
 import { addSuppression, emailFooter, getOutboundSettings, isSuppressed, normDomain, normEmail, sendBlock } from './coldOutbound.js';
 import { ownWords, sendTeamMail } from './outboundAlerts.js';
+import { deadLinkState } from './deadLink.js';
 import { classifyInbound, dailyCap, emailHtml, forcedDryRun, isHardBounce, isSendingWindow, istDayStart, mailError, openTransport, randomGapMs, sentToday } from './outboundTitan.js';
 import { outreachCc } from './outreach.js';
 
@@ -120,6 +122,14 @@ function buildEmail(p, mailbox) {
   };
 }
 
+/** Just before it goes: why the email is no longer true, or null. */
+async function linkProblem(p) {
+  if (!p.dead_url) return null;
+  const state = await deadLinkState(p.dead_url);
+  if (state === 'works') return 'Not sent: the link this email calls dead works now';
+  return state === 'unsure' ? 'Not sent: we could not confirm the link is still dead. Open it and check' : null;
+}
+
 const handToPerson = (p, why) => db.prepare("UPDATE outreach_prospects SET send_error = ?, updated_at = datetime('now') WHERE id = ?").run(String(why).slice(0, 300), p.id);
 const asMessage = (p, mailbox, email, now) => ({
   client_id: p.client_id, prospect_id: p.id, mailbox_id: mailbox.id, follow_up: p.status === 'follow_up_to_send' ? 1 : 0, direction: 'out',
@@ -169,6 +179,8 @@ export async function sendOutreachFor(clientId, now = new Date()) {
     for (const [i, p] of queue.entries()) {
       const box = boxes.find((m) => m.id === p.mailbox_id) || boxes[i % boxes.length];
       if (!box || db.prepare("SELECT 1 FROM outreach_messages WHERE prospect_id = ? AND kind = 'dry_run' AND follow_up = ? AND created_at >= ?").get(p.id, p.status === 'follow_up_to_send' ? 1 : 0, p.approved_at)) continue;
+      const problem = await linkProblem(p);
+      if (problem) { handToPerson(p, problem); continue; }
       logMessage({ ...asMessage(p, box, buildEmail(p, box), now), kind: 'dry_run' });
       out.dry_run++;
     }
@@ -185,7 +197,8 @@ export async function sendOutreachFor(clientId, now = new Date()) {
   for (const { m } of ready) {
     for (const p of queue) {
       if (taken.has(p.id) || (p.status === 'follow_up_to_send' && p.mailbox_id !== m.id)) continue;
-      // Read again: someone may have taken it over, or a reply may have come in, during the last send.
+      const problem = await linkProblem(p);
+      // Read again: someone may have taken it over, or a reply may have come in, during the last send or the link check.
       const fresh = db.prepare('SELECT * FROM outreach_prospects WHERE id = ?').get(p.id);
       if (!fresh || fresh.status !== p.status || !isAutomatic(fresh, s)) { taken.add(p.id); continue; }
       if (db.prepare("SELECT 1 FROM outreach_messages WHERE prospect_id = ? AND kind = 'sending'").get(p.id)) {
@@ -193,6 +206,7 @@ export async function sendOutreachFor(clientId, now = new Date()) {
         taken.add(p.id);
         continue;
       }
+      if (problem) { handToPerson(p, problem); taken.add(p.id); continue; }
       const block = blocked(fresh, m, now);
       if (block) { if (block.stop) handToPerson(p, block.stop); taken.add(p.id); continue; }
       taken.add(p.id);

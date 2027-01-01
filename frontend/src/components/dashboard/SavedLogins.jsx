@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { KeyRound, Copy, Lock } from 'lucide-react';
 import { authFetch } from '../../api.js';
 import { muted } from './blogMonitorShared.js';
@@ -22,6 +22,7 @@ export function useSiteLogins(showToast) {
   const [state, setState] = useState(null);
   const [asking, setAsking] = useState(false); // the code panel is open
   const [declined, setDeclined] = useState(false); // "Not now": fill forms without a saved login
+  const [install, setInstall] = useState(0); // the extension's install steps are open; counts up on each press
 
   const load = useCallback(async () => {
     try {
@@ -51,6 +52,9 @@ export function useSiteLogins(showToast) {
     state, call, load, showToast, needTrust, asking,
     close: () => { setAsking(false); setDeclined(true); },
     unlocked: () => { setAsking(false); load(); },
+    install,
+    showInstall: () => setInstall(n => n + 1),
+    closeInstall: () => setInstall(0),
     use: !!(state?.configured && state.allowed),
     list: state?.logins || [],
     find: (item) => state?.logins?.find(l => l.client_id === item.client_id && l.domain === item.domain.replace(/^www\./, '')),
@@ -64,11 +68,44 @@ export function useSiteLogins(showToast) {
       const login = pack.login?.password ? pack.login : null;
       if (version) window.postMessage({ type: 'hyphening-fill', pack: { ...pack, login } }, window.location.origin);
       window.open(url, '_blank', 'noopener');
-      if (!version) showToast('The Hyphening extension is not in this browser yet. Use Copy password instead.', 'error');
+      if (!version) {
+        setInstall(n => n + 1);
+        showToast('The Hyphening extension is not in this browser yet. See the install steps, or use Copy password.', 'error');
+      }
       else if (login && version < 2) showToast('Update the Hyphening extension to fill passwords. Until then, use Copy password.', 'error');
       else showToast('On the page that opened, press the Hyphening button in Chrome\'s toolbar', 'success');
     },
   };
+}
+
+/** How to install the extension, opened by a button that needs it. Same steps as extensions/form-filler/README.md. */
+export function InstallPanel({ logins }) {
+  const ref = useRef(null);
+  const { install } = logins;
+  useEffect(() => { if (install) ref.current?.scrollIntoView({ block: 'center' }); }, [install]);
+  if (!install) return null;
+  const step = { marginBottom: '6px', overflowWrap: 'anywhere' };
+  return (
+    <div ref={ref} style={{ ...panel, marginBottom: '10px' }} role="region" aria-label="Install the Hyphening extension">
+      <strong>Install the Hyphening extension</strong>
+      <div style={{ ...muted, margin: '4px 0 8px' }}>Once per Chrome profile, on a computer. It fills the form, but never submits it.</div>
+      <ol style={{ margin: '0 0 10px', paddingLeft: '20px' }}>
+        <li style={step}>Get the <code>extensions/form-filler</code> folder from the Hyphening project onto this computer, and leave it there.</li>
+        <li style={step}>
+          In Chrome, open <code>chrome://extensions</code>{' '}
+          <button type="button" className="btn btn-secondary" style={{ padding: '3px 8px', verticalAlign: 'middle' }} aria-label="Copy chrome://extensions" onClick={() => copyText('chrome://extensions', logins.showToast, 'the address')}><Copy size={12} /></button>
+          {' '}and turn on <strong>Developer mode</strong>.
+        </li>
+        <li style={step}>Press <strong>Load unpacked</strong> and choose the <code>form-filler</code> folder.</li>
+        <li style={step}>Press the puzzle icon in the toolbar and pin <strong>Hyphening form filler</strong>.</li>
+        <li style={step}>Reload this page, then press the button again.</li>
+      </ol>
+      <div style={line}>
+        <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>Reload page</button>
+        <button type="button" className="btn btn-secondary" onClick={logins.closeInstall}>Close</button>
+      </div>
+    </div>
+  );
 }
 
 /** Asks for the emailed code, or a backup code. */
@@ -113,8 +150,8 @@ export function UnlockPanel({ logins }) {
 }
 
 /** A login that already exists: for a task (`fixed`), or for any site. */
-export function AddLogin({ logins, fixed, clients = [], onClose }) {
-  const [v, setV] = useState({ client_id: fixed?.client_id || '', domain: fixed?.domain || '', username: '', password: '', login_url: '' });
+export function AddLogin({ logins, fixed, clients = [], clientId = '', onClose }) {
+  const [v, setV] = useState({ client_id: fixed?.client_id || clientId, domain: fixed?.domain || '', username: '', password: '', login_url: '' });
   const [busy, setBusy] = useState(false);
   const set = (k) => ({ value: v[k], disabled: busy, onChange: e => setV({ ...v, [k]: e.target.value }), style: { ...field, width: '100%' } });
   const save = async (e) => {
@@ -240,20 +277,21 @@ function Access({ logins }) {
   );
 }
 
-export function SavedLogins({ logins, clients }) {
+/** `list` is the picked client's logins; a new one starts on that client. */
+export function SavedLogins({ logins, list, clients, clientId }) {
   const [adding, setAdding] = useState(false);
   const [access, setAccess] = useState(false);
   const byClient = new Map();
-  for (const l of logins.list) byClient.set(l.client, [...(byClient.get(l.client) || []), l]);
+  for (const l of list) byClient.set(l.client, [...(byClient.get(l.client) || []), l]);
   return (
     <div>
       <div style={line}>
         <button type="button" className="btn btn-primary" onClick={() => logins.needTrust() && setAdding(!adding)}>Add a login</button>
         {logins.state.is_admin && <button type="button" className="btn btn-secondary" aria-expanded={access} onClick={() => logins.needTrust() && setAccess(!access)}>Who can use them</button>}
       </div>
-      {adding && <AddLogin logins={logins} clients={clients} onClose={() => setAdding(false)} />}
+      {adding && <AddLogin logins={logins} clients={clients} clientId={clientId} onClose={() => setAdding(false)} />}
       {access && logins.state.trusted && <Access logins={logins} />}
-      {!logins.list.length && <p style={{ ...muted, margin: '10px 0 0' }}>No logins saved yet. Fill form makes one for each new sign-up.</p>}
+      {!list.length && <p style={{ ...muted, margin: '10px 0 0' }}>No logins saved for this client yet. Fill form makes one for each new sign-up.</p>}
       {[...byClient].map(([client, rows]) => (
         <div key={client} style={{ marginTop: '14px' }}>
           <strong>{client}</strong>

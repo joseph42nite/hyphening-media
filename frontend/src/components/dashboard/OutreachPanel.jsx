@@ -83,7 +83,13 @@ export default function OutreachPanel({ showToast, clientId, seoOn = true }) {
   });
   const saveCc = () => act('cc', async () => { await api('/api/outreach/cc', { method: 'PUT', body: JSON.stringify({ emails: ccDraft }) }); setCcDraft(null); }, 'CC list saved');
   const approve = (p, draft) => act(`a${p.id}`, async () => {
-    const d = await api(`/api/outreach/${p.id}/approve`, { method: 'POST', body: JSON.stringify({ ...draft, seen_at: p.updated_at }) });
+    const send = (extra) => api(`/api/outreach/${p.id}/approve`, { method: 'POST', body: JSON.stringify({ ...draft, ...extra, seen_at: p.updated_at }) });
+    let d = await send();
+    // The link it calls dead opens now.
+    if (d.confirm) {
+      if (!window.confirm(d.confirm)) return { note: 'Not approved. Edit the email or reject it' };
+      d = await send({ link_checked: true });
+    }
     return { note: d.prospect?.status === 'client_review' ? `Approved: it waits for ${p.client_name} in their portal, then goes to the sender` : d.prospect?.by_hand || data.sending?.[clientId]?.mode !== 'live' ? 'Approved: it\'s in the To send list' : 'Approved. To send shows whether it goes by itself' };
   });
   const save = (p, { email_subject, email_body, contact_email }) => act(`e${p.id}`, () => api(`/api/outreach/${p.id}`, {
