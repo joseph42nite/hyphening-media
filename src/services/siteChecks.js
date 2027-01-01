@@ -378,6 +378,7 @@ export function morningView() {
     ready, waiting: pick('waiting'), decision: pick('decision'),
     overnight: overnight.sort((a, b) => order[a.stage] - order[b.stage]),
     details: Object.fromEntries([...new Set(ready.map((i) => i.client_id))].map((id) => [id, listingDetails(id)])),
+    clients: db.prepare('SELECT id, name FROM crm_clients WHERE is_active = 1 ORDER BY name').all(),
     waiting_options: Object.entries(WAITING_FOR).map(([key, w]) => ({ key, label: w.label })),
   };
 }
