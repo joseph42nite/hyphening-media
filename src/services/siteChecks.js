@@ -28,6 +28,7 @@
 
 import db from '../../database.js';
 import { getMode } from './automationMode.js';
+import { listingDetails } from './listingDetails.js';
 import { closeManualTask } from './manualTasks.js';
 import { getSetting, setSetting } from './outreach.js';
 
@@ -151,7 +152,7 @@ export function claimSiteChecks(worker = 'mac') {
 }
 
 /** A link on the checked site itself, or null: the page may have suggested any address. */
-function ownUrl(url, domain) {
+export function ownUrl(url, domain) {
   try {
     const u = new URL(String(url));
     const host = u.hostname.toLowerCase();
@@ -355,15 +356,8 @@ function boardItems() {
   return items;
 }
 
-/** What a form will ask for, from what the portal already holds. Anything missing is named, never guessed. */
-function businessDetails(clientId) {
-  const c = db.prepare('SELECT name, website_url, brand_positioning, instagram_url, youtube_url FROM crm_clients WHERE id = ?').get(clientId);
-  const known = [['Business name', c.name], ['Website', c.website_url], ['What they do', cut(c.brand_positioning, 600)], ['Instagram', c.instagram_url], ['YouTube', c.youtube_url]];
-  return {
-    fields: known.filter(([, v]) => v).map(([label, value]) => ({ label, value })),
-    missing: [...known.slice(0, 3).filter(([, v]) => !v).map(([label]) => label), 'Address', 'Public phone number', 'Opening hours', 'Logo'],
-  };
-}
+/** Directories in "Ready to sign up", for the form preparation (signupPrep.js). */
+export const readyDirectories = () => boardItems().filter((i) => i.stage === 'ready' && i.kind === 'directory');
 
 /** The morning sections, for all clients: { ready, waiting, decision, overnight, details, ... }. */
 export function morningView() {
@@ -383,7 +377,7 @@ export function morningView() {
   return {
     ready, waiting: pick('waiting'), decision: pick('decision'),
     overnight: overnight.sort((a, b) => order[a.stage] - order[b.stage]),
-    details: Object.fromEntries([...new Set(ready.map((i) => i.client_id))].map((id) => [id, businessDetails(id)])),
+    details: Object.fromEntries([...new Set(ready.map((i) => i.client_id))].map((id) => [id, listingDetails(id)])),
     waiting_options: Object.entries(WAITING_FOR).map(([key, w]) => ({ key, label: w.label })),
   };
 }

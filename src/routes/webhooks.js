@@ -39,6 +39,7 @@ import {
 } from '../services/seoNight.js';
 import { claimOutreachRuns, submitOutreachResults, failOutreachRun, outreachSummaryText, claimQuoteDrafts, submitQuoteDrafts } from '../services/outreach.js';
 import { claimSiteChecks, submitSiteCheck, failSiteCheck, siteCheckSummaryLines } from '../services/siteChecks.js';
+import { claimPreps, submitPrep, failPrep } from '../services/signupPrep.js';
 import { claimShootPlans, submitShootPlan, failShootPlan, appendShootPlanLog } from '../services/shootPlan.js';
 import { claimReelLabRuns, submitReelLabResult, failReelLabRun, appendReelLabLog } from '../services/reelLab.js';
 import { claimPluginUpdates, reportPluginStatus, reportPluginReview, pluginUpdateLog, finishPluginUpdate, pluginSummaryLines } from '../services/plugins.js';
@@ -78,6 +79,7 @@ export const KNOWN_EVENTS = [
   'queue_outreach_runs', 'claim_outreach_runs', 'submit_outreach_results', 'fail_outreach_run', 'outreach_summary',
   'claim_quote_drafts', 'submit_quote_drafts',
   'claim_site_checks', 'submit_site_check', 'fail_site_check',
+  'claim_signup_preps', 'submit_signup_prep', 'fail_signup_prep',
   'claim_plugin_updates', 'report_plugin_status', 'report_plugin_review', 'plugin_update_log', 'finish_plugin_update',
   'claim_reel_lab_runs', 'submit_reel_lab_result', 'fail_reel_lab_run', 'reel_lab_log',
   'claim_shoot_plans', 'submit_shoot_plan', 'fail_shoot_plan', 'shoot_plan_log',
@@ -328,6 +330,9 @@ export function executeEvent(eventType, payload) {
       case 'claim_site_checks': { const checks = claimSiteChecks(payload?.worker); return { success: true, summary: `Claimed ${checks.length} site check(s)`, data: { checks } }; }
       case 'submit_site_check': return submitSiteCheck(payload);
       case 'fail_site_check': return failSiteCheck(payload);
+      case 'claim_signup_preps': { const preps = claimPreps(); return { success: true, summary: `Claimed ${preps.length} sign-up form(s)`, data: { preps } }; }
+      case 'submit_signup_prep': return submitPrep(payload);
+      case 'fail_signup_prep': return failPrep(payload);
       case 'outreach_summary': return { success: true, summary: outreachSummaryText(), data: { text: outreachSummaryText() } };
       case 'claim_plugin_updates': {
         const r = claimPluginUpdates(payload?.worker);

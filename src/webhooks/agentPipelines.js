@@ -16,6 +16,7 @@ import {
 import { pushRunSignal } from '../services/macConnector.js';
 import { queueOutreachRuns } from '../services/outreach.js';
 import { queueSiteChecks } from '../services/siteChecks.js';
+import { queuePreps } from '../services/signupPrep.js';
 import { queueNightAudits, queueSeoFixes } from '../services/seoNight.js';
 import { getRun, broadcastRunLog } from '../services/agentRuns.js';
 
@@ -95,6 +96,13 @@ export function handleQueueSiteChecks(payload) {
   if (queued) pushRunSignal('site_check');
   const again = closed ? `, closed ${closed} already decided` : '';
   return { success: true, summary: queued ? `Queued ${queued} site check(s)${again}` : `Nothing queued (${reason})${again}`, data: { queued, closed } };
+}
+
+/** 04:30 IST: queue sign-up forms to prepare (same switch as the site checks), then wake the worker. */
+export function handleQueueSignupPreps(payload) {
+  const { queued, reason } = queuePreps({ by: payload?.by || 'agent' });
+  if (queued) pushRunSignal('signup_prep');
+  return { success: true, summary: queued ? `Queued ${queued} sign-up form(s)` : `Nothing queued (${reason})`, data: { queued } };
 }
 
 /** The bots' list of drafts (no bodies): { statuses?: [...], since_hours? }. */

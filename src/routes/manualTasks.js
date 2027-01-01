@@ -17,6 +17,9 @@
  *   POST /api/manual-tasks/site-checks/waiting     { id, waiting_for | null, note? }
  *   POST /api/manual-tasks/site-checks/account     { id, vault }  the vault's name, never a password
  *   GET  /api/manual-tasks/morning                 the sections for all clients
+ *   POST /api/manual-tasks/site-checks/prepare     prepare this client's sign-up forms now
+ *   POST /api/manual-tasks/site-checks/details     { details }  what the forms ask about the client
+ *   GET  /api/manual-tasks/preps/:id/shot          the prepared form's screenshot
  * queue and auto-close are an admin's. A directory lead may do the rest and
  * assign, for directories that cost nothing (siteChecks.js decides).
  *
@@ -34,6 +37,8 @@ import {
   siteChecksFor, queueSiteChecks, decideSites, reopenSite, setAutoClose, rememberSkip, morningView, setWaiting, setAccount,
   isDirectoryTask, isAdminRole, canLeadDirectories, LEAD_ROLES,
 } from '../services/siteChecks.js';
+import { queuePreps, withPreps, prepShot } from '../services/signupPrep.js';
+import { saveListingDetails } from '../services/listingDetails.js';
 import { pushRunSignal } from '../services/macConnector.js';
 import db from '../../database.js';
 
@@ -59,11 +64,17 @@ router.get('/', authorize(...STAFF, 'api_readonly'), (req, res) => {
 
 router.get('/morning', authorize(...STAFF, 'api_readonly'), (req, res) => {
   try {
-    res.json({ ...morningView(), assignees: assignees(), can_lead: canLeadDirectories(req.user.role), is_admin: isAdminRole(req.user.role) });
+    res.json({ ...withPreps(morningView()), assignees: assignees(), can_lead: canLeadDirectories(req.user.role), is_admin: isAdminRole(req.user.role) });
   } catch (err) {
     console.error('[MANUAL TASKS] morning failed:', err.message);
     res.status(500).json({ error: 'Could not load the directory sections' });
   }
+});
+
+router.get('/preps/:id/shot', authorize(...STAFF), (req, res) => {
+  const shot = prepShot(req.params.id);
+  if (!shot) return res.status(404).json({ error: 'No screenshot' });
+  res.set('Cache-Control', 'private, no-store').type('image/jpeg').send(shot);
 });
 
 const log = (req, action, diff) => logAction({ actorId: req.user.id, actorEmail: req.user.email, action, entityType: 'manual_task', entityId: req.params.key, diff });
@@ -121,6 +132,12 @@ siteAction('decide', LEAD_ROLES, (clientId, body, by, who) => decideSites(client
 siteAction('reopen', LEAD_ROLES, (clientId, body, by, who) => reopenSite(clientId, body.id, by, who));
 siteAction('waiting', LEAD_ROLES, (clientId, body, _by, who) => setWaiting(clientId, body.id, body.waiting_for, body.note, who));
 siteAction('account', LEAD_ROLES, (clientId, body, by, who) => setAccount(clientId, body.id, body.vault, by, who));
+siteAction('prepare', LEAD_ROLES, (clientId, _body, by) => {
+  const result = queuePreps({ by, clientId });
+  if (result.queued) pushRunSignal('signup_prep');
+  return { status: 200, ...result };
+});
+siteAction('details', LEAD_ROLES, (clientId, body, by) => saveListingDetails(clientId, body.details, by));
 siteAction('auto-close', ['admin'], (clientId, body, by) => setAutoClose(clientId, body.on === true, by));
 
 export default router;

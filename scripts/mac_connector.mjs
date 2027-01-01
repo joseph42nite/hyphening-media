@@ -53,6 +53,8 @@ const WORKERS = {
   quotes: { cmd: 'node', args: ['scripts/outreach_worker.mjs', '--quotes'] },
   // Directory and placement tasks: is each site worth a person's time? (no vault needed)
   site_check: { cmd: 'node', args: ['scripts/site_check_worker.mjs', '--once'] },
+  // The sign-up forms of the directories worth doing, filled in for a person to check.
+  signup_prep: { cmd: 'node', args: ['scripts/signup_prep_worker.mjs', '--once'] },
   // Plugin versions every sweep (the server says when a status report is due)
   // and the SEO/Ads Monitor's Update & test button.
   plugins: { cmd: 'node', args: ['scripts/plugin_update_worker.mjs', '--once'] },
@@ -131,7 +133,7 @@ function runWorker(kind, { sweep = false } = {}) {
 
 // plugins: two updates at once would both rewrite installed_plugins.json.
 // ig: it drains the whole queue, so a second click while it runs is already covered.
-const SINGLE_RUN = new Set(['blog', 'blog_publish', 'seo_fix', 'deploy', 'outreach', 'quotes', 'site_check', 'plugins', 'ig', 'growth']);
+const SINGLE_RUN = new Set(['blog', 'blog_publish', 'seo_fix', 'deploy', 'outreach', 'quotes', 'site_check', 'signup_prep', 'plugins', 'ig', 'growth']);
 const running = new Map(); // kind -> how many are running
 
 let stopping = false;

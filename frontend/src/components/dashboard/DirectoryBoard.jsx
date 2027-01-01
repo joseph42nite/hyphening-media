@@ -35,11 +35,56 @@ function expectations(item) {
   return [sure.length && `Expect: ${sure.join(', ')}.`, maybe.length && `May need: ${maybe.join(', ')}.`, item.cost === 'free' && 'Free.'].filter(Boolean).join(' ');
 }
 
+const panel = { border: '1px solid var(--border-color)', borderRadius: '8px', padding: '10px 12px', marginTop: '8px' };
+
+/** The prepared answers, each ready to copy, and what is left for a person. */
+function PreparedForm({ prep, showToast }) {
+  return (
+    <div style={panel}>
+      {prep.answers.map(a => (
+        <div key={a.sel} style={{ display: 'flex', gap: '8px', alignItems: 'flex-start', marginBottom: '6px' }}>
+          <button type="button" className="btn btn-secondary" style={{ padding: '3px 8px' }} aria-label={`Copy ${a.label}`} onClick={() => copyText(a.value, showToast, a.label)}><Copy size={12} /></button>
+          <span style={{ overflowWrap: 'anywhere', minWidth: 0 }}><span style={muted}>{a.label}: </span>{a.value}</span>
+        </div>
+      ))}
+      {prep.missing.length > 0 && <div style={{ color: '#facc15', marginTop: '4px' }}>Missing: {prep.missing.join(', ')}. Add them under Business details, or type them in.</div>}
+      {prep.by_hand.length > 0 && <div style={{ ...muted, marginTop: '4px' }}>Left for you: {prep.by_hand.join(', ')}.</div>}
+      {prep.has_shot && <a href={`/api/manual-tasks/preps/${prep.id}/shot`} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-block', marginTop: '6px', color: 'inherit' }}>See the filled form</a>}
+    </div>
+  );
+}
+
+/** What the sign-up forms ask about this client. An empty box falls back to the client record. */
+function DetailsForm({ details, disabled, showToast, onSave }) {
+  const [values, setValues] = useState(() => Object.fromEntries(details.form.map(f => [f.key, f.value])));
+  return (
+    <form style={panel} onSubmit={e => { e.preventDefault(); onSave(values); }}>
+      {details.missing.length > 0 && <div style={{ color: '#facc15', marginBottom: '8px' }}>Most forms ask for these, and they are missing: {details.missing.join(', ')}.</div>}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '8px 12px' }}>
+        {details.form.map(f => {
+          const props = { value: values[f.key], maxLength: f.max, disabled, onChange: e => setValues({ ...values, [f.key]: e.target.value }), style: { ...field, width: '100%', boxSizing: 'border-box' } };
+          return (
+            <label key={f.key} style={{ ...muted, display: 'block', gridColumn: f.key === 'description' ? '1 / -1' : undefined }}>
+              {f.label}{f.key === 'description' ? <textarea rows={3} {...props} /> : <input {...props} />}
+            </label>
+          );
+        })}
+      </div>
+      <div style={{ ...line, marginTop: '8px' }}>
+        <button type="submit" className="btn btn-secondary" disabled={disabled}>Save details</button>
+        <button type="button" className="btn btn-secondary" onClick={() => copyText(details.fields.map(f => `${f.label}: ${f.value}`).join('\n'), showToast, 'the details')}><Copy size={13} /> Copy all</button>
+        <span style={muted}>Used for every sign-up of this client. Public details only, no passwords.</span>
+      </div>
+    </form>
+  );
+}
+
 function Item({ item, section, data, details, busy, run, showToast }) {
   const [form, setForm] = useState(null); // 'waiting' | 'vault' | 'skip'
   const [choice, setChoice] = useState('email_confirmation');
   const [text, setText] = useState('');
   const [showDetails, setShowDetails] = useState(false);
+  const [showForm, setShowForm] = useState(false);
   const may = data.can_lead && (data.is_admin || !item.admin_only) && item.stage !== 'closed';
   const body = { client_id: item.client_id };
   const post = (name, extra, done) => run(item.key || item.id, () => api(`/api/manual-tasks/site-checks/${name}`, { method: 'POST', body: JSON.stringify({ ...body, ...extra }) }), done).then(() => setForm(null));
@@ -49,6 +94,18 @@ function Item({ item, section, data, details, busy, run, showToast }) {
   const button = (children, onClick, props) => <button type="button" className="btn btn-secondary" disabled={disabled} onClick={onClick} {...props}>{children}</button>;
   const [result, color] = RESULT[item.stage];
   const option = data.waiting_options.find(o => o.key === item.waiting_for);
+  const prep = section === 'ready' ? item.prep : null;
+  // The extension (extensions/form-filler) takes the answers from here; the page then opens in a new tab.
+  const fillForm = () => {
+    if (!document.documentElement.dataset.hypheningFill) {
+      setShowForm(true);
+      showToast('The Fill form extension is not in this browser yet. Copy the answers instead.', 'error');
+      return;
+    }
+    window.postMessage({ type: 'hyphening-fill', pack: { domain: item.domain, client: item.client, answers: prep.answers, details: details.fields } }, window.location.origin);
+    window.open(prep.form_url, '_blank', 'noopener');
+    showToast('On the sign-up page, press the Hyphening button in Chrome\'s toolbar', 'success');
+  };
   const canPick = may && ['ready', 'waiting'].includes(section) && item.kind === 'directory';
 
   return (
@@ -77,9 +134,14 @@ function Item({ item, section, data, details, busy, run, showToast }) {
       {item.account_vault && <div style={{ ...muted, marginTop: '4px' }}>Account exists. Login is in the vault: {item.account_vault}</div>}
       {section === 'decision' && item.admin_only && !data.is_admin && <div style={{ ...muted, marginTop: '4px' }}>It costs money, so an admin decides.</div>}
 
+      {prep && prep.status !== 'ready' && <div style={{ ...muted, marginTop: '4px' }}>{prep.status === 'failed' ? `Form not prepared: ${prep.error}` : 'The form is being prepared on the Mac.'}</div>}
+      {prep?.status === 'ready' && <div style={{ marginTop: '4px' }}>Form prepared: {prep.answers.length} answer{prep.answers.length === 1 ? '' : 's'} ready{prep.missing.length ? `, ${prep.missing.length} missing` : ''}.{prep.stale && <span style={{ color: '#facc15' }}> The client's details changed since. Prepare it again.</span>}</div>}
+
       <div style={{ ...line, marginTop: '8px' }}>
-        {item.submit_url && <a className="btn btn-secondary" href={item.submit_url} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} /> {item.kind === 'directory' ? 'Open sign-up' : 'Open page'}</a>}
-        {!item.submit_url && section !== 'overnight' && <a className="btn btn-secondary" href={`https://${item.domain}/`} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} /> Open site</a>}
+        {prep?.status === 'ready' && may && details && <button type="button" className="btn btn-primary" onClick={fillForm}><ExternalLink size={13} /> Fill form</button>}
+        {prep?.status === 'ready' && button(showForm ? 'Hide answers' : 'Answers', () => setShowForm(!showForm), { disabled: false, 'aria-expanded': showForm })}
+        {prep?.status !== 'ready' && item.submit_url && <a className="btn btn-secondary" href={item.submit_url} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} /> {item.kind === 'directory' ? 'Open sign-up' : 'Open page'}</a>}
+        {prep?.status !== 'ready' && !item.submit_url && section !== 'overnight' && <a className="btn btn-secondary" href={`https://${item.domain}/`} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} /> Open site</a>}
         {section === 'ready' && details && button(showDetails ? 'Hide details' : 'Business details', () => setShowDetails(!showDetails), { disabled: false, 'aria-expanded': showDetails })}
         {may && !form && (
           <>
@@ -114,13 +176,10 @@ function Item({ item, section, data, details, busy, run, showToast }) {
         </form>
       )}
 
-      {showDetails && details && (
-        <div style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '10px 12px', marginTop: '8px' }}>
-          {details.fields.map(f => <div key={f.label} style={{ marginBottom: '4px', overflowWrap: 'anywhere' }}><span style={muted}>{f.label}: </span>{f.value}</div>)}
-          <div style={{ ...muted, margin: '6px 0' }}>Not in the portal, ask for these: {details.missing.join(', ')}.</div>
-          <button type="button" className="btn btn-secondary" onClick={() => copyText(details.fields.map(f => `${f.label}: ${f.value}`).join('\n'), showToast, 'the details')}><Copy size={13} /> Copy details</button>
-        </div>
-      )}
+      {showForm && prep?.status === 'ready' && <PreparedForm prep={prep} showToast={showToast} />}
+
+      {showDetails && details && may && <DetailsForm key={details.updated_at || 'new'} details={details} disabled={disabled} showToast={showToast} onSave={(values) => post('details', { details: values }, 'Details saved')} />}
+      {showDetails && details && !may && <div style={panel}>{details.fields.map(f => <div key={f.key} style={{ overflowWrap: 'anywhere' }}><span style={muted}>{f.label}: </span>{f.value}</div>)}</div>}
     </div>
   );
 }
@@ -145,6 +204,14 @@ export default function DirectoryBoard({ showToast, version, onChange }) {
   if (!data || !SECTIONS.some(s => data[s.key].length)) return null;
   const section = SECTIONS.find(s => s.key === tab);
   const items = data[tab];
+  // Ready directories with no form yet, a failed one, or answers from old details, by client.
+  const byClient = new Map();
+  for (const i of data.ready) {
+    if (i.kind !== 'directory' || ['queued', 'running'].includes(i.prep?.status) || (i.prep?.status === 'ready' && !i.prep.stale)) continue;
+    const t = byClient.get(i.client_id) || { client: i.client, count: 0 };
+    byClient.set(i.client_id, { ...t, count: t.count + 1 });
+  }
+  const toPrepare = [...byClient];
   const shown = all ? items : items.slice(0, SHOWN);
 
   return (
@@ -162,6 +229,16 @@ export default function DirectoryBoard({ showToast, version, onChange }) {
           );
         })}
       </div>
+      {tab === 'ready' && data.can_lead && toPrepare.length > 0 && (
+        <div style={{ ...line, marginBottom: '8px' }}>
+          {toPrepare.map(([id, t]) => (
+            <button key={id} type="button" className="btn btn-secondary" disabled={busy !== null} title="Runs on the Mac, next time it is connected"
+              onClick={() => run(`prep-${id}`, () => api('/api/manual-tasks/site-checks/prepare', { method: 'POST', body: JSON.stringify({ client_id: id }) }), 'Waiting for the Mac to prepare them')}>
+              Prepare {t.count} form{t.count === 1 ? '' : 's'} · {t.client}
+            </button>
+          ))}
+        </div>
+      )}
       {!items.length && <p style={{ ...muted, margin: '8px 0 0' }}>{section.empty}</p>}
       {shown.map(i => <Item key={`${tab}-${i.id}`} item={i} section={tab} data={data} details={data.details[i.client_id]} busy={busy} run={run} showToast={showToast} />)}
       {items.length > SHOWN && <button type="button" className="btn btn-secondary" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${items.length}`}</button>}

@@ -107,7 +107,7 @@ export function SiteChecksBar({ data, clientId, isAdmin, canLead, filter, onFilt
           <label style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
             <input type="checkbox" checked={data.mode === 'auto'} disabled={busy}
               onChange={e => { const mode = e.target.checked ? 'auto' : 'manual'; act(() => api('/api/automation/site_checks', { method: 'PUT', body: JSON.stringify({ mode }) }), () => (mode === 'auto' ? 'Nightly checks are on' : 'Nightly checks are off')); }} />
-            Check up to {data.per_run} sites every night, across all clients
+            Check up to {data.per_run} sites and prepare sign-up forms every night, across all clients
           </label>
           <label style={{ display: 'flex', gap: '6px', alignItems: 'center', opacity: canAuto ? 1 : 0.6 }}>
             <input type="checkbox" checked={data.auto_close} disabled={busy || !canAuto}
