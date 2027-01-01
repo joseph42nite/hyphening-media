@@ -179,7 +179,7 @@ describe.skipIf(!browser)('in Chrome', () => {
     expect(r.form_url).toBe(`${base}/add`);
     expect(r.answers).toEqual([{ sel: '#n', label: 'Company name', type: 'text', value: 'Test Co', from: ['business_name'] }]);
     expect(r.missing).toEqual(['Founded', 'Website', 'Country']); // marked as required first; Phone already had a value
-    expect(r.by_hand).toEqual(['Password (make it in the vault)', 'CAPTCHA', 'I accept the terms']);
+    expect(r.by_hand).toEqual(['Password (the portal makes it)', 'CAPTCHA', 'I accept the terms']);
     expect(Buffer.from(r.shot, 'base64')[0]).toBe(0xff);
     expect(posts).toEqual([]);
   }, 30000);
