@@ -8,7 +8,7 @@
  */
 
 import db from '../../database.js';
-import { getMetaAccount, getMetaCampaignMonths } from './metaAdsClient.js';
+import { getMetaAccount, getMetaCampaignMonths, getMetaCampaignStatuses } from './metaAdsClient.js';
 import { accountSharing, dropMovedRows, findUnsorted, nameBelongsTo, saveUnsorted } from './campaignNames.js';
 import { computeAdMetrics } from './metrics.js';
 
@@ -58,6 +58,19 @@ export async function syncMetaClient(clientId, { dryRun = false, monthsBack = 3,
     const notMine = all.filter(r => !nameBelongsTo(client.ads_name_prefix, r.name));
     const unsorted = findUnsorted(all, sharing.clients);
 
+    // Saved campaigns are asked about too: one deleted in Meta stops being listed there.
+    const saved = db.prepare("SELECT external_campaign_id AS id, MAX(platform_status) AS status FROM marketing_ad_campaigns WHERE client_id = ? AND source = 'meta_ads' AND external_campaign_id IS NOT NULL GROUP BY 1").all(clientId);
+    const statuses = new Map(saved.filter(s => s.status).map(s => [s.id, s.status]));
+    let statusError = null;
+    try {
+      for (const [id, s] of await getMetaCampaignStatuses([...mine.map(c => c.campaignId), ...saved.map(s => s.id)])) statuses.set(id, s);
+    } catch (err) {
+      // Only a label: the spend is still worth importing without it.
+      statusError = err.message;
+      console.error(`[META SYNC] ${client.name}: campaign status not read: ${err.message}`);
+    }
+    for (const c of mine) c.status = statuses.get(c.campaignId) || null;
+
     const manualRow = db.prepare(`
       SELECT id, total_ad_spend_inr FROM marketing_ad_campaigns
       WHERE client_id = ? AND platform = 'Meta' AND source = 'manual'
@@ -86,6 +99,7 @@ export async function syncMetaClient(clientId, { dryRun = false, monthsBack = 3,
       skippedManual: plan.skippedManual.length,
       totalSpend: Math.round(mine.reduce((n, c) => n + c.spend, 0)),
       unsorted,
+      statusError,
     };
     if (dryRun) return { ok: true, dryRun: true, ...summary, plan };
 
@@ -114,6 +128,9 @@ export async function syncMetaClient(clientId, { dryRun = false, monthsBack = 3,
         insert.run(clientId, c.month, name, c.spend, c.impressions, c.clicks, m.ctr_pct, m.cpc_inr, c.revenue, c.revenue ? m.roas : null,
           c.campaignId, account.currency, c.leads + c.purchases, c.leads, c.purchases, c.purchaseValue);
       }
+
+      const setStatus = db.prepare("UPDATE marketing_ad_campaigns SET platform_status = ? WHERE client_id = ? AND source = 'meta_ads' AND external_campaign_id = ?");
+      for (const [id, s] of statuses) setStatus.run(s, clientId, id);
 
       saveUnsorted('Meta', client.meta_ads_account_id, unsorted);
       db.prepare(`

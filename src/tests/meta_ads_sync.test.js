@@ -3,14 +3,14 @@ import db from '../../database.js';
 import { syncMetaClient } from '../services/metaAdsSync.js';
 import { syncClient } from '../services/adsSyncWorker.js';
 import { actionValue } from '../services/metaAdsClient.js';
-import { isSalesCampaign, nameBelongsTo, parseCampaignName, allUnsorted } from '../services/campaignNames.js';
+import { isSalesCampaign, nameBelongsTo, parseCampaignName, allUnsorted, withCampaignStatus } from '../services/campaignNames.js';
 import adsRouter from '../routes/ads.js';
 import { buildFactPack, currentMonth } from '../services/adsFacts.js';
 
 const TOKEN = 'test-meta-token';
 const ACCOUNT = '999000111';
 const month = currentMonth();
-let muse, hyph, calls, pages, account;
+let muse, hyph, calls, pages, account, statuses;
 
 const row = (id, name, spend, extra = {}) => ({
   campaign_id: id, campaign_name: name, spend: String(spend), impressions: '1000', inline_link_clicks: '50', date_start: `${month}-01`, ...extra,
@@ -28,6 +28,7 @@ beforeEach(() => {
   hyph = addClient('T Hyph', 'Hyphening', 0);
   process.env.META_ADS_ACCESS_TOKEN = TOKEN;
   calls = [];
+  statuses = { 11: 'ACTIVE', 12: 'DELETED' };
   account = { account_id: ACCOUNT, name: 'Shared', currency: 'INR', timezone_name: 'Asia/Kolkata' };
   pages = [{ data: [
     row('11', 'Muse-ing | Anish Ahuja | Booking | Jan 2027', 3000, { actions: [{ action_type: 'lead', value: '6' }, { action_type: 'offsite_conversion.fb_pixel_lead', value: '6' }] }),
@@ -40,6 +41,11 @@ beforeEach(() => {
   ] }];
   vi.stubGlobal('fetch', vi.fn(async (url, opts) => {
     calls.push({ url: String(url), opts });
+    const ids = new URL(url).searchParams.get('ids')?.split(',');
+    if (ids) {
+      if (ids.some(id => !statuses[id])) return reply({ error: { code: 100, message: 'Unsupported get request' } }, 400);
+      return reply(Object.fromEntries(ids.map(id => [id, { id, effective_status: statuses[id] }])));
+    }
     if (!String(url).includes('/insights')) return reply(account);
     const after = new URL(url).searchParams.get('after');
     return reply(pages[after ? Number(after) : 0]);
@@ -75,7 +81,7 @@ describe('Meta sync', () => {
 
   it('only reads, and never puts the token in an address', async () => {
     await syncMetaClient(muse);
-    expect(calls.length).toBe(2);
+    expect(calls.length).toBe(3);
     for (const c of calls) {
       expect(c.opts.method ?? 'GET').toBe('GET');
       expect(c.url).not.toContain(TOKEN);
@@ -162,6 +168,55 @@ describe('Meta sync', () => {
     expect(r.message).toMatch(/Meta rejected the token/);
     expect(r.message).not.toContain(TOKEN);
     expect(db.prepare('SELECT meta_last_sync_error AS e FROM crm_clients WHERE id = ?').get(muse).e).toBe(r.message);
+  });
+});
+
+describe('campaign status', () => {
+  const saved = () => Object.fromEntries(rowsOf(muse).map(x => [x.external_campaign_id, x.platform_status]));
+
+  it('marks a deleted campaign in the preview and keeps its spend', async () => {
+    const r = await syncMetaClient(muse, { dryRun: true });
+    expect(Object.fromEntries(r.plan.insert.map(c => [c.campaignId, c.status]))).toEqual({ 11: 'ACTIVE', 12: 'DELETED' });
+    expect(r.totalSpend).toBe(5000);
+    await syncMetaClient(muse);
+    expect(saved()).toEqual({ 11: 'ACTIVE', 12: 'DELETED' });
+  });
+
+  it('marks a saved campaign that Meta no longer lists', async () => {
+    statuses[12] = 'ACTIVE';
+    await syncMetaClient(muse);
+    statuses[12] = 'DELETED';
+    pages[0].data.splice(1, 1);
+    await syncMetaClient(muse);
+    expect(saved()).toEqual({ 11: 'ACTIVE', 12: 'DELETED' });
+    expect(rowsOf(muse)[1].total_ad_spend_inr).toBe(2000);
+  });
+
+  it("doesn't call a campaign deleted because its ID can't be read", async () => {
+    delete statuses[12];
+    expect((await syncMetaClient(muse)).statusError).toBe(null);
+    expect(saved()).toEqual({ 11: 'ACTIVE', 12: null });
+  });
+
+  it('still imports, and keeps the last known status, when the check fails', async () => {
+    await syncMetaClient(muse);
+    const real = fetch;
+    vi.stubGlobal('fetch', async (url, o) => String(url).includes('ids=') ? reply({ error: { code: 17, message: 'slow down' } }, 400) : real(url, o));
+    pages[0].data[1].spend = '2100';
+    const r = await syncMetaClient(muse);
+    expect(r).toMatchObject({ ok: true, toUpdate: 2 });
+    expect(r.statusError).toMatch(/limiting requests/);
+    expect(saved()).toEqual({ 11: 'ACTIVE', 12: 'DELETED' });
+  });
+
+  it('labels an artist or gig only when all its campaigns agree', async () => {
+    await syncMetaClient(muse);
+    const label = () => withCampaignStatus(muse, month, [{ subject: 'Rangmanch', goal: 'Tickets' }])[0].status;
+    expect(label()).toBe('DELETED');
+    pages[0].data.push(row('15', 'Muse-ing | Rangmanch | Tickets | Jan 2027', 10));
+    statuses[15] = 'ACTIVE';
+    await syncMetaClient(muse);
+    expect(label()).toBe(null);
   });
 });
 

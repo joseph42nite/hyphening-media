@@ -24,7 +24,7 @@ import { syncClient, syncAllClients } from '../services/adsSyncWorker.js';
 import { syncMetaClient } from '../services/metaAdsSync.js';
 import { metaConfigured } from '../services/metaAdsClient.js';
 import { importMetaLeads, metaLeadsState, setMetaLeadsAuto } from '../services/metaLeads.js';
-import { allUnsorted, showsUnsorted } from '../services/campaignNames.js';
+import { allUnsorted, showsUnsorted, withCampaignStatus } from '../services/campaignNames.js';
 import { getMode, setMode, MODES } from '../services/automationMode.js';
 
 // Each agent owns one score column; the rest read the fallback. Same shape as
@@ -221,7 +221,7 @@ router.get('/:id/ads/agents/status', (req, res) => {
       metaLeads: metaLeadsState(clientId),
       namePrefix: syncState?.ads_name_prefix || null,
       // Per artist or gig, and what nobody claimed in a shared account.
-      byName: pack.sections.spend?.by_name || [],
+      byName: withCampaignStatus(clientId, pack.focus_month, pack.sections.spend?.by_name || []),
       unsortedCampaigns: ['admin', 'super_admin'].includes(req.user?.role) && showsUnsorted(clientId) ? allUnsorted() : [],
       focusMonth: pack.focus_month,
       monthsAvailable: pack.sections.spend?.months_available || [],

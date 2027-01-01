@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Plus, RefreshCw } from 'lucide-react';
 import { authFetch } from '../../api.js';
+import CampaignStatus from './CampaignStatus.jsx';
 import ContentModal from './ContentModal.jsx';
 import { CONTENT_FORM_DEFAULTS, buildContentPayload, buildContentFormState, formatWatchSeconds } from './contentFormHelper.js';
 
@@ -969,7 +970,7 @@ export default function MarketingDataTab({
                   adCampaigns.map(ad => (
                     <tr key={ad.id}>
                       <td><span className="badge badge-success">{ad.platform}</span></td>
-                      <td style={{ fontWeight: '500' }}>{ad.ad_campaign_name}</td>
+                      <td style={{ fontWeight: '500' }}>{ad.ad_campaign_name}<CampaignStatus status={ad.platform_status} /></td>
                       <td>{ad.leads}</td>
                       <td style={{ fontWeight: '600', color: 'var(--text-primary)' }}>{ad.actual_leads ?? 0}</td>
                       <td style={{ fontWeight: 'bold', color: 'var(--success)' }}>{ad.actual_qualified_leads ?? 0}</td>

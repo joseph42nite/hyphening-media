@@ -10,6 +10,7 @@ import SiteChangesPanel from './SiteChangesPanel.jsx';
 import ScoreTrend from './ScoreTrend.jsx';
 import PluginVersionsPanel from './PluginVersionsPanel.jsx';
 import FleetModeToggle from './FleetModeToggle.jsx';
+import CampaignStatus from './CampaignStatus.jsx';
 
 const IN_FLIGHT = ['queued', 'running'];
 
@@ -973,6 +974,12 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
 
           <UnsortedCampaigns rows={(syncPlan.unsorted || []).map(u => ({ ...u, platform: syncPlan.platform || 'Google' }))} />
 
+          {syncPlan.statusError && (
+            <div style={{ fontSize: '0.78rem', color: '#fbbf24', marginBottom: 12, lineHeight: 1.5 }}>
+              Couldn't check which campaigns are deleted or off, so those labels may be missing or out of date. Spend is not affected.
+            </div>
+          )}
+
           {syncPlan.skippedManual > 0 && (
             <div style={{ fontSize: '0.78rem', color: '#fbbf24', marginBottom: 12, lineHeight: 1.5 }}>
               Some months already hold rows entered by hand. Those are never overwritten — delete the
@@ -992,6 +999,7 @@ export default function AdsMonitorTab({ auth, clients, showToast }) {
                 <span style={{ width: 62 }}>{c.platform}</span>
                 <span style={{ width: 78, textAlign: 'right' }}>{inr(Math.round(c.spend))}</span>
                 <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</span>
+                <CampaignStatus status={c.status} />
               </div>
             ))}
           </div>
@@ -1101,7 +1109,7 @@ function NamedResults({ rows, month }) {
           <tbody>
             {rows.map(r => (
               <tr key={`${r.subject}|${r.goal}`} style={{ borderTop: '1px solid rgba(223, 231, 224, 0.08)' }}>
-                <td style={{ ...cell, textAlign: 'left', whiteSpace: 'normal', fontWeight: 600 }}>{r.subject || 'No name given'}</td>
+                <td style={{ ...cell, textAlign: 'left', whiteSpace: 'normal', fontWeight: 600 }}>{r.subject || 'No name given'}<CampaignStatus status={r.status} /></td>
                 <td style={{ ...cell, textAlign: 'left' }}>{r.goal || '—'}</td>
                 <td style={cell}>{inr(r.spend_inr)}</td>
                 <td style={cell}>{num(r.clicks)}</td>
