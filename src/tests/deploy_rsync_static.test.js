@@ -245,9 +245,53 @@ describe('ssh_rsync_static deploy', { timeout: 120000 }, () => {
 });
 
 describe('install instead of linking node_modules', () => {
+  const logRoot = path.join(tmp, 'install-logs');
+  const quick = { logRoot, timeoutMs: 20000, stallMs: 1000, checkMs: 200 };
+  const worktree = (script) => {
+    const wt = fs.mkdtempSync(path.join(tmp, 'install-'));
+    fs.writeFileSync(path.join(wt, 'install.mjs'), `import fs from 'fs';
+      const runs = fs.existsSync('runs') ? Number(fs.readFileSync('runs', 'utf8')) + 1 : 1;
+      fs.writeFileSync('runs', String(runs));
+      ${script}`);
+    return { wt, runs: () => Number(fs.readFileSync(path.join(wt, 'runs'), 'utf8')) };
+  };
+  const install = ['node install.mjs'];
+  const hang = "fs.writeFileSync(process.env.npm_config_logs_dir + '/debug.log', 'stuck here'); setTimeout(() => {}, 15000);";
+
+  it('ends a stalled install, clears it, tries once more and keeps the log', async () => {
+    fs.rmSync(logRoot, { recursive: true, force: true });
+    const { wt, runs } = worktree(`if (runs === 1) { fs.mkdirSync('node_modules/half', { recursive: true }); ${hang} }
+      else fs.mkdirSync('node_modules/pkg', { recursive: true });`);
+    expect(await prepareWorktree(repo, wt, { install }, quick)).toEqual([]);
+    expect(runs()).toBe(2);
+    expect(fs.readdirSync(path.join(wt, 'node_modules'))).toEqual(['pkg']);
+    const kept = fs.readdirSync(logRoot);
+    expect(kept).toHaveLength(1);
+    expect(fs.readFileSync(path.join(logRoot, kept[0], 'debug.log'), 'utf8')).toBe('stuck here');
+  }, 20000);
+
+  it('gives up after the second stall and says where the log is', async () => {
+    const { wt, runs } = worktree(hang);
+    await expect(prepareWorktree(repo, wt, { install }, quick)).rejects.toThrow(/stalled: no progress.*npm log: .*install-logs.*second try/s);
+    expect(runs()).toBe(2);
+  }, 20000);
+
+  it('does not repeat an install that fails by itself', async () => {
+    const { wt, runs } = worktree('process.exit(3);');
+    await expect(prepareWorktree(repo, wt, { install }, quick)).rejects.toThrow(/install "node install.mjs" failed/);
+    expect(runs()).toBe(1);
+  });
+
+  it('leaves a slow install that keeps moving alone', async () => {
+    const { wt, runs } = worktree(`let n = 0; const t = setInterval(() => {
+      fs.appendFileSync(process.env.npm_config_logs_dir + '/debug.log', 'line'); if (++n === 25) clearInterval(t); }, 100);`);
+    expect(await prepareWorktree(repo, wt, { install }, quick)).toEqual([]);
+    expect(runs()).toBe(1);
+  }, 20000);
+
   it('runs the install commands in the worktree and links nothing', async () => {
     const wt = fs.mkdtempSync(path.join(tmp, 'install-'));
-    const linked = await prepareWorktree(repo, wt, { install: ["node -e \"require('fs').mkdirSync('node_modules/pkg', { recursive: true })\""] });
+    const linked = await prepareWorktree(repo, wt, { install: ["node -e \"require('fs').mkdirSync('node_modules/pkg', { recursive: true })\""] }, quick);
     expect(linked).toEqual([]);
     expect(fs.lstatSync(path.join(wt, 'node_modules')).isSymbolicLink()).toBe(false);
     expect(fs.existsSync(path.join(wt, 'node_modules', 'pkg'))).toBe(true);
@@ -255,7 +299,7 @@ describe('install instead of linking node_modules', () => {
 
   it('throws with the command when an install fails', async () => {
     const wt = fs.mkdtempSync(path.join(tmp, 'install-'));
-    await expect(prepareWorktree(repo, wt, { install: ['exit 3'] })).rejects.toThrow(/install "exit 3" failed/);
+    await expect(prepareWorktree(repo, wt, { install: ['exit 3'] }, quick)).rejects.toThrow(/install "exit 3" failed/);
   });
 
   it('is validated as a list of commands', () => {
