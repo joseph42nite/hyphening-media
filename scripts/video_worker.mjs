@@ -8,8 +8,9 @@
  *           in the brand's font -> the finished
  *           video on this Mac; a small preview and a picture per line go to the
  *           website for approval.
- *   export  after approval: the finished video and a zip for Premiere Pro go to the
- *           website for the editor. Nothing is rendered again.
+ *   export  after approval: the finished video and a zip for Premiere Pro go to
+ *           Google Drive (lib/driveFolder.mjs); the website gets only the links.
+ *           Nothing is rendered again.
  *
  * Footage arrives in full colour: nothing is graded and faces and skin are never
  * retouched. The picture is only turned upright, cropped and zoomed. Nothing is posted anywhere.
@@ -31,6 +32,7 @@ import { fileURLToPath } from 'url';
 import { hook } from './lib/hook.mjs';
 import { run, runClaude, jsonBetweenTags, tail } from './lib/proc.mjs';
 import { listVideos, download } from './lib/drive.mjs';
+import { checkDrive, saveToDrive } from './lib/driveFolder.mjs';
 import * as plan from './lib/videoPlan.mjs';
 import { W, H, layOut, captionGroups, captionPage, srt, premiereXml } from './lib/videoOutputs.mjs';
 
@@ -414,6 +416,8 @@ async function cut(job, brand, dir, log) {
   write(path.join(out, 'cut.json'), { title: job.title, fps, frames: timeline.frames, tail: tailFrames, media, segments: timeline.segments, groups, zoom, final: path.basename(final), tweaks, warnings, notes });
   for (const f of ['preview.mp4', ...scenes.map((s) => s.file)]) await send(job, path.join(review, f), f);
   for (const p of parts) fs.rmSync(p, { force: true });
+  // Better to hear it now than after approving, when the preview is gone.
+  await checkDrive().catch((err) => warnings.unshift(`Approve only once Google Drive is ready. ${err.message}`));
   return { duration: made.seconds, footage_seconds: Math.round(before), preview: 'preview.mp4', scenes, warnings, notes };
 }
 
@@ -437,6 +441,7 @@ The sequence is ${W} x ${H} at ${c.fps} frames a second. The colours are as film
 async function exportVideo(job, brand, dir, log) {
   const out = path.join(dir, `version-${job.revision}`);
   if (!fs.existsSync(path.join(out, 'cut.json'))) throw new Error(`The approved version is no longer on the Mac: ${out}`);
+  const reels = await checkDrive();
   const c = read(path.join(out, 'cut.json'));
   const layer = { file: 'media/captions.mov', frames: c.frames + c.tail };
   write(path.join(out, 'timeline.xml'), premiereXml({ title: c.title, fps: c.fps, clips: c.media, segments: c.segments, frames: c.frames, tail: c.tail, overlay: layer, zoom: c.zoom }));
@@ -446,13 +451,15 @@ async function exportVideo(job, brand, dir, log) {
   const zip = path.join(dir, `${slug(c.title)}-premiere.zip`);
   fs.rmSync(zip, { force: true });
   await exec('zip', ['-q', '-r', '-1', zip, 'timeline.xml', 'captions.srt', 'READ ME.txt', 'media', 'brand'], { cwd: out });
-  const files = [path.join(out, c.final), zip];
-  await log(`Sending ${(files.reduce((n, f) => n + fs.statSync(f).size, 0) / 1e6).toFixed(0)} MB to the website.`);
-  for (const f of files) await send(job, f, path.basename(f));
+  // The version is in the name, so a later version never replaces one the editor is using.
+  const files = [{ from: path.join(out, c.final), name: `${slug(c.title)}-v${job.revision}.mp4` }, { from: zip, name: `${slug(c.title)}-premiere-v${job.revision}.zip` }];
+  await log(`Saving ${(files.reduce((n, f) => n + fs.statSync(f.from).size, 0) / 1e6).toFixed(0)} MB to Google Drive.`);
+  const saved = await saveToDrive(files, { client: job.client.name, title: c.title }, reels);
+  fs.rmSync(zip, { force: true }); // everything in it is still in the version's folder
   // The versions that were sent back, and working files: a later change makes them again from the footage.
   for (const d of fs.readdirSync(dir)) if (/^version-\d+$/.test(d) && d !== `version-${job.revision}`) fs.rmSync(path.join(dir, d), { recursive: true, force: true });
   fs.rmSync(path.join(dir, 'work'), { recursive: true, force: true });
-  return files.map((f) => path.basename(f));
+  return saved;
 }
 
 /** One file to the website, in pieces small enough for the signed channel. */

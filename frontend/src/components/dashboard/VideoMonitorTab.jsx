@@ -1,14 +1,14 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Check, Download, Play, RotateCcw } from 'lucide-react';
+import { Check, ExternalLink, Play, RotateCcw } from 'lucide-react';
 import FleetModeToggle from './FleetModeToggle.jsx';
-import { API_BASE, openDownload } from '../../api.js';
+import { API_BASE } from '../../api.js';
 import { api, card, muted, label } from './blogMonitorShared.js';
 
 /**
  * Content → Video Monitor: every approved reel script with its video. Attach the
  * footage; the Mac cuts it overnight; approve it here in the morning, from a
- * preview and a picture per line; then download the finished video and the
- * Premiere Pro package. `focus` ({ client_id }) opens it on one client (Today).
+ * preview and a picture per line; then open the finished video and the
+ * Premiere Pro package in Google Drive. `focus` ({ client_id }) opens it on one client (Today).
  * Server side: src/routes/videoEdits.js. The editing: scripts/video_worker.mjs.
  */
 const STATUS = {
@@ -27,7 +27,6 @@ const BUSY = ['queued', 'running', 'approved', 'exporting'];
 const statusOf = (v) => v.edit?.status || 'none';
 const send = (path, body, method = 'POST') => api(path, { method, body: JSON.stringify(body || {}) });
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-const day = (s) => new Date(`${s.replace(' ', 'T')}Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 const small = { padding: '6px 14px', fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '6px' };
 const warnBox = { border: '1px solid #facc15', borderRadius: '8px', padding: '10px 12px', fontSize: '0.83rem', color: '#fde68a', textAlign: 'left' };
 
@@ -88,7 +87,7 @@ function Footage({ v, act, busy, onDone }) {
   );
 }
 
-function VideoCard({ v, role, act, busy, keepDays }) {
+function VideoCard({ v, role, act, busy }) {
   const { edit } = v;
   const status = statusOf(v);
   const [changing, setChanging] = useState(false);
@@ -108,16 +107,16 @@ function VideoCard({ v, role, act, busy, keepDays }) {
       {v.script_changed && !['none', 'ready'].includes(status) && <div style={warnBox}>The script was edited after this version was cut, so the two may not match.</div>}
       {status === 'review' && <Review key={edit.revision} v={v} canApprove={role.admin} canEdit={canEdit} act={act} busy={busy} />}
       {status === 'failed' && <div role="alert" style={{ ...warnBox, borderColor: '#f87171', color: '#fca5a5', overflowWrap: 'anywhere' }}>{edit.error}</div>}
-      {status === 'done' && (edit.files ? (
+      {status === 'done' && (
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-          {edit.files.map((f) => (
-            <button key={f.name} className="btn btn-secondary" style={small} onClick={() => openDownload(`/api/video-edits/${edit.id}/files/${f.name}?download=1`)}>
-              <Download size={14} /> {f.name.endsWith('.zip') ? 'For Premiere Pro' : 'Finished video'} ({Math.max(1, Math.round(f.bytes / 1e6))} MB)
-            </button>
+          {(edit.files || []).map((f) => (
+            <a key={f.name} className="btn btn-secondary" style={small} href={f.link} target="_blank" rel="noopener noreferrer">
+              <ExternalLink size={14} /> {f.name.endsWith('.zip') ? 'For Premiere Pro' : 'Finished video'} ({Math.max(1, Math.round(f.bytes / 1e6))} MB)
+            </a>
           ))}
-          <span style={muted}>Here until {day(edit.files_expire_at)}</span>
+          <span style={muted}>In Google Drive</span>
         </div>
-      ) : <div style={muted}>The downloads were removed (after {keepDays} days, or sooner if the website needed the space). The Mac still has them{edit.mac_folder ? ` in ${edit.mac_folder}` : ''}.</div>)}
+      )}
 
       {edit?.change_notes?.length > 0 && status !== 'done' && (
         <div style={{ ...muted, textAlign: 'left' }}>{edit.change_notes.map((n) => <div key={n.at}>Asked after version {n.revision}: {n.note}</div>)}</div>
@@ -213,7 +212,7 @@ export default function VideoMonitorTab({ auth, showToast, focus, fetchTabCounts
         return rows.length > 0 && (
           <section key={title}>
             <h3 style={{ fontSize: '0.95rem', fontWeight: 800, margin: '0 0 10px', textAlign: 'left' }}>{title} ({rows.length})</h3>
-            {rows.map((v) => <VideoCard key={v.script_id} v={v} role={role} busy={busy === v.script_id} keepDays={data.keep_days} act={(fn, done) => act(v.script_id, fn, done)} />)}
+            {rows.map((v) => <VideoCard key={v.script_id} v={v} role={role} busy={busy === v.script_id} act={(fn, done) => act(v.script_id, fn, done)} />)}
           </section>
         );
       })}

@@ -144,17 +144,12 @@ describe('from footage to finished files', () => {
     job = claim(id);
     expect(job.step).toBe('export');
     expect(v.finishVideoExport({ edit_id: id, worker_id: W, files: ['a.zip'] }).success).toBe(false);
-    send(id, 'a.zip', 'zip');
-    expect(v.finishVideoExport({ edit_id: id, worker_id: W, files: ['a.zip'] }).success).toBe(true);
-    expect(v.getVideo(id).edit.files).toEqual([{ name: 'a.zip', bytes: 3 }]);
-  });
-
-  it('deletes finished files after their week', () => {
-    expect(v.deleteExpiredFiles()).toBe(0);
-    db.prepare("UPDATE video_edits SET files_expire_at = datetime('now', '-1 minute') WHERE id = ?").run(id);
-    expect(v.deleteExpiredFiles()).toBe(1);
+    expect(send(id, 'a.zip', 'zip').success).toBe(false); // full files never come to the website
+    const file = { name: 'a.zip', bytes: 3, link: 'https://drive.google.com/file/d/abc/view' };
+    expect(v.finishVideoExport({ edit_id: id, worker_id: W, files: [{ ...file, link: 'javascript:alert(1)' }] }).success).toBe(false);
+    expect(v.finishVideoExport({ edit_id: id, worker_id: W, files: [file] }).success).toBe(true);
+    expect(v.getVideo(id).edit.files).toEqual([file]);
     expect(fs.existsSync(v.folderOf(id))).toBe(false);
-    expect(v.getVideo(id).edit.files).toBeNull();
   });
 });
 
@@ -183,18 +178,6 @@ describe('files from the Mac', () => {
     v.failStaleVideos();
     expect(v.getVideoRow(id)).toMatchObject({ status: 'failed', failed_step: 'cut' });
   });
-});
-
-it('gives up the oldest downloads when the disk runs low, never the one being sent', () => {
-  db.prepare('DELETE FROM video_edits').run();
-  const done = (days) => { const id = ready(); db.prepare("UPDATE video_edits SET status = 'done', files_json = '[]', files_expire_at = datetime('now', ?) WHERE id = ?").run(`+${days} days`, id); return id; };
-  const newer = done(6); const older = done(1); const sending = done(0);
-  const answers = [0, v.MIN_FREE_BYTES];
-  expect(v.makeRoom(sending, () => answers.shift())).toBe(true);
-  expect(v.getVideoRow(older).files_json).toBe(null);
-  expect(v.getVideoRow(newer).files_json).toBe('[]');
-  expect(v.makeRoom(sending, () => 0)).toBe(false);
-  expect(v.getVideoRow(sending).files_json).toBe('[]');
 });
 
 describe('the night', () => {

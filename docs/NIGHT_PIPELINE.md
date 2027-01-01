@@ -50,12 +50,15 @@ Video Monitor (`/dashboard?page=videos`) turns an approved script and its raw fo
 2. `scripts/video_worker.mjs` listens with TinyASR, matches the best take of each script line, cuts pauses, restarts and
    anything not in the script, adds captions in the client's font and the end card, and sends a small preview and one picture per line.
    Captions show what was said, even where it differs from the script; the script only corrects spelling. Differences are listed for the check.
-   The full-size video never leaves the Mac until it is approved. Footage must arrive in full colour: nothing is graded.
+   The full-size video stays on the Mac until it is approved. Footage must arrive in full colour: nothing is graded.
 3. An admin approves it or asks for changes in plain words. Approval deletes the preview and pictures from the website.
    The finished video stays on the Mac.
-4. The worker then uploads the final MP4 and a Premiere Pro package (zip: timeline XML, trimmed clips, caption layer, sound, SRT)
-   for the editor, who needs no access to the Mac or to Claude. Those downloads are deleted from the website after 7 days,
-   or sooner if the server has under 800 MB free (it shares the disk with the database).
+4. The worker then saves the final MP4 and a Premiere Pro package (zip: timeline XML, trimmed clips, caption layer, sound, SRT)
+   in Google Drive, `Hyphening Reels/<client>/<title>/`, and the page links to them. The editor needs no access to the Mac or
+   to Claude. Full-size video never touches the server.
+
+Once, on the Mac: Google Drive for desktop, signed in, with a `Hyphening Reels` folder in My Drive, shared with the editor and
+(as Viewer) with the service account, which finds the links. Until then a cut still works, and its card says what is missing.
 
 A client needs a brand look once: a folder in `video-brands/` (`brand.json`, logo, fonts), then **Brand look** on the page.
 The Mac needs ffmpeg, TinyASR, numpy for `/usr/bin/python3`, Node 22+ in nvm and the Xcode command line tools (face check).
