@@ -23,6 +23,8 @@ export { splitTax };
 
 /** Clients that can be billed: active ones; a past client is not. */
 export const BILLABLE_CLIENT_SQL = "c.is_active = 1";
+/** Where an invoice not raised here came from. */
+export const SOURCE_NAME = { zoho: 'Zoho', 'muse-ing': 'Muse-ing' };
 export const OPEN_STATUSES = ['sent', 'partially_paid'];
 const CYCLE_MONTHS = { monthly: 1, quarterly: 3, one_off: null };
 
@@ -47,6 +49,22 @@ export function getSettings(db, today = todayIST()) {
     // Where the numbering stands this year: the last number given, and the next invoice's.
     numbering: { year: year.text, last_no: last, next_invoice_no: formatInvoiceNumber(row, year.text, last + 1) },
   };
+}
+
+/** Take the next invoice number of a date's year. Callers hold a write transaction, so no number is given twice. */
+export function nextInvoiceNumber(db, settings, date) {
+  const year = numberingYear(settings, date);
+  const nextNo = db.prepare(`
+    INSERT INTO invoice_counters (fy, last_no) VALUES (?, 1)
+    ON CONFLICT(fy) DO UPDATE SET last_no = last_no + 1
+    RETURNING last_no
+  `);
+  // A number already on an invoice (one imported, say) is passed over, never given twice.
+  for (let tries = 0; tries <= 1000; tries++) {
+    const candidate = formatInvoiceNumber(settings, year.text, nextNo.get(year.key).last_no);
+    if (!db.prepare('SELECT 1 FROM invoices WHERE invoice_no = ?').get(candidate)) return candidate;
+  }
+  throw new AccountsError('Could not find a free invoice number: check the numbering in Setup.', 409);
 }
 
 /** The last number given in a numbering year, 0 if none yet. */
@@ -778,18 +796,7 @@ export function approveInvoice(db, id, { userId = null, message = null, dueOn = 
     if (inv.invoice_no && inv.issued_on && numberingYear(settings, inv.issued_on).key !== year.key) {
       throw new AccountsError(`${inv.invoice_no} belongs to last year's numbering. Void this draft and make a new invoice.`, 409);
     }
-    const nextNo = db.prepare(`
-      INSERT INTO invoice_counters (fy, last_no) VALUES (?, 1)
-      ON CONFLICT(fy) DO UPDATE SET last_no = last_no + 1
-      RETURNING last_no
-    `);
-    // A number already on an invoice (one imported, say) is passed over, never given twice.
-    let invoiceNo = inv.invoice_no;
-    for (let tries = 0; !invoiceNo; tries++) {
-      const candidate = formatInvoiceNumber(settings, year.text, nextNo.get(year.key).last_no);
-      if (!db.prepare('SELECT 1 FROM invoices WHERE invoice_no = ?').get(candidate)) invoiceNo = candidate;
-      if (tries > 1000) throw new AccountsError('Could not find a free invoice number: check the numbering in Setup.', 409);
-    }
+    const invoiceNo = inv.invoice_no || nextInvoiceNumber(db, settings, today);
     const changed = db.prepare(`
       UPDATE invoices SET invoice_no = ?, status = 'sent', issued_on = ?, due_on = ?, message = ?,
         supplier = ?, bill_to = ?, approved_by = ?, updated_at = datetime('now')
@@ -812,7 +819,7 @@ export function approveInvoice(db, id, { userId = null, message = null, dueOn = 
 export function unapproveInvoice(db, id) {
   const run = db.transaction(() => {
     const inv = getInvoice(db, id);
-    if (inv.source) throw new AccountsError('This invoice was brought in from Zoho, where it was sent. It cannot be unapproved.', 409);
+    if (inv.source) throw new AccountsError(`This invoice was brought in from ${SOURCE_NAME[inv.source]}, where it was sent. It cannot be unapproved.`, 409);
     if (inv.status === 'draft') throw new AccountsError('This invoice is already a draft.', 409);
     if (inv.status !== 'sent' || inv.amount_paid_paise > 0 || inv.adjusted_paise > 0) {
       throw new AccountsError('Only an unpaid invoice can be unapproved. Unmatch its payments first.', 409);

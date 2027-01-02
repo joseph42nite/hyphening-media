@@ -6,7 +6,8 @@
  * Every invoice keeps its own number, date, lines, discount and parties. Its
  * figures are worked out here the same way as any invoice (lines.js) and must
  * come to exactly what the original says, to the paisa, or nothing at all is
- * written. An imported invoice is marked source = 'zoho' and is never emailed.
+ * written. An imported invoice is marked with its source and is never emailed.
+ * Muse-ing's invoices come in the same way (museing.js).
  *
  * The input (JSON, made from the original PDFs):
  * {
@@ -38,7 +39,7 @@ const summaryOf = (lines) => {
  * not add up, before anything is written.
  */
 export function importInvoices(db, data, { apply = false } = {}) {
-  if (data?.source !== 'zoho') throw new AccountsError('Only invoices from Zoho can be imported.');
+  if (!['zoho', 'muse-ing'].includes(data?.source)) throw new AccountsError('Only invoices from Zoho or Muse-ing can be imported.');
   const supplier = data.supplier || {};
   const supplierState = gstinState(supplier.tax_id);
   if (!supplier.name || !supplierState) throw new AccountsError('The supplier needs a name and a GSTIN.');
@@ -67,7 +68,7 @@ export function importInvoices(db, data, { apply = false } = {}) {
         gross_paise, discount_bp, discount_fixed_paise, discount_paise, subtotal_paise, tax_percent_bp, tax_kind, tax_paise,
         cgst_paise, sgst_paise, igst_paise, total_paise, tds_bp, tds_paise, place_of_supply,
         amount_paid_paise, issued_on, due_on, message, supplier, bill_to, sent_to, paid_at, paid_note, source)
-      VALUES (?, ?, ?, ?, NULL, NULL, ?, 'INR', ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, 'zoho')
+      VALUES (?, ?, ?, ?, NULL, NULL, ?, 'INR', ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?)
     `);
     const insLine = db.prepare(`INSERT INTO invoice_lines (invoice_id, position, service_id, name, description, sac_code, qty_x100, rate_paise, gst_bp,
       gross_paise, discount_paise, taxable_paise, cgst_paise, sgst_paise, igst_paise, total_paise)
@@ -107,7 +108,7 @@ export function importInvoices(db, data, { apply = false } = {}) {
           c.gross_paise, c.discount_fixed_paise, c.discount_paise, c.subtotal_paise, c.tax_percent_bp, c.tax_kind, c.tax_paise,
           c.cgst_paise, c.sgst_paise, c.igst_paise, c.total_paise, inv.place_of_supply,
           paidOn ? c.total_paise : 0, issued, due, inv.notes || null, JSON.stringify(supplier), JSON.stringify(billTo),
-          paidOn, paidOn ? inv.paid.note || null : null).lastInsertRowid);
+          paidOn, paidOn ? inv.paid.note || null : null, data.source).lastInsertRowid);
         for (const l of c.lines) {
           insLine.run(id, l.position, l.name, l.description || null, l.sac_code || null, l.qty_x100, l.rate_paise, l.gst_bp,
             l.gross_paise, l.discount_paise, l.taxable_paise, l.cgst_paise, l.sgst_paise, l.igst_paise, l.total_paise);
@@ -129,6 +130,7 @@ export function importInvoices(db, data, { apply = false } = {}) {
       }
     }
   });
+  // Inside a caller's transaction this is a savepoint.
   run.immediate();
   return report;
 }

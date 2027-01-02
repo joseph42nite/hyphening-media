@@ -11,7 +11,8 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import db from '../../database.js';
 import { verifyPdfLink } from '../services/accounts/links.js';
-import { invoiceModel, renderInvoicePdf, invoiceFilename } from '../services/accounts/invoicePdf.js';
+import { invoiceFilename } from '../services/accounts/invoicePdf.js';
+import { invoicePdf } from '../services/accounts/museing.js';
 
 const router = Router();
 
@@ -26,7 +27,7 @@ router.get('/:id/pdf', async (req, res) => {
     if (!inv || !verifyPdfLink(inv, req.query.e, req.query.s)) {
       return res.status(404).type('text/plain').send('This link has expired or is not valid. Please ask us for a new one.');
     }
-    const pdf = await renderInvoicePdf(invoiceModel(db, inv));
+    const pdf = await invoicePdf(db, inv);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="${invoiceFilename(inv, inv.client_name)}"`);
     res.setHeader('Cache-Control', 'private, no-store');

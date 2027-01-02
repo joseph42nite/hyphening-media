@@ -66,7 +66,8 @@ import { logAction } from '../services/auditLogger.js';
 import { invoiceMailStatus } from '../services/accounts/invoiceMail.js';
 import { isMailing, mailInvoice } from '../services/accounts/send.js';
 import * as billing from '../services/accounts/billing.js';
-import { invoiceModel, renderInvoicePdf, invoiceFilename } from '../services/accounts/invoicePdf.js';
+import { invoiceFilename } from '../services/accounts/invoicePdf.js';
+import { invoicePdf } from '../services/accounts/museing.js';
 import { signedPdfPath, LINK_DAYS } from '../services/accounts/links.js';
 import { importStatement } from '../services/accounts/statements.js';
 import { markEmptyMonths, unmarkEmptyMonths } from '../services/accounts/statementsDue.js';
@@ -315,7 +316,7 @@ router.post('/invoices/:id/void', handle((req) => {
 
 router.get('/invoices/:id/pdf', handle(async (req, res) => {
   const inv = billing.getInvoice(db, id(req.params.id));
-  const pdf = await renderInvoicePdf(invoiceModel(db, inv));
+  const pdf = await invoicePdf(db, inv);
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `${req.query.inline ? 'inline' : 'attachment'}; filename="${invoiceFilename(inv, inv.client_name)}"`);
   res.setHeader('Cache-Control', 'no-store');

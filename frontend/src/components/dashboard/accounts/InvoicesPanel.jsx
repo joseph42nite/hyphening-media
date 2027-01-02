@@ -244,6 +244,7 @@ function InvoiceDetail({ invoiceId, onChanged, onClose, showToast, mail, overvie
         {inv.reminded_at && <span>Last reminder {day(inv.reminded_at)}</span>}
         {inv.send_error && <span style={{ color: '#fbbf24' }}>Last send failed: {inv.send_error}</span>}
         {inv.source === 'zoho' && <span>Brought in from Zoho Invoice, where it was raised and sent. It is never emailed from here.</span>}
+        {inv.source === 'muse-ing' && <span>Raised on Muse-ing to {inv.bill_to?.name}, out of a booking payment. Only this part is our income: in Accounts, split the bank payment, match this much here, and sort the rest as money held for Muse-ing’s artists.</span>}
         {inv.paid_at && <span>Paid {day(inv.paid_at)}{inv.paid_note ? `: ${inv.paid_note}` : ''}</span>}
         {inv.adjusted_paise > 0 && <span>Settled without cash: {inr(inv.adjusted_paise, inv.currency)} (TDS, bank charges or discount)</span>}
         {data.payments.map(p => (

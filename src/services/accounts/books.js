@@ -36,6 +36,7 @@ const ACCOUNTS = {
   other_assets: ['Other things we own', 'Other things we own'],
   tds_owed: ['TDS paid ahead', 'TDS to pay the government'],
   payables: ['Paid ahead to people', 'Owed to people and vendors'],
+  artist_money: ['Paid to Muse-ing’s artists ahead of their clients', 'Held for Muse-ing’s artists'],
   loans: ['Loans given', 'Loans'],
   other_liabilities: ['Other', 'Other amounts owed'],
   hand_receipts: ['Invoices marked paid, not seen in the bank', 'Invoices marked paid, not seen in the bank', true],
