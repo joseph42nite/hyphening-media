@@ -147,7 +147,8 @@ export function financialYear(date) {
 
 /**
  * The year an invoice number runs in, as the settings say: the financial year
- * ('2627', restarting in April) or the calendar year ('2026', restarting in
+ * ('2627', restarting in April), the same year printed as the one it starts in
+ * ('2026' until 31 March 2027), or the calendar year ('2026', restarting in
  * January). `key` is the invoice_counters row; `text` is what is printed.
  */
 export function numberingYear(settings, date) {
@@ -156,6 +157,10 @@ export function numberingYear(settings, date) {
     return { key: `Y${y}`, text: y };
   }
   const fy = financialYear(date);
+  if (settings.invoice_number_year === 'fy_start') {
+    const y = `20${fy.slice(0, 2)}`;
+    return { key: `Y${y}`, text: y };
+  }
   return { key: fy, text: fy };
 }
 

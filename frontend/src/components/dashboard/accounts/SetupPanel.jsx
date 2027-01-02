@@ -32,6 +32,7 @@ function sampleNumber(f, n) {
   const year = f.invoice_number_year === 'calendar' ? todayISO().slice(0, 4) : (() => {
     const [y, m] = todayISO().split('-').map(Number);
     const start = m >= 4 ? y : y - 1;
+    if (f.invoice_number_year === 'fy_start') return String(start);
     return `${String(start % 100).padStart(2, '0')}${String((start + 1) % 100).padStart(2, '0')}`;
   })();
   const sep = f.invoice_number_sep === '/' ? '/' : '-';
@@ -80,6 +81,7 @@ function OurDetails({ settings, onSaved, showToast }) {
           <Field name="Year in the number" hint="Numbering starts again at 1 when it changes.">
             <select style={input} value={f.invoice_number_year} onChange={set('invoice_number_year')}>
               <option value="fy">Financial year (2627), from April</option>
+              <option value="fy_start">Financial year, shown as its first year (2026), from April</option>
               <option value="calendar">Calendar year (2026), from January</option>
             </select>
           </Field>
