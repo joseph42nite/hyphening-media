@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { ExternalLink, Copy } from 'lucide-react';
 import { api, card, muted, label } from './blogMonitorShared.js';
 import { copyText } from './taskActions.jsx';
+import BusinessDetails from './BusinessDetails.jsx';
 import { useSiteLogins, InstallPanel, UnlockPanel, LoginBar, SavedLogins, AddLogin } from './SavedLogins.jsx';
 
 /**
@@ -56,48 +57,7 @@ function PreparedForm({ prep, showToast }) {
   );
 }
 
-/** What the sign-up forms ask about this client. An empty box falls back to the client record. */
-function DetailsForm({ details, disabled, showToast, onSave, onDraft }) {
-  const [values, setValues] = useState(() => Object.fromEntries(details.form.map(f => [f.key, f.value])));
-  const long = ['description', 'services', 'portfolio'];
-  const { draft } = details;
-  const looking = ['queued', 'running'].includes(draft?.status);
-  const found = draft?.status === 'ready' ? draft.found.filter(f => values[f.key] !== f.value) : [];
-  return (
-    <form style={panel} onSubmit={e => { e.preventDefault(); onSave(values); }}>
-      <div style={{ ...line, marginBottom: '8px' }}>
-        <button type="button" className="btn btn-secondary" disabled={disabled || looking} onClick={onDraft}>{looking ? 'The Mac is reading the website' : 'Find details on the website'}</button>
-        <span style={muted}>Services, year founded, team size, languages and portfolio. Nothing is used until you save it.</span>
-      </div>
-      {draft?.status === 'failed' && <div style={{ color: '#facc15', marginBottom: '8px' }}>The website could not be read: {draft.error}</div>}
-      {draft?.status === 'ready' && !draft.found.length && <div style={{ ...muted, marginBottom: '8px' }}>The website says nothing that isn't already here.</div>}
-      {found.map(f => (
-        <div key={f.key} style={{ display: 'flex', gap: '8px', alignItems: 'flex-start', marginBottom: '6px' }}>
-          <button type="button" className="btn btn-secondary" style={{ padding: '3px 8px' }} disabled={disabled} aria-label={`Use ${f.label}`} onClick={() => setValues({ ...values, [f.key]: f.value })}>Use</button>
-          <span style={{ overflowWrap: 'anywhere', minWidth: 0 }}><span style={muted}>{f.label}: </span>{f.value}{f.page && <> <a href={f.page} target="_blank" rel="noopener noreferrer" style={{ color: 'inherit' }}>Where it says so</a></>}</span>
-        </div>
-      ))}
-      {details.missing.length > 0 && <div style={{ color: '#facc15', marginBottom: '8px' }}>Most forms ask for these, and they are missing: {details.missing.join(', ')}.</div>}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '8px 12px' }}>
-        {details.form.map(f => {
-          const props = { value: values[f.key], maxLength: f.max, disabled, onChange: e => setValues({ ...values, [f.key]: e.target.value }), style: { ...field, width: '100%', boxSizing: 'border-box' } };
-          return (
-            <label key={f.key} style={{ ...muted, display: 'block', gridColumn: long.includes(f.key) ? '1 / -1' : undefined }}>
-              {f.label}{long.includes(f.key) ? <textarea rows={f.key === 'description' ? 3 : 2} {...props} /> : <input {...props} />}
-            </label>
-          );
-        })}
-      </div>
-      <div style={{ ...line, marginTop: '8px' }}>
-        <button type="submit" className="btn btn-secondary" disabled={disabled}>Save details</button>
-        <button type="button" className="btn btn-secondary" onClick={() => copyText(details.fields.map(f => `${f.label}: ${f.value}`).join('\n'), showToast, 'the details')}><Copy size={13} /> Copy all</button>
-        <span style={muted}>Used for every sign-up of this client. Public details only, no passwords.</span>
-      </div>
-    </form>
-  );
-}
-
-function Item({ item, section, data, details, busy, run, showToast, logins }) {
+function Item({ item, section, data, details, busy, run, showToast, logins, onChange }) {
   const [form, setForm] = useState(null); // 'waiting' | 'login' | 'skip'
   const [choice, setChoice] = useState('email_confirmation');
   const [text, setText] = useState('');
@@ -202,7 +162,7 @@ function Item({ item, section, data, details, busy, run, showToast, logins }) {
 
       {showForm && prep?.status === 'ready' && <PreparedForm prep={prep} showToast={showToast} />}
 
-      {showDetails && details && may && <DetailsForm key={details.updated_at || 'new'} details={details} disabled={disabled} showToast={showToast} onSave={(values) => post('details', { details: values }, 'Details saved')} onDraft={() => post('draft-details', {}, 'The Mac will read the website when it is next connected')} />}
+      {showDetails && may && <BusinessDetails clientId={item.client_id} showToast={showToast} onSaved={onChange} />}
       {showDetails && details && !may && <div style={panel}>{details.fields.map(f => <div key={f.key} style={{ overflowWrap: 'anywhere' }}><span style={muted}>{f.label}: </span>{f.value}</div>)}</div>}
     </div>
   );
@@ -274,7 +234,7 @@ export default function DirectoryBoard({ clientId, showToast, version, onChange 
         </div>
       )}
       {section && !items.length && <p style={{ ...muted, margin: '8px 0 0' }}>{section.empty}</p>}
-      {shown.map(i => <Item key={`${tab}-${i.id}`} item={i} section={tab} data={data} details={data.details[i.client_id]} busy={busy} run={run} showToast={showToast} logins={logins} />)}
+      {shown.map(i => <Item key={`${tab}-${i.id}`} item={i} section={tab} data={data} details={data.details[i.client_id]} busy={busy} run={run} showToast={showToast} logins={logins} onChange={onChange} />)}
       {items.length > SHOWN && <button type="button" className="btn btn-secondary" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${items.length}`}</button>}
     </div>
   );

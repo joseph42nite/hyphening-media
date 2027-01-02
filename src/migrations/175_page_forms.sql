@@ -6,6 +6,7 @@
 --                   (never what was typed in them) and the answers from the Mac
 --   listing_drafts  details found on the client's own website, waiting for a
 --                   person to accept them into listing_details
+--   listing_logos   the client's logo, uploaded on the Clients page
 CREATE TABLE IF NOT EXISTS page_forms (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   client_id INTEGER NOT NULL REFERENCES crm_clients(id) ON DELETE CASCADE,
@@ -34,4 +35,12 @@ CREATE TABLE IF NOT EXISTS listing_drafts (
   requested_by TEXT,
   started_at TEXT,
   drafted_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS listing_logos (
+  client_id INTEGER PRIMARY KEY REFERENCES crm_clients(id) ON DELETE CASCADE,
+  type TEXT NOT NULL,
+  data BLOB NOT NULL,
+  updated_by TEXT,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );

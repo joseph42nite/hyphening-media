@@ -35,8 +35,8 @@ To update: replace the folder, press the round arrow on the extension in
 Later, **Sign in** on the task, or under **Saved logins**, opens the site; press
 the button there and it fills the username and password, then the pages after.
 
-The answers come from **Business details** on the task. Add the services, team
-size and logo link there once per client; **Find details on the website** looks
+The answers come from **Business details**, on the client's row in Clients or on
+the task. Add the services, team size and logo there once per client; **Find details on the website** looks
 for them. Prices stay empty unless they are filled in there.
 
 ## What it can reach

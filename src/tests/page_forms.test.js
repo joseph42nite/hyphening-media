@@ -12,7 +12,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import db from '../../database.js';
 import * as pf from '../services/pageForms.js';
 import * as ld from '../services/listingDrafts.js';
-import { saveListingDetails } from '../services/listingDetails.js';
+import { saveListingDetails, listingDetails, saveLogo, removeLogo } from '../services/listingDetails.js';
 import { setMode } from '../services/automationMode.js';
 import { _setIo } from '../services/outsideFetch.js';
 import { launch, runPages, runDrafts, foundOnPages, pagePrompt } from '../../scripts/signup_prep_worker.mjs';
@@ -135,6 +135,23 @@ describe('the logo', () => {
     expect((await pf.logoFile(clientId)).status).toBe(502);
     from('169.254.169.254', png);
     expect((await pf.logoFile(clientId)).status).toBe(502);
+  });
+});
+
+describe('an uploaded logo', () => {
+  const webp = Buffer.from('RIFF0000WEBPVP8 ', 'latin1');
+  it('is used before the link, and counts as the logo', async () => {
+    _setIo({ lookup: async () => { throw new Error('the link must not be opened'); } });
+    saveListingDetails(clientId, {}, 't');
+    expect(listingDetails(clientId).missing).toContain('Logo');
+    expect(ask().has_logo).toBe(false);
+    for (const data of [undefined, Buffer.from('<svg/>'), Buffer.concat([webp, Buffer.alloc(3_000_001)])]) expect(saveLogo(clientId, data, 't').status).toBe(400);
+    expect(saveLogo(clientId, webp, 't').status).toBe(200);
+    expect(listingDetails(clientId).missing).not.toContain('Logo');
+    expect(ask().has_logo).toBe(true);
+    expect(await pf.logoFile(clientId)).toMatchObject({ status: 200, type: 'image/webp', data: webp });
+    removeLogo(clientId);
+    expect((await pf.logoFile(clientId)).status).toBe(404);
   });
 });
 

@@ -53,7 +53,7 @@ describe('listing details', () => {
     saveListingDetails(clientId, { phone: '080 5550 1234' }, 't');
     const d = listingDetails(clientId);
     expect(d.fields.find((f) => f.key === 'website').value).toBe('https://client.example/');
-    expect(d.missing).toEqual(expect.arrayContaining(['Address', 'Opening hours', 'Logo link']));
+    expect(d.missing).toEqual(expect.arrayContaining(['Address', 'Opening hours', 'Logo']));
     expect(d.missing).not.toContain('Public phone number');
   });
 

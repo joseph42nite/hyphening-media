@@ -23,7 +23,7 @@
 import crypto from 'crypto';
 import db from '../../database.js';
 import { getMode } from './automationMode.js';
-import { listingDetails } from './listingDetails.js';
+import { listingDetails, uploadedLogo, imageType, MAX_LOGO_BYTES } from './listingDetails.js';
 import { queueDraft } from './listingDrafts.js';
 import { mayFillSite, openDirectories } from './siteChecks.js';
 import { siteOf } from './siteLogins.js';
@@ -37,7 +37,6 @@ const STALE_MINUTES = 15; // someone may be waiting at the page
 const MAX_FIELDS = 80;
 const MAX_OPTIONS = 300;
 const MAX_FORMS_PER_SITE = 40;
-const MAX_LOGO_BYTES = 3_000_000;
 const TYPES = ['text', 'email', 'tel', 'url', 'number', 'textarea', 'rich', 'select', 'one', 'many'];
 const PICKS = ['select', 'one', 'many'];
 const MONEY = /\b(rates?|budgets?|prices?|pricing|costs?|fees?|revenue|turnover|salary|minimum project|project size)\b|[$₹€£]|\b(usd|inr|eur|gbp)\b/i;
@@ -81,8 +80,8 @@ export function askPage(clientId, { domain, fields } = {}, by, who) {
   const may = mayFillSite(clientId, site, who);
   if (may.status !== 200) return may;
   const questions = cleanFields(fields);
-  const details = listingDetails(clientId).fields;
-  const has_logo = details.some((d) => d.key === 'logo_url');
+  const { fields: details, logo } = listingDetails(clientId);
+  const has_logo = !!logo || details.some((d) => d.key === 'logo_url');
   if (!questions.length) return { status: 200, details, has_logo, form: null, queued: false };
   return db.transaction(() => {
     const shape = shapeOf(questions);
@@ -204,16 +203,12 @@ export function failPage({ id, error } = {}) {
   return { success: true, summary: `${row.domain}: ${status}` };
 }
 
-const IMAGES = [
-  ['png', (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))],
-  ['jpeg', (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff],
-  ['webp', (b) => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP'],
-];
-
-/** The client's logo from its Logo link, for a form's upload box: { type, data }. */
+/** The client's logo for a form's upload box, the uploaded one or else its Logo link: { type, data }. */
 export async function logoFile(clientId) {
+  const own = uploadedLogo(clientId);
+  if (own) return { status: 200, ...own };
   const url = listingDetails(clientId).fields.find((f) => f.key === 'logo_url')?.value;
-  if (!url) return bad('Add the Logo link under Business details', 404);
+  if (!url) return bad('Add the logo under Business details', 404);
   try {
     const res = await fetchOutside(url, { timeoutMs: 15000, userAgent: 'Mozilla/5.0 (compatible; HyphenListing/1.0)' });
     if (!res?.ok || Number(res.headers.get('content-length')) > MAX_LOGO_BYTES) {
@@ -228,8 +223,8 @@ export async function logoFile(clientId) {
       parts.push(part);
     }
     const data = Buffer.concat(parts);
-    const kind = IMAGES.find(([, is]) => is(data))?.[0];
-    return kind ? { status: 200, type: `image/${kind}`, data } : bad('The Logo link must open a PNG, JPG or WebP picture', 502);
+    const type = imageType(data);
+    return type ? { status: 200, type, data } : bad('The Logo link must open a PNG, JPG or WebP picture', 502);
   } catch {
     return bad('The Logo link did not open', 502);
   }

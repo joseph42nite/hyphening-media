@@ -22,6 +22,14 @@
  *   GET  /api/manual-tasks/preps/:id/shot          the prepared form's screenshot
  *   POST /api/manual-tasks/site-checks/draft-details  find details on the client's own website
  *
+ * Business details, on the Clients page and in a directory's task
+ * (src/services/listingDetails.js):
+ *   GET    /api/manual-tasks/details           what each client still lacks
+ *   GET    /api/manual-tasks/details/:id       one client's details and website suggestions
+ *   GET    /api/manual-tasks/details/:id/logo  the uploaded logo
+ *   POST   /api/manual-tasks/details/:id/logo  multipart, file
+ *   DELETE /api/manual-tasks/details/:id/logo
+ *
  * For the form filler extension, on the pages behind a directory's sign-in
  * (src/services/pageForms.js):
  *   POST /api/manual-tasks/page-forms/ask       { client_id, domain, fields }
@@ -35,6 +43,7 @@
  */
 
 import { Router } from 'express';
+import multer from 'multer';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { logAction } from '../services/auditLogger.js';
 import { listManualTasks, assignManualTask, closeManualTask, assignees } from '../services/manualTasks.js';
@@ -45,8 +54,8 @@ import {
   isDirectoryTask, isAdminRole, canLeadDirectories, LEAD_ROLES,
 } from '../services/siteChecks.js';
 import { queuePreps, withPreps, prepShot } from '../services/signupPrep.js';
-import { saveListingDetails } from '../services/listingDetails.js';
-import { queueDraft } from '../services/listingDrafts.js';
+import { saveListingDetails, listingDetails, missingDetails, uploadedLogo, saveLogo, removeLogo, MAX_LOGO_BYTES } from '../services/listingDetails.js';
+import { queueDraft, draftFor } from '../services/listingDrafts.js';
 import { askPage, pageForm, logoFile } from '../services/pageForms.js';
 import { pushRunSignal, connectorStatus } from '../services/macConnector.js';
 import db from '../../database.js';
@@ -87,6 +96,38 @@ router.get('/preps/:id/shot', authorize(...STAFF), (req, res) => {
 });
 
 const clientOf = (v) => (Number.isInteger(Number(v)) && Number(v) > 0 ? Number(v) : null);
+
+const LEADS = authorize('admin', ...LEAD_ROLES);
+const logoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_LOGO_BYTES, files: 1 } }).single('file');
+
+router.get('/details', LEADS, (req, res) => res.json({ missing: missingDetails() }));
+
+router.get('/details/:id', LEADS, (req, res) => {
+  const clientId = clientOf(req.params.id);
+  if (!clientId || !db.prepare('SELECT 1 FROM crm_clients WHERE id = ?').get(clientId)) return res.status(404).json({ error: 'No such client' });
+  res.json({ ...listingDetails(clientId), draft: draftFor(clientId) });
+});
+
+router.get('/details/:id/logo', LEADS, (req, res) => {
+  const logo = uploadedLogo(clientOf(req.params.id));
+  if (!logo) return res.status(404).json({ error: 'No logo uploaded' });
+  res.set('Cache-Control', 'private, no-store').type(logo.type).send(logo.data);
+});
+
+const logLogo = (req, action) => logAction({ actorId: req.user.id, actorEmail: req.user.email, action, entityType: 'client', entityId: clientOf(req.params.id) });
+
+router.post('/details/:id/logo', LEADS, (req, res) => logoUpload(req, res, (err) => {
+  if (err) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'The logo must be under 3 MB' : 'The logo could not be read' });
+  const result = saveLogo(clientOf(req.params.id), req.file?.buffer, req.user.email);
+  if (result.status === 200) logLogo(req, 'client_logo_save');
+  send(res, result);
+}));
+
+router.delete('/details/:id/logo', LEADS, (req, res) => {
+  const result = removeLogo(clientOf(req.params.id));
+  logLogo(req, 'client_logo_remove');
+  send(res, result);
+});
 
 router.post('/page-forms/ask', authorize('admin', ...LEAD_ROLES), (req, res) => {
   const clientId = clientOf(req.body?.client_id);

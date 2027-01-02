@@ -57,7 +57,7 @@ async function hyphenRun(pack, auto) {
     hyphenFill({ details: reply.details, guess: true }).filled.forEach((l) => filled.add(l));
     if (logoBox) {
       logoDone = true;
-      const logo = reply.has_logo ? await send({ type: 'logo' }) : { error: 'Add the Logo link under Business details' };
+      const logo = reply.has_logo ? await send({ type: 'logo' }) : { error: 'Add the logo under Business details' };
       if (old()) return;
       if (!logo?.data) notes.push(`Logo not added: ${logo?.error || 'it could not be read'}.`);
       else if (hyphenPutLogo(logoBox, logo)) filled.add('Logo');
