@@ -622,6 +622,25 @@ describe('routes', () => {
     expect(billing.getInvoice(db, d.id).reminded_at).toBeTruthy();
   });
 
+  it('approves without emailing, and unapproves, for admins only', async () => {
+    const d = billing.createDraft(db, invoiceA.client_id, { amount: '2600', description: 'Approve only test' });
+    const mails = () => fs.readdirSync(outbox).length;
+    const before = mails();
+    const res = await as('admin', `/api/accounts/invoices/${d.id}/approve`, { method: 'POST', body: JSON.stringify({ send: false, message: 'Kept for later' }) });
+    const body = await res.json();
+    expect(body.invoice).toMatchObject({ status: 'sent', sent_at: null, message: 'Kept for later' });
+    expect(body).not.toHaveProperty('sent');
+    expect(mails()).toBe(before);
+    expect((await as('ops_social_media_manager', `/api/accounts/invoices/${d.id}/unapprove`, { method: 'POST', body: '{}' })).status).toBe(403);
+    const un = await as('admin', `/api/accounts/invoices/${d.id}/unapprove`, { method: 'POST', body: '{}' });
+    expect((await un.json()).invoice).toMatchObject({ status: 'draft', invoice_no: body.invoice.invoice_no });
+    // Approved again and sent later: the message written at approval goes with it.
+    await as('admin', `/api/accounts/invoices/${d.id}/approve`, { method: 'POST', body: JSON.stringify({ send: false, message: 'Kept for later' }) });
+    expect((await as('admin', `/api/accounts/invoices/${d.id}/send`, { method: 'POST', body: '{}' })).status).toBe(200);
+    expect(mails()).toBe(before + 1);
+    expect((await as('admin', `/api/accounts/invoices/${d.id}/unapprove`, { method: 'POST', body: '{}' })).status).toBe(409);
+  });
+
   it('downloads a PDF with the invoice number and client in the filename', async () => {
     const res = await as('admin', `/api/accounts/invoices/${invoiceA.id}/pdf`);
     expect(res.headers.get('content-type')).toBe('application/pdf');
@@ -765,6 +784,54 @@ describe('GST invoices with lines', () => {
     expect(after).toMatchObject({ price_paise: 4500000, billing_name: 'Janya Fertility LLP', billing_tax_id: '32ABCDE1234F1Z5', state_code: '32', state_name: 'Kerala', emails: ['billing@client.test'] });
     expect(() => billing.saveClientBilling(db, c, { billing_tax_id: 'NOT-A-GSTIN' })).toThrow(/GSTIN/);
     expect(() => billing.saveSettings(db, { supplier_tax_id: '12345', due_days: 7 })).toThrow(/GSTIN/);
+  });
+
+  it('unapproving gives back an editable draft with the same number', () => {
+    const inv = issued(makeClient());
+    const back = billing.unapproveInvoice(db, inv.id);
+    expect(back).toMatchObject({ status: 'draft', invoice_no: inv.invoice_no, approved_by: null });
+    expect(invoiceModel(db, back)).toMatchObject({ draft: true, issued_on: null, due_on: null });
+    expect(invoiceFilename(back, 'X')).toContain('-draft');
+    expect(() => billing.unapproveInvoice(db, inv.id)).toThrow(/already a draft/);
+    billing.updateDraft(db, inv.id, { amount: '1000' });
+    const again = billing.approveInvoice(db, inv.id, { today: '2026-12-20' });
+    expect(again).toMatchObject({ status: 'sent', invoice_no: inv.invoice_no, issued_on: '2026-12-20', due_on: '2026-12-27', subtotal_paise: 100000 });
+    // The number was not taken twice from the counter: the next one follows on.
+    const serial = (no) => Number(/(\d+)$/.exec(no)[1]);
+    expect(serial(issued(makeClient()).invoice_no)).toBe(serial(inv.invoice_no) + 1);
+  });
+
+  it('an unapproved draft is voided, not deleted, and its number stays in its own year', () => {
+    const client = makeClient();
+    const inv = issued(client, { periodFrom: '2026-12-01', periodTo: '2026-12-31' });
+    billing.unapproveInvoice(db, inv.id);
+    expect(() => billing.approveInvoice(db, inv.id, { today: '2028-06-01' })).toThrow(/last year's numbering/);
+    expect(billing.voidInvoice(db, inv.id)).toMatchObject({ status: 'void', invoice_no: inv.invoice_no });
+    expect(billing.createDraft(db, client, { periodFrom: '2026-12-01', periodTo: '2026-12-31' }).id).not.toBe(inv.id);
+  });
+
+  it('cannot be unapproved once emailed, reminded or paid', () => {
+    const emailed = issued(makeClient()); billing.recordSent(db, emailed.id, { to: ['a@b.test'] });
+    expect(() => billing.unapproveInvoice(db, emailed.id)).toThrow(/has been emailed/);
+    const reminded = issued(makeClient()); billing.recordSent(db, reminded.id, { to: ['a@b.test'], reminder: true });
+    expect(() => billing.unapproveInvoice(db, reminded.id)).toThrow(/has been emailed/);
+    const paid = issued(makeClient()); billing.markPaid(db, paid.id, { paidOn: TODAY });
+    expect(() => billing.unapproveInvoice(db, paid.id)).toThrow(/Only an unpaid/);
+    // An email that failed never reached them.
+    const failed = issued(makeClient()); billing.recordSent(db, failed.id, { error: 'mail is off' });
+    expect(billing.unapproveInvoice(db, failed.id)).toMatchObject({ status: 'draft', send_error: null });
+  });
+
+  it('the daily run leaves an unapproved invoice to a person', async () => {
+    const { autoSendDue } = await import('../services/accounts/send.js');
+    const c = makeClient({ emails: 'auto2@client.test' });
+    billing.saveClientBilling(db, c, { auto_draft: true, auto_send: true, next_invoice_on: '2026-12-01' });
+    billing.draftDue(db, TODAY);
+    const { id } = db.prepare('SELECT id FROM invoices WHERE client_id = ?').get(c);
+    billing.approveInvoice(db, id, { today: TODAY });
+    billing.unapproveInvoice(db, id);
+    await autoSendDue(db, TODAY);
+    expect(billing.getInvoice(db, id)).toMatchObject({ status: 'draft', sent_at: null });
   });
 
   it('sends automatically only for clients switched on, and only this cycle', async () => {
