@@ -8,6 +8,7 @@ process.env.JWT_ACCESS_SECRET ||= 'today-test-secret';
 
 const { default: db } = await import('../../database.js');
 const { todayFor, sectionsFor } = await import('../services/today.js');
+const { listBankLines } = await import('../services/accounts/reconcile.js');
 const { default: todayRouter } = await import('../routes/today.js');
 
 // One transaction rolled back at the end, so the local database is left as it was.
@@ -84,6 +85,21 @@ describe('what each section finds', () => {
     const dueToday = section(after, 'invoices_due_today').items.find(i => i.detail === 'INR 1,000.00 due');
     expect(dueToday).toBeTruthy();
     expect(section(after, 'overdue_invoices').page).toBe('accounts');
+  });
+
+  it('counts only the bank credits Money in lists: not sorted ones, nor those from before the books start', () => {
+    const credits = () => section(todayFor({ id: 0, role: 'admin' }, { today: TODAY }), 'unmatched_credits').count;
+    const before = credits();
+    const bank = db.prepare("INSERT INTO our_bank_accounts (bank_name, last_four) VALUES ('Today Bank', '4321')").run().lastInsertRowid;
+    const ins = db.prepare(`INSERT INTO bank_lines (bank_account_id, reference, value_date, amount_paise, direction, category)
+      VALUES (?, ?, ?, 100000, ?, ?)`);
+    ins.run(bank, 'TODAY-OLD', '2000-01-01', 'credit', null);
+    ins.run(bank, 'TODAY-SORTED', '2026-12-10', 'credit', 'other_income');
+    ins.run(bank, 'TODAY-OUT', '2026-12-10', 'debit', null);
+    expect(credits()).toBe(before);
+    ins.run(bank, 'TODAY-WAITING', '2026-12-10', 'credit', null);
+    expect(credits() - before).toBe(1);
+    expect(credits()).toBe(listBankLines(db).length);
   });
 
   it('lists lead follow-ups due on or before today, not converted or lost ones', () => {
