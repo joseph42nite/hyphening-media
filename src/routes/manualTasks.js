@@ -30,6 +30,10 @@
  *   POST   /api/manual-tasks/details/:id/logo  multipart, file
  *   DELETE /api/manual-tasks/details/:id/logo
  *
+ * The nightly Google check (src/services/googleChecks.js), an admin's:
+ *   POST /api/manual-tasks/google-checks/run     { client_id }  check this client now
+ *   POST /api/manual-tasks/google-checks/reopen  { client_id, id }  a task it closed
+ *
  * For the form filler extension, on the pages behind a directory's sign-in
  * (src/services/pageForms.js):
  *   POST /api/manual-tasks/page-forms/ask       { client_id, domain, fields }
@@ -48,6 +52,7 @@ import { authenticate, authorize } from '../middleware/auth.js';
 import { logAction } from '../services/auditLogger.js';
 import { listManualTasks, assignManualTask, closeManualTask, assignees } from '../services/manualTasks.js';
 import { OUTREACH_ROLES } from '../services/outreach.js';
+import { googleChecksFor, checkClient, reopenChecked } from '../services/googleChecks.js';
 import { gapStatusByCompetitor } from '../services/backlinkGap.js';
 import {
   siteChecksFor, queueSiteChecks, decideSites, reopenSite, setAutoClose, rememberSkip, morningView, setWaiting, setAccount,
@@ -73,7 +78,7 @@ router.get('/', authorize(...STAFF, 'api_readonly'), (req, res) => {
     const gap = gapStatusByCompetitor(clientId);
     const backlinkGap = db.prepare("SELECT domain, label FROM client_competitors WHERE client_id = ? AND status = 'approved' ORDER BY domain")
       .all(clientId).map((c) => ({ ...c, gap: gap[c.domain] || null }));
-    res.json({ ...listManualTasks(clientId), backlink_gap: backlinkGap, site_checks: siteChecksFor(clientId), can_lead: canLeadDirectories(req.user.role) });
+    res.json({ ...listManualTasks(clientId), backlink_gap: backlinkGap, site_checks: siteChecksFor(clientId), google: googleChecksFor(clientId), can_lead: canLeadDirectories(req.user.role) });
   } catch (err) {
     console.error('[MANUAL TASKS] list failed:', err.message);
     res.status(500).json({ error: 'Could not load manual tasks' });
@@ -156,6 +161,28 @@ router.get('/page-forms/:id', authorize('admin', ...LEAD_ROLES), (req, res) => {
   const { status, error, form } = pageForm(req.params.id, clientOf(req.query.client_id));
   if (status !== 200) return res.status(status).json({ error });
   res.json({ form, mac_online: connectorStatus().online });
+});
+
+/** The nightly Google check, for one client now. Read-only at Google; runs whatever the switch says. */
+router.post('/google-checks/run', authorize('admin'), async (req, res) => {
+  const clientId = clientOf(req.body?.client_id);
+  if (!clientId || !db.prepare('SELECT 1 FROM crm_clients WHERE id = ?').get(clientId)) return res.status(404).json({ error: 'No such client' });
+  try {
+    const result = await checkClient(clientId);
+    if (!result) return res.status(409).json({ error: 'This client is being checked already' });
+    logAction({ actorId: req.user.id, actorEmail: req.user.email, action: 'google_checks_run', entityType: 'client', entityId: clientId, diff: result });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    console.error('[MANUAL TASKS] google check failed:', err.message);
+    res.status(500).json({ error: 'The check could not finish' });
+  }
+});
+
+router.post('/google-checks/reopen', authorize('admin'), (req, res) => {
+  const clientId = clientOf(req.body?.client_id);
+  const result = reopenChecked(clientId, req.body?.id);
+  if (result.status === 200) logAction({ actorId: req.user.id, actorEmail: req.user.email, action: 'google_check_reopen', entityType: 'manual_task', entityId: req.body.id, diff: { client_id: clientId } });
+  send(res, result);
 });
 
 const log = (req, action, diff) => logAction({ actorId: req.user.id, actorEmail: req.user.email, action, entityType: 'manual_task', entityId: req.params.key, diff });

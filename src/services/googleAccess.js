@@ -34,12 +34,15 @@ export function sameSite(a, b) {
   return a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`);
 }
 
-/** The Search Console property for a website: a domain property first, then an exact URL prefix, then a related one. */
+/** The Search Console property for a website: a domain property first, then the site's exact address (www or not), then the other one, then a related site. */
 export function pickProperty(sites, websiteUrl) {
   const site = host(websiteUrl);
+  const originOf = (u) => { try { return new URL(u).origin; } catch { return null; } };
+  const exact = originOf(websiteUrl);
   const hostOfProp = (p) => (p.startsWith('sc-domain:') ? p.slice('sc-domain:'.length).toLowerCase() : host(p));
   const matches = sites.map(s => s.siteUrl).filter(p => sameSite(hostOfProp(p), site));
   return matches.find(p => p.startsWith('sc-domain:'))
+    || matches.find(p => exact && originOf(p) === exact)
     || matches.find(p => hostOfProp(p) === site)
     || matches[0]
     || null;

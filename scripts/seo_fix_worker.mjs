@@ -86,7 +86,7 @@ async function undo(wt, linked) {
   await git(wt, ['clean', '-fd', ...linked.flatMap((l) => ['-e', l])]);
 }
 
-function triagePrompt(job, manifest) {
+export function triagePrompt(job, manifest) {
   return [
     `You are sorting SEO and paid-ads recommendations for ${job.client.name} (${job.client.website_url}). The site's code is in the current folder.`,
     'Ads recommendations have ids like "ads-12" and an audit starting "ads"; answer with their ids exactly as given.',
@@ -102,12 +102,14 @@ function triagePrompt(job, manifest) {
     job.groups?.length ? `Groups already open for this client (reuse one when it is the same work): ${job.groups.join(', ')}.` : '',
     'Give each a one-line reason a busy owner understands.',
     'For every "not_code" one, also give "area": "offsite" (backlinks, directories, listings, PR), "gbp" (Google Business Profile, reviews), "google" (Search Console or GA4 settings), "ad_account" (done in an ad platform), "business" (done by the client\'s team), or "other". And give "group": a short slug for the piece of work, the SAME slug whenever two recommendations ask for the same thing (e.g. several audits all saying to filter internal traffic in GA4 → "ga4-internal-traffic-filter"), so they show as one task.',
+    'For every "not_code" one with area "google", also say whether one of these nightly checks can tell that it is done. Give "check": "gsc_access" (we can read the right Search Console property), "ga4_access" (we can read the GA4 property), "ga4_visits" (GA4 is receiving visits again), "pages_indexed" (Google has visited and indexed certain pages; list them in "pages" as full addresses), or null when none fits. And "covers_all": true only when that check passing means NOTHING in the task is left to do; if it also asks for a filter, a setting, a cause or any other step, false.',
+    job.to_label?.length ? `These Google tasks were sorted on an earlier night. Don't sort them again: answer each with "triage": "label" and its "check", "covers_all" and "pages" only.\n${JSON.stringify(job.to_label.map((t) => ({ id: t.id, issue: t.issue, action: t.action_required, page: t.page_url })))}` : '',
     '',
     'Recommendations (JSON):',
     JSON.stringify(job.candidates.map((c) => ({ id: c.id, priority: c.priority, audit: c.audit_type, metric: c.metric, issue: c.issue, action: c.action_required, page: c.page_url, campaign: c.campaign_name || undefined }))),
     '',
     'Answer with the list only, between <json> and </json>:',
-    '<json>[{"id": 123, "triage": "safe", "reason": "..."}, {"id": 124, "triage": "not_code", "area": "google", "group": "ga4-internal-traffic-filter", "reason": "..."}, {"id": 125, "triage": "content", "keyword": "video marketing agency bangalore", "reason": "..."}]</json>',
+    '<json>[{"id": 123, "triage": "safe", "reason": "..."}, {"id": 124, "triage": "not_code", "area": "google", "group": "ga4-internal-traffic-filter", "reason": "..."}, {"id": 126, "triage": "not_code", "area": "google", "group": "index-new-posts", "check": "pages_indexed", "pages": ["https://example.com/blog/a"], "covers_all": true, "reason": "..."}, {"id": 125, "triage": "content", "keyword": "video marketing agency bangalore", "reason": "..."}]</json>',
   ].filter((s) => s !== '').join('\n');
 }
 

@@ -4,7 +4,8 @@ import { api, card, muted, label } from './blogMonitorShared.js';
 import OutreachPanel from './OutreachPanel.jsx';
 import DirectoryBoard from './DirectoryBoard.jsx';
 import { gapSummary } from './outreachShared.js';
-import { SiteChecksBar, SiteLine, siteOf, siteState, keepSite } from './SiteChecks.jsx';
+import { SiteChecksBar, SiteLine, siteOf, onBoard } from './SiteChecks.jsx';
+import { GoogleChecksBar, GoogleLine } from './GoogleChecks.jsx';
 import { copyText } from './taskActions.jsx';
 
 /**
@@ -13,7 +14,8 @@ import { copyText } from './taskActions.jsx';
  * client at a time: its directory sign-ups first (DirectoryBoard),
  * then Outreach (emails to send, OutreachPanel), then the
  * tasks grouped by where the work happens. Backlinks & off-site opens with which approved
- * competitors have had a backlink gap check. Shares the SEO Monitor's client
+ * competitors have had a backlink gap check, and leaves out the sites already
+ * in the directory sign-ups, so each shows once. Shares the SEO Monitor's client
  * choice. Site changes are not here: they have their own page (SiteChangesTab).
  * Server side: src/routes/manualTasks.js, src/services/manualTasks.js.
  */
@@ -42,7 +44,7 @@ function GapLine({ competitors }) {
   );
 }
 
-function TaskRow({ task, check, canAssign, canKeep, assignees, busy, onAssign, onDone, onSkip, onCopy, onKeep }) {
+function TaskRow({ task, check, canAssign, assignees, busy, onAssign, onDone, onSkip, onCopy }) {
   const [skipping, setSkipping] = useState(false);
   const [reason, setReason] = useState('');
   const disabled = busy === task.key;
@@ -67,7 +69,8 @@ function TaskRow({ task, check, canAssign, canKeep, assignees, busy, onAssign, o
           )}
           {task.campaign && <span>Campaign: {task.campaign}{task.platform ? ` (${task.platform})` : ''}</span>}
         </div>
-        <SiteLine check={check} canKeep={canKeep} onKeep={() => onKeep(task, check)} />
+        <SiteLine check={check} />
+        <GoogleLine task={task} />
         {task.why_manual && <div style={{ ...muted, marginTop: '2px', fontStyle: 'italic' }}>{task.why_manual}</div>}
       </div>
 
@@ -109,7 +112,6 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
   const [data, setData] = useState(null);
   const [who, setWho] = useState('all');
   const [busy, setBusy] = useState(null);
-  const [siteFilter, setSiteFilter] = useState('all');
   const [version, setVersion] = useState(0); // bumped on every reload, so the directory sections follow
 
   useEffect(() => {
@@ -122,7 +124,7 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
     setVersion(v => v + 1);
     api(`/api/manual-tasks?client_id=${clientId}`).then(setData).catch(err => showToast(err.message, 'error'));
   }, [clientId, showToast]);
-  useEffect(() => { setData(null); setSiteFilter('all'); load(); }, [load]);
+  useEffect(() => { setData(null); load(); }, [load]);
 
   const pickClient = (id) => {
     setClientId(id);
@@ -144,21 +146,25 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
   const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body || {}) });
 
   const handlers = {
-    onCopy: (t) => copyText([t.issue, t.steps, t.page_url && `Page: ${t.page_url}`].filter(Boolean).join('\n'), showToast, 'the task'),
+    onCopy: (t) => copyText([t.issue, t.steps, t.page_url && `Page: ${t.page_url}`, ...(t.pages || []).map(p => p.url)].filter(Boolean).join('\n'), showToast, 'the task'),
     onAssign: (t, to) => act(t, () => post(`/api/manual-tasks/${t.key}/assign`, { assigned_to: to }), to ? `Assigned to ${shortName(to)}` : 'Unassigned'),
     onDone: (t) => act(t, () => post(`/api/manual-tasks/${t.key}/done`), 'Marked done'),
     onSkip: (t, reason) => act(t, () => post(`/api/manual-tasks/${t.key}/skip`, { reason }), 'Marked not doing'),
-    onKeep: (t, check) => act(t, () => keepSite(clientId, check.id), 'Kept'),
   };
 
   const sites = data?.site_checks?.sites || {};
   const isDirectory = (t) => data.site_checks?.kinds[siteOf(t)] === 'directory';
-  const bySite = (t) => siteFilter === 'all' || (siteOf(t) !== null && siteState(sites[siteOf(t)]) === siteFilter);
   const visible = (tasks) => tasks.filter(t => who === 'all' || (who === 'none' ? !t.assigned_to : t.assigned_to === who));
-  const areas = (data?.areas || []).map(a => ({ ...a, tasks: visible(a.tasks) })).filter(a => a.tasks.length);
+  const filled = (list) => list.filter(a => a.tasks.length);
+  const everything = filled((data?.areas || []).map(a => ({ ...a, tasks: visible(a.tasks) })));
+  // A checked site is in Directory sign-ups above, so it is not repeated here.
+  const areas = filled(everything.map(a => ({ ...a, tasks: a.tasks.filter(t => !siteOf(t) || !onBoard(sites[siteOf(t)])) })));
   const siteBar = data?.site_checks && (
-    <SiteChecksBar data={data.site_checks} clientId={clientId} isAdmin={isAdmin} canLead={data.can_lead} filter={siteFilter} onFilter={setSiteFilter} showToast={showToast} reload={load} />
+    <SiteChecksBar data={data.site_checks} clientId={clientId} isAdmin={isAdmin} canLead={data.can_lead} showToast={showToast} reload={load} />
   );
+
+  const seoOn = !!clients.find(c => String(c.id) === String(clientId))?.seo_enabled;
+  const googleBar = data?.google && <GoogleChecksBar key={clientId} data={data.google} clientId={clientId} isAdmin={isAdmin} showToast={showToast} reload={load} />;
 
   return (
     <div>
@@ -180,38 +186,42 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
             <button className="btn btn-secondary" onClick={load} title="Refresh"><RefreshCw size={14} /></button>
           </div>
         </div>
-        {data && <div style={{ ...muted, marginTop: '8px' }}>{data.total} open{who !== 'all' ? ` · showing ${areas.reduce((n, a) => n + a.tasks.length, 0)}` : ''}</div>}
+        {data && <div style={{ ...muted, marginTop: '8px' }}>{data.total} open{who !== 'all' ? ` · showing ${everything.reduce((n, a) => n + a.tasks.length, 0)}` : ''}</div>}
       </div>
 
-      <DirectoryBoard clientId={clientId} showToast={showToast} version={version} onChange={load} />
+      <DirectoryBoard clientId={clientId} showToast={showToast} who={who} version={version} onChange={load} />
 
       {/* Outreach first: its emails are the time-sensitive part (follow-ups after 5 days). */}
       <OutreachPanel
         showToast={showToast}
         clientId={clientId}
-        seoOn={!!clients.find(c => String(c.id) === String(clientId))?.seo_enabled}
+        seoOn={seoOn}
       />
 
       {!data && <p style={muted}>Loading…</p>}
-      {data && areas.length === 0 && (
+      {data && everything.length === 0 && (
         <div style={card}><p style={{ ...muted, margin: 0 }}>Nothing to do by hand here{who !== 'all' ? ' for this person' : ''}. New findings are sorted at night, after the audits.</p></div>
       )}
-      {/* No off-site tasks to show: the gap line still gets its own card. */}
-      {data?.backlink_gap?.length > 0 && !areas.some(a => a.key === 'offsite') && (
+      {/* No off-site tasks to show: the gap line and the site checks still get their own card. */}
+      {(data?.backlink_gap?.length > 0 || Object.values(sites).some(onBoard) || data?.site_checks?.closed.length > 0) && !areas.some(a => a.key === 'offsite') && (
         <div style={card}>
           <h3 style={areaTitle}>Backlinks & off-site (0)</h3>
           <GapLine competitors={data.backlink_gap} />
           {siteBar}
         </div>
       )}
+      {googleBar && seoOn && !areas.some(a => a.key === 'google') && (
+        <div style={card}><h3 style={areaTitle}>Search Console & analytics (0)</h3>{googleBar}</div>
+      )}
       {areas.map(area => (
         <div key={area.key} style={card}>
           <h3 style={areaTitle}>{area.label} ({area.tasks.length})</h3>
           {area.key === 'offsite' && <GapLine competitors={data.backlink_gap} />}
           {area.key === 'offsite' && siteBar}
-          {area.tasks.filter(t => area.key !== 'offsite' || bySite(t)).map(t => (
+          {area.key === 'google' && googleBar}
+          {area.tasks.map(t => (
             <TaskRow key={t.key} task={t} check={siteOf(t) ? sites[siteOf(t)] : null}
-              canAssign={isAdmin || (data.can_lead && isDirectory(t))} canKeep={isAdmin || (data.can_lead && isDirectory(t) && sites[siteOf(t)]?.cost !== 'paid')}
+              canAssign={isAdmin || (data.can_lead && isDirectory(t))}
               assignees={data.assignees} busy={busy} {...handlers} />
           ))}
         </div>

@@ -72,3 +72,22 @@ export async function getPages(property, { since, until }) {
   }
   return rows.map(r => ({ page: r.keys[0], clicks: r.clicks, impressions: r.impressions }));
 }
+
+/**
+ * What Google's index holds for one page: { verdict, coverageState, lastCrawlTime, link }.
+ * The page must be inside the property. Google allows 2,000 a day per property.
+ */
+export async function inspectUrl(property, url) {
+  const token = await getAccessToken(SCOPE);
+  const res = await fetch('https://searchconsole.googleapis.com/v1/urlInspection/index:inspect', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ inspectionUrl: url, siteUrl: property }),
+    signal: AbortSignal.timeout(30000),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`Search Console ${res.status}: ${json?.error?.message || res.statusText}`);
+  const r = json.inspectionResult || {};
+  const { verdict, coverageState, lastCrawlTime } = r.indexStatusResult || {};
+  return { verdict, coverageState, lastCrawlTime, link: /^https:\/\/search\.google\.com\//.test(r.inspectionResultLink || '') ? r.inspectionResultLink : null };
+}

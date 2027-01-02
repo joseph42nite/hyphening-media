@@ -9,6 +9,8 @@
  *         worker sorted it "not_code".
  * Brain and Outbound: recommendations to ask the client or do by hand
  *         (growthTasks.js, key 'growth-<id>').
+ * Changed pages Google hasn't picked up, one task per client (googleChecks.js,
+ *         key 'google-<client id>').
  * Site changes (needing your OK, or failed night fixes) are not here: they
  * are on the Site changes page (src/services/siteChanges.js).
  * Findings a newer audit of the same card replaced (superseded) are left out.
@@ -18,6 +20,7 @@
 
 import db from '../../database.js';
 import { parseRecKey, recKey } from './seoNight.js';
+import { openFollowUps, isFollowUpKey, assignFollowUp, closeFollowUp } from './googleChecks.js';
 import { openGrowthTasks, parseGrowthKey, closeGrowthTask, assignGrowthTask } from './growthTasks.js';
 
 export const AREAS = [
@@ -72,14 +75,14 @@ function rows(clientId) {
   const where = clientId ? 'AND r.client_id = ?' : '';
   const args = clientId ? [clientId] : [];
   const seo = db.prepare(`
-    SELECT ${FIELDS}, a.audit_type AS card FROM seo_recommendations r
+    SELECT ${FIELDS}, r.google_check_note, r.google_checked_at, a.audit_type AS card FROM seo_recommendations r
     JOIN seo_audits a ON a.id = r.audit_id WHERE ${SEO_MANUAL} ${where}
   `).all(...args).map((r) => ({ ...r, fleet: 'seo' }));
   const ads = db.prepare(`
     SELECT ${FIELDS}, r.kind, r.campaign_name, r.platform, a.agent_type AS card FROM ads_recommendations r
     JOIN ads_audits a ON a.id = r.audit_id WHERE ${ADS_MANUAL} ${where}
   `).all(...args).map((r) => ({ ...r, fleet: 'ads' }));
-  return [...seo, ...ads, ...openGrowthTasks(['ask_client', 'by_hand'], clientId)];
+  return [...seo, ...ads, ...openGrowthTasks(['ask_client', 'by_hand'], clientId), ...openFollowUps(clientId)];
 }
 
 /**
@@ -105,6 +108,8 @@ export function listManualTasks(clientId) {
     assigned_to: r.assigned_to || null,
     status: r.status,
     created_at: r.created_at,
+    pages: r.pages || null,
+    checked: r.google_checked_at ? { note: r.google_check_note, at: r.google_checked_at } : null,
   })).sort(byUrgency);
 
   const tasks = [];
@@ -116,6 +121,7 @@ export function listManualTasks(clientId) {
       lead.keys.push(t.key);
       if (!lead.cards.includes(t.card)) lead.cards.push(t.card);
       lead.assigned_to = lead.assigned_to || t.assigned_to;
+      lead.checked = lead.checked || t.checked;
       continue;
     }
     const task = { ...t, keys: [t.key], cards: [t.card] };
@@ -159,11 +165,13 @@ function withGroup({ k, rec }) {
 
 export function assignManualTask(key, email) {
   const growthId = parseGrowthKey(key);
-  const found = growthId ? null : load(key);
-  if (!growthId && !found) return { status: 404, error: 'Task not found' };
+  const followUp = isFollowUpKey(key);
+  const found = growthId || followUp ? null : load(key);
+  if (!growthId && !followUp && !found) return { status: 404, error: 'Task not found' };
   const to = email ? String(email).trim().toLowerCase() : null;
   if (to && !assignees().includes(to)) return { status: 400, error: `Can only assign to ${assignees().join(' or ')}` };
   if (growthId) return assignGrowthTask(growthId, to);
+  if (followUp) return assignFollowUp(key, to);
   const set = db.prepare(`UPDATE ${found.k.table} SET assigned_to = ? WHERE id = ?`);
   for (const id of withGroup(found)) set.run(to, id);
   return { status: 200 };
@@ -173,6 +181,7 @@ export function assignManualTask(key, email) {
 export function closeManualTask(key, how, { note = '', user } = {}) {
   const growthId = parseGrowthKey(key);
   if (growthId) return closeGrowthTask(growthId, how, { note, user });
+  if (isFollowUpKey(key)) return closeFollowUp(key, how, { note, user });
   const found = load(key);
   if (!found) return { status: 404, error: 'Task not found' };
   if (found.rec.status !== 'open') return { status: 409, error: `This task is already ${found.rec.status}` };

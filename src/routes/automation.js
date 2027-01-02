@@ -10,7 +10,7 @@ import { authenticate } from '../middleware/auth.js';
 import { logAction } from '../services/auditLogger.js';
 import { getMode, setMode, MODES } from '../services/automationMode.js';
 
-export const SCOPES = ['ads', 'seo', 'blog', 'site_checks', 'video'];
+export const SCOPES = ['ads', 'seo', 'blog', 'site_checks', 'google_checks', 'video'];
 
 const router = Router();
 router.use(authenticate);
