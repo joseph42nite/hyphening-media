@@ -20,7 +20,8 @@
  *   GET  /api/accounts/invoices?client_id=&status=
  *   POST /api/accounts/invoices                 a draft (never sent) { client_id, kind?, lines?, amount?, period_*, discount_percent? or discount_fixed?, tds_percent? } (left out: the client's own)
  *   PUT  /api/accounts/invoices/:id             edit a draft
- *   POST /api/accounts/invoices/:id/approve     number it, freeze it, email the PDF { message?, due_on? }
+ *   POST /api/accounts/invoices/:id/approve     number it, freeze it, email the PDF { message?, due_on?, send? } (send: false = no email)
+ *   POST /api/accounts/invoices/:id/unapprove   back to a draft, keeping its number; not once emailed or paid
  *   POST /api/accounts/invoices/:id/send        send again after a failed send { message? }
  *   POST /api/accounts/invoices/:id/remind      { message? }
  *   POST /api/accounts/invoices/:id/due-date    { due_on }
@@ -63,7 +64,7 @@ import db from '../../database.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { logAction } from '../services/auditLogger.js';
 import { invoiceMailStatus } from '../services/accounts/invoiceMail.js';
-import { mailInvoice } from '../services/accounts/send.js';
+import { isMailing, mailInvoice } from '../services/accounts/send.js';
 import * as billing from '../services/accounts/billing.js';
 import { invoiceModel, renderInvoicePdf, invoiceFilename } from '../services/accounts/invoicePdf.js';
 import { signedPdfPath, LINK_DAYS } from '../services/accounts/links.js';
@@ -238,11 +239,12 @@ router.put('/invoices/:id', handle((req) => {
   return shaped(inv);
 }));
 
-/** Approve, then send. A failed send leaves the invoice approved and says why, so it can be sent again or shared by hand. */
+/** Approve, then send, unless { send: false }. A failed send leaves the invoice approved and says why, so it can be sent again or shared by hand. */
 router.post('/invoices/:id/approve', handle(async (req) => {
   const b = req.body || {};
   const inv = billing.approveInvoice(db, id(req.params.id), { userId: req.user.id, message: b.message, dueOn: b.due_on || null });
   log(req, 'invoice_approve', 'invoice', inv.id, { invoice_no: inv.invoice_no, total_paise: inv.total_paise });
+  if (b.send === false) return { invoice: shaped(inv) };
   let mail;
   try {
     mail = await mailInvoice(db, inv);
@@ -253,6 +255,14 @@ router.post('/invoices/:id/approve', handle(async (req) => {
     return { invoice: shaped(inv), sent: false, send_error: err.message };
   }
   return { invoice: shaped(inv), sent: true, sent_to: mail.to, mail_mode: mail.mode };
+}));
+
+router.post('/invoices/:id/unapprove', handle((req) => {
+  const before = billing.getInvoice(db, id(req.params.id));
+  if (isMailing(before.id)) throw new AccountsError('This invoice is being emailed right now. Refresh in a minute.', 409);
+  const inv = billing.unapproveInvoice(db, before.id);
+  log(req, 'invoice_unapprove', 'invoice', inv.id, { invoice_no: inv.invoice_no });
+  return { invoice: shaped(inv) };
 }));
 
 router.post('/invoices/:id/send', handle(async (req) => {

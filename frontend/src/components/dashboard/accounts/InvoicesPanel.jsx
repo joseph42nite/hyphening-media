@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Plus, Send, Download, Bell, Check, X, CalendarClock, RefreshCw, MessageCircle, FileText } from 'lucide-react';
+import { Plus, Send, Download, Bell, Check, X, CalendarClock, RefreshCw, MessageCircle, FileText, Undo2 } from 'lucide-react';
 import {
   api, post, put, card, muted, label, pill, input, smallBtn, overdueStyle, inr, day, todayISO, paiseToInput,
   STATUS_LABEL, STATUS_COLOR, download, isPhone, gstinState, lineToForm, emptyLine,
@@ -9,8 +9,8 @@ import { Tabs } from './ui.jsx';
 import { authFetch } from '../../../api.js';
 
 /**
- * Accounts → Invoices. Draft, then approve (which numbers it and emails the
- * PDF), then remind, move the due date, mark paid or void. Download PDF and
+ * Accounts → Invoices. Draft, then approve (which numbers it, and emails the
+ * PDF if asked), then send, unapprove, remind, move the due date, mark paid or void. Download PDF and
  * Share on WhatsApp are on every approved invoice.
  */
 
@@ -156,6 +156,9 @@ function WhatsAppShare({ inv, showToast }) {
   return <button className="btn btn-secondary" style={smallBtn} disabled={busy} onClick={share}><MessageCircle size={13} /> Share on WhatsApp</button>;
 }
 
+/** Approved but never emailed reads "Approved", not "Sent". */
+const statusLabel = (inv) => (inv.status === 'sent' && !inv.sent_at && !inv.reminded_at && !inv.source ? 'Approved' : STATUS_LABEL[inv.status]);
+
 function InvoiceDetail({ invoiceId, onChanged, onClose, showToast, mail, overview }) {
   const [data, setData] = useState(null);
   const [mode, setMode] = useState(null); // 'approve' | 'remind' | 'due' | 'paid' | 'edit'
@@ -192,7 +195,7 @@ function InvoiceDetail({ invoiceId, onChanged, onClose, showToast, mail, overvie
         <div>
           <div style={{ display: 'flex', gap: '10px', alignItems: 'baseline', flexWrap: 'wrap' }}>
             <h3 style={{ margin: 0 }}>{inv.invoice_no || 'Draft, number given on approval'}</h3>
-            <span style={pill(STATUS_COLOR[inv.status])}>{STATUS_LABEL[inv.status]}</span>
+            <span style={pill(STATUS_COLOR[inv.status])}>{statusLabel(inv)}</span>
             {inv.overdue && <span style={overdueStyle}>Overdue by {inv.days_overdue} day{inv.days_overdue === 1 ? '' : 's'}</span>}
           </div>
           <div style={{ marginTop: '4px' }}>{inv.client_name} · {inv.description}{inv.kind === 'one_off' ? <span style={{ ...muted, marginLeft: '6px' }}>(one-off)</span> : null}</div>
@@ -231,12 +234,12 @@ function InvoiceDetail({ invoiceId, onChanged, onClose, showToast, mail, overvie
         {inv.place_of_supply_name && <div><div style={label}>Place of supply</div>{inv.place_of_supply_name}</div>}
         <div><div style={label}>Total</div><strong>{inr(inv.total_paise, inv.currency)}</strong></div>
         {inv.status !== 'draft' && <div><div style={label}>Balance</div>{inr(inv.balance_paise, inv.currency)}</div>}
-        {inv.issued_on && <div><div style={label}>Issued</div>{day(inv.issued_on)}</div>}
-        {inv.due_on && <div><div style={label}>Due</div>{day(inv.due_on)}</div>}
+        {inv.issued_on && inv.status !== 'draft' && <div><div style={label}>Issued</div>{day(inv.issued_on)}</div>}
+        {inv.due_on && inv.status !== 'draft' && <div><div style={label}>Due</div>{day(inv.due_on)}</div>}
       </div>
 
       <div style={{ ...muted, display: 'flex', flexDirection: 'column', gap: '2px', marginBottom: '12px' }}>
-        {inv.status === 'draft' && <span>A draft has no number and has not been sent. Approving it numbers it and emails it to: {data.recipients.length ? data.recipients.join(', ') : 'nobody yet (add an email in Setup)'}.</span>}
+        {inv.status === 'draft' && <span>{inv.invoice_no ? `Unapproved. It keeps the number ${inv.invoice_no}, and gets new dates when you approve it.` : 'A draft has no number and has not been sent. Approving it gives it one.'} If you also send it, it goes to: {data.recipients.length ? data.recipients.join(', ') : 'nobody yet (add an email in Setup)'}.</span>}
         {inv.sent_at && <span>Emailed {day(inv.sent_at)} to {inv.sent_to.join(', ')}</span>}
         {inv.reminded_at && <span>Last reminder {day(inv.reminded_at)}</span>}
         {inv.send_error && <span style={{ color: '#fbbf24' }}>Last send failed: {inv.send_error}</span>}
@@ -253,7 +256,7 @@ function InvoiceDetail({ invoiceId, onChanged, onClose, showToast, mail, overvie
           <Download size={13} /> Download PDF
         </button>
         {inv.status === 'draft' && <>
-          <button className="btn btn-primary" style={smallBtn} onClick={() => { setMode('approve'); setF({ message: '', due_on: '' }); }}><Send size={13} /> Approve and send</button>
+          <button className="btn btn-primary" style={smallBtn} onClick={() => { setMode('approve'); setF({ message: inv.message || '', due_on: '' }); }}><Check size={13} /> Approve…</button>
           <button className="btn btn-secondary" style={smallBtn} onClick={() => {
             setMode('edit');
             setF({
@@ -261,7 +264,7 @@ function InvoiceDetail({ invoiceId, onChanged, onClose, showToast, mail, overvie
               lines: inv.lines?.length ? inv.lines.map(lineToForm) : [{ ...emptyLine(inv.tax_percent ?? ''), name: inv.description, rate: paiseToInput(inv.subtotal_paise) }],
             });
           }}><FileText size={13} /> Edit</button>
-          <button className="btn btn-secondary" style={smallBtn} disabled={busy} onClick={() => window.confirm('Delete this draft?') && act(() => post(`/invoices/${inv.id}/void`), 'Draft deleted')}><X size={13} /> Delete draft</button>
+          <button className="btn btn-secondary" style={smallBtn} disabled={busy} onClick={() => window.confirm(inv.invoice_no ? `Void ${inv.invoice_no}? It keeps its number and is marked cancelled.` : 'Delete this draft?') && act(() => post(`/invoices/${inv.id}/void`), inv.invoice_no ? 'Invoice voided' : 'Draft deleted')}><X size={13} /> {inv.invoice_no ? 'Void' : 'Delete draft'}</button>
         </>}
         {inv.status !== 'draft' && inv.status !== 'void' && <WhatsAppShare inv={inv} showToast={showToast} />}
         {open && <>
@@ -269,6 +272,9 @@ function InvoiceDetail({ invoiceId, onChanged, onClose, showToast, mail, overvie
           <button className="btn btn-secondary" style={smallBtn} onClick={() => { setMode('remind'); setF({ message: '' }); }}><Bell size={13} /> Send reminder</button>
           <button className="btn btn-secondary" style={smallBtn} onClick={() => { setMode('due'); setF({ due_on: inv.due_on }); }}><CalendarClock size={13} /> Change due date</button>
           <button className="btn btn-secondary" style={smallBtn} onClick={() => { setMode('paid'); setF({ paid_on: todayISO(), note: '' }); }}><Check size={13} /> Mark paid</button>
+          {inv.amount_paid_paise === 0 && inv.adjusted_paise === 0 && inv.status === 'sent' && !inv.sent_at && !inv.reminded_at && !inv.source && (
+            <button className="btn btn-secondary" style={smallBtn} disabled={busy} onClick={() => window.confirm(`Unapprove ${inv.invoice_no}? It goes back to a draft and keeps its number. If you already shared it on WhatsApp or as a PDF, the client still has that copy.`) && act(() => post(`/invoices/${inv.id}/unapprove`), `${inv.invoice_no} is a draft again`)}><Undo2 size={13} /> Unapprove</button>
+          )}
           {inv.amount_paid_paise === 0 && inv.adjusted_paise === 0 && inv.status === 'sent' && (
             <button className="btn btn-secondary" style={smallBtn} disabled={busy} onClick={() => window.confirm(`Void ${inv.invoice_no}? It keeps its number and is marked cancelled.`) && act(() => post(`/invoices/${inv.id}/void`), 'Invoice voided')}><X size={13} /> Void</button>
           )}
@@ -287,6 +293,7 @@ function InvoiceDetail({ invoiceId, onChanged, onClose, showToast, mail, overvie
             : <span style={muted}>Sends from {mail.from}{mailNote}.</span>}
           <div style={{ display: 'flex', gap: '8px' }}>
             <button className="btn btn-primary" disabled={busy} onClick={() => act(() => post(`/invoices/${inv.id}/approve`, f), (o) => `${o.invoice.invoice_no} approved and sent to ${o.sent_to.join(', ')}${mailNote}`)}><Send size={13} /> Approve and send</button>
+            <button className="btn btn-secondary" disabled={busy} onClick={() => act(() => post(`/invoices/${inv.id}/approve`, { ...f, send: false }), (o) => `${o.invoice.invoice_no} approved, not emailed`)}><Check size={13} /> Approve only</button>
             <button className="btn btn-secondary" onClick={() => setMode(null)}>Cancel</button>
           </div>
         </div>
@@ -393,7 +400,7 @@ export default function InvoicesPanel({ startClient, overview, showToast, onChan
           }}>
             <strong style={{ fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>{inv.invoice_no || 'Draft, number given on approval'}</strong>
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{inv.client_name}</span>
-            <span><span style={pill(STATUS_COLOR[inv.status])}>{STATUS_LABEL[inv.status]}</span></span>
+            <span><span style={pill(STATUS_COLOR[inv.status])}>{statusLabel(inv)}</span></span>
             <span style={{ textAlign: 'right' }}>{inr(inv.total_paise, inv.currency)}</span>
             <span style={{ fontSize: '0.8rem' }}>
               {inv.overdue ? <span style={overdueStyle}>Overdue {inv.days_overdue}d · {inr(inv.balance_paise, inv.currency)} owed</span>

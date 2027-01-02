@@ -774,16 +774,20 @@ export function approveInvoice(db, id, { userId = null, message = null, dueOn = 
     const rows = lines.length ? lines : [{ name: inv.description.slice(0, 120), qty_x100: 100, rate_paise: inv.subtotal_paise, gst_bp: settings.tax_percent_bp ?? 0 }];
     const c = writeFigures(db, id, rows, { discountBp: inv.discount_bp, discountFixedPaise: inv.discount_fixed_paise, tdsBp: inv.tds_bp, settings, account });
     const year = numberingYear(settings, today);
+    // Unapproved earlier: it keeps the number it was given, unless that belongs to another year.
+    if (inv.invoice_no && inv.issued_on && numberingYear(settings, inv.issued_on).key !== year.key) {
+      throw new AccountsError(`${inv.invoice_no} belongs to last year's numbering. Void this draft and make a new invoice.`, 409);
+    }
     const nextNo = db.prepare(`
       INSERT INTO invoice_counters (fy, last_no) VALUES (?, 1)
       ON CONFLICT(fy) DO UPDATE SET last_no = last_no + 1
       RETURNING last_no
     `);
     // A number already on an invoice (one imported, say) is passed over, never given twice.
-    let invoiceNo;
-    for (let tries = 0; ; tries++) {
-      invoiceNo = formatInvoiceNumber(settings, year.text, nextNo.get(year.key).last_no);
-      if (!db.prepare('SELECT 1 FROM invoices WHERE invoice_no = ?').get(invoiceNo)) break;
+    let invoiceNo = inv.invoice_no;
+    for (let tries = 0; !invoiceNo; tries++) {
+      const candidate = formatInvoiceNumber(settings, year.text, nextNo.get(year.key).last_no);
+      if (!db.prepare('SELECT 1 FROM invoices WHERE invoice_no = ?').get(candidate)) invoiceNo = candidate;
       if (tries > 1000) throw new AccountsError('Could not find a free invoice number: check the numbering in Setup.', 409);
     }
     const changed = db.prepare(`
@@ -793,6 +797,31 @@ export function approveInvoice(db, id, { userId = null, message = null, dueOn = 
     `).run(invoiceNo, today, due, clean(message, 2000),
       JSON.stringify(supplierOf(db, settings)), JSON.stringify(billToOf(db, inv.client_id)), userId, id).changes;
     if (changed !== 1 || !c) throw new AccountsError('Only a draft can be approved.', 409);
+    return getInvoice(db, id);
+  });
+  return run.immediate();
+}
+
+/**
+ * Back to a draft, to be changed and approved again. Only while the client has
+ * not been emailed it and nothing is paid on it. It keeps its number, so there
+ * is no gap and no number is given twice, and its first invoice date, which
+ * says whose year the number is from; approving sets the dates again. A draft
+ * with a number is never approved by the daily run (send.js).
+ */
+export function unapproveInvoice(db, id) {
+  const run = db.transaction(() => {
+    const inv = getInvoice(db, id);
+    if (inv.source) throw new AccountsError('This invoice was brought in from Zoho, where it was sent. It cannot be unapproved.', 409);
+    if (inv.status === 'draft') throw new AccountsError('This invoice is already a draft.', 409);
+    if (inv.status !== 'sent' || inv.amount_paid_paise > 0 || inv.adjusted_paise > 0) {
+      throw new AccountsError('Only an unpaid invoice can be unapproved. Unmatch its payments first.', 409);
+    }
+    if (inv.sent_at || inv.reminded_at) throw new AccountsError('The client has been emailed this invoice. Void it and make a new one instead.', 409);
+    db.prepare(`
+      UPDATE invoices SET status = 'draft', approved_by = NULL, send_error = NULL, overdue_alert_on = NULL, updated_at = datetime('now')
+      WHERE id = ? AND status = 'sent'
+    `).run(id);
     return getInvoice(db, id);
   });
   return run.immediate();
@@ -850,15 +879,16 @@ export function markPaid(db, id, { paidOn, note = null, userId = null } = {}) {
 export function voidInvoice(db, id) {
   const run = db.transaction(() => {
     const inv = getInvoice(db, id);
-    if (inv.status === 'draft') {
+    if (inv.status === 'draft' && !inv.invoice_no) {
       db.prepare("DELETE FROM invoices WHERE id = ? AND status = 'draft'").run(id);
       return null;
     }
-    if (inv.status !== 'sent' || inv.amount_paid_paise > 0 || inv.adjusted_paise > 0) {
+    // An unapproved draft has a number, so it is voided, not deleted.
+    if (!['draft', 'sent'].includes(inv.status) || inv.amount_paid_paise > 0 || inv.adjusted_paise > 0) {
       throw new AccountsError('Only an unpaid invoice can be voided. Unmatch its payments first.', 409);
     }
     // The period is freed so the cycle can be invoiced again.
-    db.prepare(`UPDATE invoices SET status = 'void', voided_at = datetime('now'), period_from = NULL, period_to = NULL, updated_at = datetime('now') WHERE id = ? AND status = 'sent'`).run(id);
+    db.prepare(`UPDATE invoices SET status = 'void', voided_at = datetime('now'), period_from = NULL, period_to = NULL, updated_at = datetime('now') WHERE id = ? AND status IN ('draft', 'sent')`).run(id);
     return getInvoice(db, id);
   });
   return run.immediate();

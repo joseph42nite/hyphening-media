@@ -115,8 +115,9 @@ export function invoiceModel(db, inv) {
     draft: inv.status === 'draft',
     title: inv.tax_kind ? 'Tax Invoice' : 'Invoice',
     invoice_no: inv.invoice_no || 'DRAFT',
-    issued_on: inv.issued_on ? formatDate(inv.issued_on) : null,
-    due_on: inv.due_on ? formatDate(inv.due_on) : null,
+    // An unapproved draft still holds its old dates; approving sets them again.
+    issued_on: inv.issued_on && inv.status !== 'draft' ? formatDate(inv.issued_on) : null,
+    due_on: inv.due_on && inv.status !== 'draft' ? formatDate(inv.due_on) : null,
     period: inv.period_from && inv.period_to ? `${formatDate(inv.period_from)} to ${formatDate(inv.period_to)}` : null,
     place_of_supply: pos ? `${GST_STATES[pos] || ''} (${pos})`.trim() : null,
     supplier,
@@ -138,7 +139,7 @@ export function invoiceModel(db, inv) {
 /** HYP-2627-0001-Janya-Fertility.pdf; a draft is HYP-draft-12-Client.pdf. */
 export function invoiceFilename(inv, clientName) {
   const client = String(clientName || '').normalize('NFKD').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
-  const base = inv.invoice_no || `HYP-draft-${inv.id}`;
+  const base = !inv.invoice_no ? `HYP-draft-${inv.id}` : inv.status === 'draft' ? `${inv.invoice_no}-draft` : inv.invoice_no;
   // -ING/2026/036 → ING-2026-036
   const safe = base.replace(/\//g, '-').replace(/[^A-Za-z0-9-]/g, '').replace(/^-+/, '');
   return `${safe}${client ? `-${client}` : ''}.pdf`;
