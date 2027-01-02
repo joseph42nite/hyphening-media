@@ -209,12 +209,16 @@ export function importLines(db, bankAccountId, lines, { format = 'manual', filen
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     // A repeat refreshes what the bank says. A matched line keeps its amount and direction:
-    // the match somebody made is never changed underneath them.
+    // the match somebody made is never changed underneath them. Nor is a split one's:
+    // its amount is one part of what the bank shows.
     const refresh = db.prepare(`
       UPDATE bank_lines SET value_date = ?, narration = ?, counterparty = ?, last_import_id = ?, updated_at = datetime('now'),
-        amount_paise = CASE WHEN status = 'matched' THEN amount_paise ELSE ? END,
-        direction = CASE WHEN status = 'matched' THEN direction ELSE ? END
+        amount_paise = CASE WHEN status = 'matched' OR split_total_paise IS NOT NULL THEN amount_paise ELSE ? END,
+        direction = CASE WHEN status = 'matched' OR split_total_paise IS NOT NULL THEN direction ELSE ? END
       WHERE id = ?
+    `);
+    const refreshParts = db.prepare(`
+      UPDATE bank_lines SET value_date = ?, narration = ?, counterparty = ?, last_import_id = ?, updated_at = datetime('now') WHERE split_from = ?
     `);
 
     for (const line of lines) {
@@ -233,6 +237,7 @@ export function importLines(db, bankAccountId, lines, { format = 'manual', filen
       const existing = find.get(bankAccountId, reference);
       if (existing) {
         refresh.run(date, narration, counterparty, importId, paise, direction, existing.id);
+        if (existing.split_total_paise !== null) refreshParts.run(date, narration, counterparty, importId, existing.id);
         result.repeated++;
         continue;
       }

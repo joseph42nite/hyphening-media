@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Upload, Link2, Unlink, RefreshCw } from 'lucide-react';
 import { api, post, card, muted, label, pill, input, smallBtn, inr, day, CONFIDENCE_COLOR } from './accountsShared.js';
 import { Tabs } from './ui.jsx';
+import { SplitForm, SplitButton, SplitNote } from './SplitPayment.jsx';
 
 /**
  * Accounts → Money in. Import a bank statement (CSV, MT940, CAMT.053) against
@@ -60,6 +61,7 @@ function Suggestions({ lineId, onMatched, showToast }) {
   const [pick, setPick] = useState(null);
   const [resolution, setResolution] = useState('short_paid');
   const [manual, setManual] = useState('');
+  const [splitting, setSplitting] = useState(false);
   const [busy, setBusy] = useState(false);
 
   // The usual answer for this invoice's shortfall, to be changed below if it is something else.
@@ -70,7 +72,7 @@ function Suggestions({ lineId, onMatched, showToast }) {
 
   useEffect(() => {
     let live = true;
-    setData(null); setPick(null); setManual(''); setResolution('short_paid');
+    setData(null); setSplitting(false); setPick(null); setManual(''); setResolution('short_paid');
     api(`/bank-lines/${lineId}/candidates`).then(d => { if (live) { setData(d); if (d.candidates[0]?.confidence === 'high') choose(d.candidates[0].invoice, d.candidates[0].suggested_resolution); } })
       .catch(e => showToast?.(e.message, 'error'));
     return () => { live = false; };
@@ -101,7 +103,10 @@ function Suggestions({ lineId, onMatched, showToast }) {
         <div style={muted}>{day(line.value_date)} · {line.bank_name} ••{line.last_four} · ref {line.reference}</div>
         {line.counterparty && <div style={{ fontSize: '0.85rem' }}>From: {line.counterparty}</div>}
         {line.narration && <div style={{ fontSize: '0.85rem', overflowWrap: 'anywhere' }}>{line.narration}</div>}
+        <SplitNote line={line} />
+        {!splitting && <div style={{ marginTop: '8px' }}><SplitButton line={line} onSplit={() => setSplitting(true)} onDone={onMatched} showToast={showToast} /></div>}
       </div>
+      {splitting && <SplitForm line={line} onDone={onMatched} onCancel={() => setSplitting(false)} showToast={showToast} />}
 
       <div style={{ ...label, margin: '12px 0 6px' }}>Suggested invoices</div>
       {data.candidates.length === 0 && <p style={muted}>No invoice fits this amount. Pick one below, or leave it for the Differences list.</p>}
@@ -195,6 +200,7 @@ export default function MoneyInPanel({ overview, showToast }) {
                   <span style={muted}>{day(l.value_date)}</span>
                 </div>
                 <div style={{ ...muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.counterparty || l.narration || l.reference}</div>
+                <SplitNote line={l} />
                 {view === 'matched' && <div style={{ fontSize: '0.8rem' }}>→ {l.invoice_no} · {l.client_name}</div>}
               </div>
               {view === 'matched' && <button className="btn btn-secondary" style={smallBtn} onClick={() => unmatch(l)}><Unlink size={13} /> Unmatch</button>}

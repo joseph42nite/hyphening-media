@@ -6116,6 +6116,6 @@ html:has(.client-portal-wrapper) {
 }
 
 /* Accounts → Sort payments: the payment, what it was for, confirm. */
-.acc-sort { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.1fr) 270px; gap: 6px 18px; align-items: start; padding: 10px 0; border-top: 1px solid var(--border-subtle); }
+.acc-sort { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.1fr) 350px; gap: 6px 18px; align-items: start; padding: 10px 0; border-top: 1px solid var(--border-subtle); }
 .acc-sort > :last-child { justify-self: end; }
 @media (max-width: 1000px) { .acc-sort { grid-template-columns: minmax(0, 1fr); padding: 14px 0; } }
