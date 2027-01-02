@@ -20,7 +20,7 @@ import { lateDirectoryTasks, WAITING_FOR } from './siteChecks.js';
 import { failedBucket } from './siteChanges.js';
 import { updatesToApprove } from './plugins.js';
 import { offsiteBackupWarning } from './offsiteBackup.js';
-import { money, formatDate } from './accounts/util.js';
+import { money, formatDate, booksStart } from './accounts/util.js';
 import { gstReturns, describeReturn } from './accounts/gst.js';
 import { statementsDue } from './accounts/statementsDue.js';
 
@@ -139,9 +139,11 @@ const SECTIONS = [
     key: 'unmatched_credits', title: 'Unmatched bank credits', page: 'accounts', tone: 'warning', go: { section: 'money-in' },
     roles: [], // admin only
     build: () => listed(
+      // The same lines as Money in (listBankLines): not sorted as something else, nor from before the books start.
       `SELECT x.* FROM bank_lines x WHERE x.direction = 'credit' AND x.status = 'unreconciled'
+         AND x.category IS NULL AND x.value_date >= ?
        ORDER BY x.value_date ASC, x.id ASC`,
-      [],
+      [booksStart(db)],
       (r) => ({ id: r.id, label: r.counterparty || r.narration || r.reference, detail: money(r.amount_paise, r.currency), when: formatDate(r.value_date) || r.value_date }),
     ),
   },
