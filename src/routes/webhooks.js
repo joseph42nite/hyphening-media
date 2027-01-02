@@ -40,6 +40,8 @@ import {
 import { claimOutreachRuns, submitOutreachResults, failOutreachRun, outreachSummaryText, claimQuoteDrafts, submitQuoteDrafts } from '../services/outreach.js';
 import { claimSiteChecks, submitSiteCheck, failSiteCheck, siteCheckSummaryLines } from '../services/siteChecks.js';
 import { claimPreps, submitPrep, failPrep } from '../services/signupPrep.js';
+import { claimPages, submitPage, failPage } from '../services/pageForms.js';
+import { claimDrafts, submitDraft, failDraft } from '../services/listingDrafts.js';
 import { reportOffsiteBackup } from '../services/offsiteBackup.js';
 import { claimShootPlans, submitShootPlan, failShootPlan, appendShootPlanLog } from '../services/shootPlan.js';
 import { claimVideo, receiveVideoFile, appendVideoLog, submitVideoCut, finishVideoExport, failVideo } from '../services/videoEdits.js';
@@ -82,6 +84,7 @@ export const KNOWN_EVENTS = [
   'claim_quote_drafts', 'submit_quote_drafts',
   'claim_site_checks', 'submit_site_check', 'fail_site_check',
   'claim_signup_preps', 'submit_signup_prep', 'fail_signup_prep',
+  'claim_page_forms', 'submit_page_form', 'fail_page_form', 'claim_listing_drafts', 'submit_listing_draft', 'fail_listing_draft',
   'report_offsite_backup',
   'claim_plugin_updates', 'report_plugin_status', 'report_plugin_review', 'plugin_update_log', 'finish_plugin_update',
   'claim_video_edit', 'video_edit_file', 'video_edit_log', 'submit_video_cut', 'finish_video_export', 'fail_video_edit',
@@ -340,6 +343,12 @@ export function executeEvent(eventType, payload) {
       case 'claim_signup_preps': { const preps = claimPreps(); return { success: true, summary: `Claimed ${preps.length} sign-up form(s)`, data: { preps } }; }
       case 'submit_signup_prep': return submitPrep(payload);
       case 'fail_signup_prep': return failPrep(payload);
+      case 'claim_page_forms': { const forms = claimPages(); return { success: true, summary: `Claimed ${forms.length} profile form(s)`, data: { forms } }; }
+      case 'submit_page_form': return submitPage(payload);
+      case 'fail_page_form': return failPage(payload);
+      case 'claim_listing_drafts': { const drafts = claimDrafts(); return { success: true, summary: `Claimed ${drafts.length} details draft(s)`, data: { drafts } }; }
+      case 'submit_listing_draft': return submitDraft(payload);
+      case 'fail_listing_draft': return failDraft(payload);
       case 'report_offsite_backup': return reportOffsiteBackup(payload);
       case 'outreach_summary': return { success: true, summary: outreachSummaryText(), data: { text: outreachSummaryText() } };
       case 'claim_plugin_updates': {

@@ -20,6 +20,13 @@
  *   POST /api/manual-tasks/site-checks/prepare     prepare this client's sign-up forms now
  *   POST /api/manual-tasks/site-checks/details     { details }  what the forms ask about the client
  *   GET  /api/manual-tasks/preps/:id/shot          the prepared form's screenshot
+ *   POST /api/manual-tasks/site-checks/draft-details  find details on the client's own website
+ *
+ * For the form filler extension, on the pages behind a directory's sign-in
+ * (src/services/pageForms.js):
+ *   POST /api/manual-tasks/page-forms/ask       { client_id, domain, fields }
+ *   GET  /api/manual-tasks/page-forms/logo      ?client_id  the logo picture
+ *   GET  /api/manual-tasks/page-forms/:id       ?client_id  the answers so far
  * queue and auto-close are an admin's. A directory lead may do the rest and
  * assign, for directories that cost nothing (siteChecks.js decides).
  *
@@ -39,7 +46,9 @@ import {
 } from '../services/siteChecks.js';
 import { queuePreps, withPreps, prepShot } from '../services/signupPrep.js';
 import { saveListingDetails } from '../services/listingDetails.js';
-import { pushRunSignal } from '../services/macConnector.js';
+import { queueDraft } from '../services/listingDrafts.js';
+import { askPage, pageForm, logoFile } from '../services/pageForms.js';
+import { pushRunSignal, connectorStatus } from '../services/macConnector.js';
 import db from '../../database.js';
 
 const router = Router();
@@ -75,6 +84,37 @@ router.get('/preps/:id/shot', authorize(...STAFF), (req, res) => {
   const shot = prepShot(req.params.id);
   if (!shot) return res.status(404).json({ error: 'No screenshot' });
   res.set('Cache-Control', 'private, no-store').type('image/jpeg').send(shot);
+});
+
+const clientOf = (v) => (Number.isInteger(Number(v)) && Number(v) > 0 ? Number(v) : null);
+
+router.post('/page-forms/ask', authorize('admin', ...LEAD_ROLES), (req, res) => {
+  const clientId = clientOf(req.body?.client_id);
+  if (!clientId) return res.status(400).json({ error: 'client_id is required' });
+  try {
+    const { status, error, queued, ...data } = askPage(clientId, req.body, req.user.email, { lead: !isAdminRole(req.user.role) });
+    if (status !== 200) return res.status(status).json({ error });
+    if (queued) pushRunSignal('signup_prep');
+    logAction({ actorId: req.user.id, actorEmail: req.user.email, action: 'page_form_ask', entityType: 'client', entityId: clientId, diff: { domain: String(req.body.domain).slice(0, 120), form: data.form?.id || null } });
+    res.json({ ...data, mac_online: connectorStatus().online });
+  } catch (err) {
+    console.error('[MANUAL TASKS] page form ask failed:', err.message);
+    res.status(500).json({ error: 'Something went wrong' });
+  }
+});
+
+router.get('/page-forms/logo', authorize('admin', ...LEAD_ROLES), async (req, res) => {
+  const clientId = clientOf(req.query.client_id);
+  if (!clientId) return res.status(400).json({ error: 'client_id is required' });
+  const logo = await logoFile(clientId);
+  if (logo.status !== 200) return res.status(logo.status).json({ error: logo.error });
+  res.set('Cache-Control', 'private, no-store').type(logo.type).send(logo.data);
+});
+
+router.get('/page-forms/:id', authorize('admin', ...LEAD_ROLES), (req, res) => {
+  const { status, error, form } = pageForm(req.params.id, clientOf(req.query.client_id));
+  if (status !== 200) return res.status(status).json({ error });
+  res.json({ form, mac_online: connectorStatus().online });
 });
 
 const log = (req, action, diff) => logAction({ actorId: req.user.id, actorEmail: req.user.email, action, entityType: 'manual_task', entityId: req.params.key, diff });
@@ -138,6 +178,11 @@ siteAction('prepare', LEAD_ROLES, (clientId, _body, by) => {
   return { status: 200, ...result };
 });
 siteAction('details', LEAD_ROLES, (clientId, body, by) => saveListingDetails(clientId, body.details, by));
+siteAction('draft-details', LEAD_ROLES, (clientId, _body, by) => {
+  const result = queueDraft(clientId, by);
+  if (result.queued) pushRunSignal('signup_prep');
+  return result;
+});
 siteAction('auto-close', ['admin'], (clientId, body, by) => setAutoClose(clientId, body.on === true, by));
 
 export default router;

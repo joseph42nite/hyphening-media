@@ -28,6 +28,15 @@ export const LISTING_FIELDS = [
   { key: 'youtube', label: 'YouTube', max: 200, from: 'youtube_url' },
   { key: 'linkedin', label: 'LinkedIn', max: 200 },
   { key: 'facebook', label: 'Facebook', max: 200 },
+  // Asked behind the sign-in, on the company profile (pageForms.js).
+  { key: 'services', label: 'Services', max: 1000, needed: true },
+  { key: 'founded_year', label: 'Year founded', max: 4 },
+  { key: 'team_size', label: 'Team size', max: 40 },
+  { key: 'languages', label: 'Languages', max: 200 },
+  { key: 'portfolio', label: 'Portfolio links', max: 1000 },
+  // Never drafted or guessed: a form's price questions stay empty without these.
+  { key: 'hourly_rate', label: 'Hourly rate (only if it may be public)', max: 60 },
+  { key: 'min_project', label: 'Smallest project (only if it may be public)', max: 60 },
 ];
 
 const parse = (s) => { try { return JSON.parse(s) || {}; } catch { return {}; } };
@@ -56,6 +65,7 @@ export function saveListingDetails(clientId, details, by) {
     const value = clean(details?.[f.key], f.max);
     if (!value || (f.from && value === clean(client[f.from], f.max))) continue;
     if (['website', 'logo_url'].includes(f.key) && !/^https?:\/\/\S+$/i.test(value)) return { status: 400, error: `${f.label} must start with https://` };
+    if (f.key === 'founded_year' && !/^(19|20)\d\d$/.test(value)) return { status: 400, error: 'The year founded must be a year, such as 2019' };
     if (f.key === 'email' && !/^\S+@\S+\.\S+$/.test(value)) return { status: 400, error: 'That email does not look right' };
     keep[f.key] = value;
   }

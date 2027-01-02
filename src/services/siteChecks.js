@@ -29,6 +29,7 @@
 import db from '../../database.js';
 import { getMode } from './automationMode.js';
 import { listingDetails } from './listingDetails.js';
+import { draftFor } from './listingDrafts.js';
 import { closeManualTask } from './manualTasks.js';
 import { getSetting, setSetting } from './outreach.js';
 
@@ -359,6 +360,22 @@ function boardItems() {
 /** Directories in "Ready to sign up", for the form preparation (signupPrep.js). */
 export const readyDirectories = () => boardItems().filter((i) => i.stage === 'ready' && i.kind === 'directory');
 
+/** Directories being signed up for, started or not: their inner forms can be prepared (pageForms.js). */
+export const openDirectories = () => boardItems().filter((i) => ['ready', 'waiting'].includes(i.stage) && i.kind === 'directory');
+
+/**
+ * Whether this person may fill in this client's profile on a directory. It must
+ * be one we checked and didn't skip, or one with a saved login. A lead needs an
+ * admin's yes first when it costs money, as everywhere else.
+ */
+export function mayFillSite(clientId, domain, { lead = false } = {}) {
+  const check = findCheck(clientId, domain) || findCheck(clientId, `www.${domain}`);
+  if (check?.decision === 'skip') return { status: 403, error: 'That directory was skipped for this client' };
+  if (check && lead && (check.kind !== 'directory' || (costsMoney(check) && check.decision !== 'keep'))) return ADMIN_ONLY;
+  if (!check && !db.prepare('SELECT 1 FROM site_logins WHERE client_id = ? AND domain = ?').get(clientId, domain)) return { status: 404, error: 'That directory is not one of this client\'s' };
+  return { status: 200 };
+}
+
 /** The morning sections, for all clients: { ready, waiting, decision, overnight, details, ... }. */
 export function morningView() {
   const items = boardItems();
@@ -374,10 +391,11 @@ export function morningView() {
   const lateFirst = (a, b) => b.late - a.late || b.quiet_days - a.quiet_days;
   const pick = (stage) => items.filter((i) => i.stage === stage).sort(lateFirst);
   const ready = pick('ready');
+  const waiting = pick('waiting');
   return {
-    ready, waiting: pick('waiting'), decision: pick('decision'),
+    ready, waiting, decision: pick('decision'),
     overnight: overnight.sort((a, b) => order[a.stage] - order[b.stage]),
-    details: Object.fromEntries([...new Set(ready.map((i) => i.client_id))].map((id) => [id, listingDetails(id)])),
+    details: Object.fromEntries([...new Set([...ready, ...waiting].map((i) => i.client_id))].map((id) => [id, { ...listingDetails(id), draft: draftFor(id) }])),
     clients: db.prepare('SELECT id, name FROM crm_clients WHERE is_active = 1 ORDER BY name').all(),
     waiting_options: Object.entries(WAITING_FOR).map(([key, w]) => ({ key, label: w.label })),
   };

@@ -18,6 +18,9 @@ const who = (email) => (email ? email.split('@')[0] : '');
 const day = (at) => new Date(`${at.replace(' ', 'T')}Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 const moment = (at) => new Date(`${at.replace(' ', 'T')}Z`).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
+/** What the installed extension must be (extensions/form-filler/portal.js) to fill the pages after a sign-in. */
+const EXTENSION = 3;
+
 export function useSiteLogins(showToast) {
   const [state, setState] = useState(null);
   const [asking, setAsking] = useState(false); // the code panel is open
@@ -72,7 +75,10 @@ export function useSiteLogins(showToast) {
         setInstall(n => n + 1);
         showToast('The Hyphening extension is not in this browser yet. See the install steps, or use Copy password.', 'error');
       }
-      else if (login && version < 2) showToast('Update the Hyphening extension to fill passwords. Until then, use Copy password.', 'error');
+      else if (version < EXTENSION) {
+        setInstall(n => n + 1);
+        showToast('Update the Hyphening extension to fill the pages after the sign-in. See the steps.', 'error');
+      }
       else showToast('On the page that opened, press the Hyphening button in Chrome\'s toolbar', 'success');
     },
   };
@@ -85,6 +91,25 @@ export function InstallPanel({ logins }) {
   useEffect(() => { if (install) ref.current?.scrollIntoView({ block: 'center' }); }, [install]);
   if (!install) return null;
   const step = { marginBottom: '6px', overflowWrap: 'anywhere' };
+  if (document.documentElement.dataset.hypheningFill) {
+    return (
+      <div ref={ref} style={{ ...panel, marginBottom: '10px' }} role="region" aria-label="Update the Hyphening extension">
+        <strong>Update the Hyphening extension</strong>
+        <div style={{ ...muted, margin: '4px 0 8px' }}>The new version also fills the company profile after you sign in, with the services and logo.</div>
+        <ol style={{ margin: '0 0 10px', paddingLeft: '20px' }}>
+          <li style={step}>Replace the <code>form-filler</code> folder on this computer with the new one from the Hyphening project.</li>
+          <li style={step}>In Chrome, open <code>chrome://extensions</code>{' '}
+            <button type="button" className="btn btn-secondary" style={{ padding: '3px 8px', verticalAlign: 'middle' }} aria-label="Copy chrome://extensions" onClick={() => copyText('chrome://extensions', logins.showToast, 'the address')}><Copy size={12} /></button>
+            {' '}and press the round arrow on <strong>Hyphening form filler</strong>.</li>
+          <li style={step}>Reload this page, then press the button again.</li>
+        </ol>
+        <div style={line}>
+          <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>Reload page</button>
+          <button type="button" className="btn btn-secondary" onClick={logins.closeInstall}>Close</button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div ref={ref} style={{ ...panel, marginBottom: '10px' }} role="region" aria-label="Install the Hyphening extension">
       <strong>Install the Hyphening extension</strong>
@@ -213,7 +238,7 @@ export function LoginBar({ login, logins, client }) {
     setBusy(false);
     if (r) then(r);
   };
-  const signIn = () => get('signin', r => logins.openSite(r.login_url || `https://${r.domain}/`, { domain: r.domain, client, answers: [], details: [], login: { mode: 'signin', username: r.username, password: r.password } }));
+  const signIn = () => get('signin', r => logins.openSite(r.login_url || `https://${r.domain}/`, { client_id: login.client_id, domain: r.domain, client, answers: [], details: [], login: { mode: 'signin', username: r.username, password: r.password } }));
   const copy = () => get('copy', r => copyText(r.password, logins.showToast, 'the password'));
   const history = async () => {
     if (Array.isArray(open)) return setOpen(null);

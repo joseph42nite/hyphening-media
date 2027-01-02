@@ -18,6 +18,7 @@ import { pushRunSignal } from '../services/macConnector.js';
 import { queueOutreachRuns } from '../services/outreach.js';
 import { queueSiteChecks } from '../services/siteChecks.js';
 import { queuePreps } from '../services/signupPrep.js';
+import { queueKnownForms } from '../services/pageForms.js';
 import { queueNightAudits, queueSeoFixes } from '../services/seoNight.js';
 import { getRun, broadcastRunLog } from '../services/agentRuns.js';
 
@@ -101,9 +102,12 @@ export function handleQueueSiteChecks(payload) {
 
 /** 04:30 IST: queue sign-up forms to prepare (same switch as the site checks), then wake the worker. */
 export function handleQueueSignupPreps(payload) {
-  const { queued, reason } = queuePreps({ by: payload?.by || 'agent' });
-  if (queued) pushRunSignal('signup_prep');
-  return { success: true, summary: queued ? `Queued ${queued} sign-up form(s)` : `Nothing queued (${reason})`, data: { queued } };
+  const by = payload?.by || 'agent';
+  const { queued, reason } = queuePreps({ by });
+  const { forms, drafts } = queueKnownForms({ by });
+  if (queued || forms || drafts) pushRunSignal('signup_prep');
+  const parts = [queued && `${queued} sign-up form(s)`, forms && `${forms} profile form(s)`, drafts && `${drafts} details draft(s)`].filter(Boolean);
+  return { success: true, summary: parts.length ? `Queued ${parts.join(', ')}` : `Nothing queued (${reason})`, data: { queued, forms, drafts } };
 }
 
 /** 02:00 IST: queue the video that has waited longest (Video Monitor's own switch), then wake the worker. */

@@ -57,17 +57,33 @@ function PreparedForm({ prep, showToast }) {
 }
 
 /** What the sign-up forms ask about this client. An empty box falls back to the client record. */
-function DetailsForm({ details, disabled, showToast, onSave }) {
+function DetailsForm({ details, disabled, showToast, onSave, onDraft }) {
   const [values, setValues] = useState(() => Object.fromEntries(details.form.map(f => [f.key, f.value])));
+  const long = ['description', 'services', 'portfolio'];
+  const { draft } = details;
+  const looking = ['queued', 'running'].includes(draft?.status);
+  const found = draft?.status === 'ready' ? draft.found.filter(f => values[f.key] !== f.value) : [];
   return (
     <form style={panel} onSubmit={e => { e.preventDefault(); onSave(values); }}>
+      <div style={{ ...line, marginBottom: '8px' }}>
+        <button type="button" className="btn btn-secondary" disabled={disabled || looking} onClick={onDraft}>{looking ? 'The Mac is reading the website' : 'Find details on the website'}</button>
+        <span style={muted}>Services, year founded, team size, languages and portfolio. Nothing is used until you save it.</span>
+      </div>
+      {draft?.status === 'failed' && <div style={{ color: '#facc15', marginBottom: '8px' }}>The website could not be read: {draft.error}</div>}
+      {draft?.status === 'ready' && !draft.found.length && <div style={{ ...muted, marginBottom: '8px' }}>The website says nothing that isn't already here.</div>}
+      {found.map(f => (
+        <div key={f.key} style={{ display: 'flex', gap: '8px', alignItems: 'flex-start', marginBottom: '6px' }}>
+          <button type="button" className="btn btn-secondary" style={{ padding: '3px 8px' }} disabled={disabled} aria-label={`Use ${f.label}`} onClick={() => setValues({ ...values, [f.key]: f.value })}>Use</button>
+          <span style={{ overflowWrap: 'anywhere', minWidth: 0 }}><span style={muted}>{f.label}: </span>{f.value}{f.page && <> <a href={f.page} target="_blank" rel="noopener noreferrer" style={{ color: 'inherit' }}>Where it says so</a></>}</span>
+        </div>
+      ))}
       {details.missing.length > 0 && <div style={{ color: '#facc15', marginBottom: '8px' }}>Most forms ask for these, and they are missing: {details.missing.join(', ')}.</div>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '8px 12px' }}>
         {details.form.map(f => {
           const props = { value: values[f.key], maxLength: f.max, disabled, onChange: e => setValues({ ...values, [f.key]: e.target.value }), style: { ...field, width: '100%', boxSizing: 'border-box' } };
           return (
-            <label key={f.key} style={{ ...muted, display: 'block', gridColumn: f.key === 'description' ? '1 / -1' : undefined }}>
-              {f.label}{f.key === 'description' ? <textarea rows={3} {...props} /> : <input {...props} />}
+            <label key={f.key} style={{ ...muted, display: 'block', gridColumn: long.includes(f.key) ? '1 / -1' : undefined }}>
+              {f.label}{long.includes(f.key) ? <textarea rows={f.key === 'description' ? 3 : 2} {...props} /> : <input {...props} />}
             </label>
           );
         })}
@@ -112,7 +128,7 @@ function Item({ item, section, data, details, busy, run, showToast, logins }) {
       saved = await logins.start(item, email);
       if (!saved) return; // it asked for a code, or said what went wrong
     }
-    logins.openSite(prep.form_url, { domain: item.domain, client: item.client, answers: prep.answers, details: details.fields, login: saved && { mode: 'signup', username: saved.username, password: saved.password } });
+    logins.openSite(prep.form_url, { client_id: item.client_id, domain: item.domain, client: item.client, answers: prep.answers, details: details.fields, login: saved && { mode: 'signup', username: saved.username, password: saved.password } });
   };
   const canPick = may && ['ready', 'waiting'].includes(section) && item.kind === 'directory';
 
@@ -151,7 +167,7 @@ function Item({ item, section, data, details, busy, run, showToast, logins }) {
         {prep?.status === 'ready' && button(showForm ? 'Hide answers' : 'Answers', () => setShowForm(!showForm), { disabled: false, 'aria-expanded': showForm })}
         {prep?.status !== 'ready' && item.submit_url && <a className="btn btn-secondary" href={item.submit_url} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} /> {item.kind === 'directory' ? 'Open sign-up' : 'Open page'}</a>}
         {prep?.status !== 'ready' && !item.submit_url && section !== 'overnight' && <a className="btn btn-secondary" href={`https://${item.domain}/`} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} /> Open site</a>}
-        {section === 'ready' && details && button(showDetails ? 'Hide details' : 'Business details', () => setShowDetails(!showDetails), { disabled: false, 'aria-expanded': showDetails })}
+        {['ready', 'waiting'].includes(section) && details && button(showDetails ? 'Hide details' : 'Business details', () => setShowDetails(!showDetails), { disabled: false, 'aria-expanded': showDetails })}
         {may && !form && (
           <>
             {canPick && button(section === 'waiting' ? 'Change' : 'Started, waiting on…', () => open('waiting'))}
@@ -186,7 +202,7 @@ function Item({ item, section, data, details, busy, run, showToast, logins }) {
 
       {showForm && prep?.status === 'ready' && <PreparedForm prep={prep} showToast={showToast} />}
 
-      {showDetails && details && may && <DetailsForm key={details.updated_at || 'new'} details={details} disabled={disabled} showToast={showToast} onSave={(values) => post('details', { details: values }, 'Details saved')} />}
+      {showDetails && details && may && <DetailsForm key={details.updated_at || 'new'} details={details} disabled={disabled} showToast={showToast} onSave={(values) => post('details', { details: values }, 'Details saved')} onDraft={() => post('draft-details', {}, 'The Mac will read the website when it is next connected')} />}
       {showDetails && details && !may && <div style={panel}>{details.fields.map(f => <div key={f.key} style={{ overflowWrap: 'anywhere' }}><span style={muted}>{f.label}: </span>{f.value}</div>)}</div>}
     </div>
   );
