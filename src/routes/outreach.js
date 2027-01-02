@@ -1,8 +1,8 @@
 /**
  * Backlink outreach, mounted at /api/outreach: the SEO Monitor's Outreach
- * section. 007 approves, rejects and assigns; the social media manager can
- * reword an email while it waits for approval; the assigned staff member marks
- * an email sent and records the outcome. Clients with sending on have it sent
+ * section. 007 approves and rejects; the social media manager can
+ * reword an email while it waits for approval; whoever sends one by hand
+ * marks it sent and records the outcome. Clients with sending on have it sent
  * by src/services/outreachSending.js.
  * Logic lives in src/services/outreach.js.
  */
@@ -55,7 +55,7 @@ router.post('/quote-requests', authorize(...STAFF), (req, res) => {
   reply(res, r, { connector_online: online });
 });
 
-/** PUT /api/outreach/cc — { emails: "a@x.com, b@x.com" } internal staff CC'd on every outreach email. */
+/** PUT /api/outreach/cc — { emails: "a@x.com, b@x.com" } the staff list: told about replies, never CC'd. */
 router.put('/cc', authorize('admin'), (req, res) => {
   setSetting('outreach_cc', String(req.body?.emails || '').slice(0, 1000), req.user.email);
   res.json({ cc: outreachCc() });

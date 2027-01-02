@@ -26,13 +26,12 @@ export const VIEWS = [
 ];
 
 /**
- * A new Gmail message in the signed-in account, with To, CC, subject and body
- * filled in. Gmail adds the sender's signature; closing it unsent keeps it as
+ * A new Gmail message in the signed-in account, with To, subject and body
+ * filled in. Nobody is CC'd. Gmail adds the sender's signature; closing it unsent keeps it as
  * a draft. Nothing is sent by the portal.
  */
 export function gmailComposeUrl(p) {
   const q = new URLSearchParams({ view: 'cm', fs: '1', to: p.contact_email || '', su: p.email_subject || '', body: p.email_body || '' });
-  if (p.email_cc) q.set('cc', p.email_cc);
   return `https://mail.google.com/mail/?${q.toString()}`;
 }
 
@@ -43,6 +42,9 @@ export function deadlineBadge(deadline) {
   if (Number.isNaN(d.getTime())) return null;
   return { text: `due ${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`, urgent: d.getTime() - Date.now() < 36 * 3600000 };
 }
+
+/** Who sent it by hand, once it is sent. Nobody is picked beforehand. */
+export const sentBy = (p) => (p.sent_at && !p.mailbox_id && p.assignee_name) || null;
 
 /** Links only for real pages: a request pasted without a link has a "quote:" id. */
 export const isWebUrl = (u) => /^https?:\/\//i.test(u || '');

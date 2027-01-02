@@ -78,7 +78,7 @@ export function SendingNote({ prospect: p, sending }) {
   const style = { marginTop: '8px', fontSize: '0.85rem' };
   if (p.send_error) return <div role="alert" style={{ ...style, color: '#f87171' }}>{p.send_error}. It needs a person.</div>;
   if (!p.automatic) return null;
-  return <div style={{ ...style, color: '#a5b4fc' }}>{sending?.mode === 'live' ? 'The Ops Center sends this by itself. Nobody is copied; replies are emailed to the staff list.' : 'In test: it is written out below, but not sent.'}</div>;
+  return <div style={{ ...style, color: '#a5b4fc' }}>{sending?.mode === 'live' ? 'The Ops Center sends this by itself. Nobody is copied; replies are emailed to the team.' : 'In test: it is written out below, but not sent.'}</div>;
 }
 
 const KIND = { sent: 'Sent', dry_run: 'Test only, not sent', failed: 'Failed', sending: 'Sending', reply: 'They replied', auto_reply: 'Automatic reply', unsubscribe: 'Asked us to stop', bounce: 'Address does not work' };

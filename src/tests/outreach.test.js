@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import db from '../../database.js';
 import * as o from '../services/outreach.js';
 import outreachRouter from '../routes/outreach.js';
+import { gmailComposeUrl, sentBy } from '../../frontend/src/components/dashboard/outreachShared.js';
 
 // One transaction, rolled back at the end: the local database is left as it was.
 beforeAll(() => {
@@ -52,7 +53,7 @@ describe('a run, from queue to prospects', () => {
     expect(job.max_prospects).toBe(o.PROSPECTS_PER_RUN);
   });
 
-  it('stores prospects with the internal CC, adds a blog topic when we have no page, and files own dead pages as internal fixes', () => {
+  it('stores prospects with nobody on CC, adds a blog topic when we have no page, and files own dead pages as internal fixes', () => {
     o.setSetting('outreach_cc', 'deepanjan@hyphening.test, not-an-email, jo@hyphening.test', 'test');
     const r = o.submitOutreachResults({
       run_id: runId,
@@ -63,7 +64,8 @@ describe('a run, from queue to prospects', () => {
     expect(r.success).toBe(true);
     const rows = db.prepare('SELECT * FROM outreach_prospects WHERE client_id = ? ORDER BY id').all(clientId);
     expect(rows).toHaveLength(2); // the duplicate and the malformed one are dropped
-    expect(rows[0]).toMatchObject({ status: 'to_approve', email_cc: 'deepanjan@hyphening.test, jo@hyphening.test' });
+    expect(rows[0]).toMatchObject({ status: 'to_approve', email_cc: null });
+    expect(o.outreachCc()).toEqual(['deepanjan@hyphening.test', 'jo@hyphening.test']);
     expect(rows[1].blog_topic_id).toBeTruthy();
     expect(db.prepare('SELECT topic FROM blog_topics WHERE id = ?').get(rows[1].blog_topic_id).topic).toBe('How to pick a creative agency');
     const fix = db.prepare("SELECT * FROM seo_recommendations WHERE client_id = ? AND metric = 'Broken backlink target'").get(clientId);
@@ -93,7 +95,7 @@ describe('approval, sending and the outcome', () => {
 
   it('nobody saves or approves over a version they have not seen', () => {
     expect(o.editProspect(id, { email_body: 'x', seen_at: '2020-01-01 00:00:00' }, admin).status).toBe(409);
-    expect(o.approveProspect(id, { assigned_to: staffA, seen_at: '2020-01-01 00:00:00' }, admin).status).toBe(409);
+    expect(o.approveProspect(id, { seen_at: '2020-01-01 00:00:00' }, admin).status).toBe(409);
   });
 
   it('the routes let the social media manager edit but not approve or reject', () => {
@@ -111,12 +113,19 @@ describe('approval, sending and the outcome', () => {
     expect(allowed('post', '/:id/reject', 'ops_social_media_manager')).toBe(false);
   });
 
-  it('needs someone to send it, and keeps 007\'s edits', () => {
-    expect(o.approveProspect(id, {}, admin).error).toMatch(/Choose who sends it/);
-    const r = o.approveProspect(id, { assigned_to: staffA, email_subject: 'Edited subject' }, admin);
+  it('is approved without picking a sender or a CC, and keeps 007\'s edits', () => {
+    // A page opened before this change may still send both: they are ignored.
+    const r = o.approveProspect(id, { assigned_to: staffA, email_cc: 'boss@main.test', email_subject: 'Edited subject' }, admin);
     expect(r.status).toBe(200);
-    expect(r.prospect).toMatchObject({ status: 'to_send', email_subject: 'Edited subject', assigned_to: staffA, approved_by: 'jo@test' });
+    expect(r.prospect).toMatchObject({ status: 'to_send', email_subject: 'Edited subject', assigned_to: null, email_cc: null, approved_by: 'jo@test' });
     expect(o.editProspect(id, { email_body: 'Too late' }, { id: staffA, role: 'ops_social_media_manager' }).status).toBe(409);
+  });
+
+  it('opens in Gmail with no CC, even for an email stored with one', () => {
+    const url = new URL(gmailComposeUrl({ contact_email: 'editor@blog.example', email_subject: 'Hi', email_body: 'Hello', email_cc: 'boss@main.test' }));
+    expect(url.searchParams.get('to')).toBe('editor@blog.example');
+    expect(url.searchParams.has('cc')).toBe(false);
+    expect(url.href).not.toContain('main.test');
   });
 
   it('only the sender, an admin or the social media manager sees it and marks it sent', () => {
@@ -126,8 +135,13 @@ describe('approval, sending and the outcome', () => {
     // Omkar's role sees and can act on every prospect, assigned to him or not.
     expect(o.outreachReport({ id: staffB, role: 'ops_social_media_manager' }).prospects.map(p => p.id)).toContain(id);
     expect(o.outreachReport({ id: staffB, role: 'ops_social_media_manager' }).admin).toBe(false);
-    expect(o.outreachReport({ id: staffA, role: 'ops_video_editor' }).prospects.map(p => p.id)).toContain(id);
-    expect(o.markSent(id, { id: staffB, role: 'ops_social_media_manager' }).status).toBe(200);
+    expect(o.markSent(id, { id: staffA, role: 'ops_social_media_manager' }).status).toBe(200);
+    // Whoever marks it sent is recorded as the sender.
+    const sent = o.outreachReport({ id: staffA, role: 'ops_video_editor' }).prospects.find(p => p.id === id);
+    expect(sent).toMatchObject({ status: 'sent', assigned_to: staffA });
+    expect(sentBy(sent)).toBe('Asha');
+    expect(sentBy({ ...sent, sent_at: null })).toBeNull();
+    expect(sentBy({ ...sent, mailbox_id: 1 })).toBeNull();
   });
 
   it('drafts a follow-up after 5 days, which needs approval again', () => {
@@ -209,8 +223,7 @@ describe('PR: quote requests and article pitches', () => {
   });
 
   it('for a client who reviews, 007\'s approval sends it to the portal; changes come back to 007', () => {
-    const sender = user('Omkar');
-    const r = o.approveProspect(quoteId, { assigned_to: sender }, admin);
+    const r = o.approveProspect(quoteId, {}, admin);
     expect(r.prospect.status).toBe('client_review');
     expect(o.clientReviews(prClient).map(x => x.id)).toContain(quoteId);
     expect(o.clientReviews(clientId).map(x => x.id)).not.toContain(quoteId); // another client's portal never sees it
