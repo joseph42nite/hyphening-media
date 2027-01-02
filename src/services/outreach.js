@@ -5,9 +5,9 @@
  *   claims each run with the client's competitors and open follow-ups, gathers
  *   candidates from DataForSEO, has Claude check each page and draft the email,
  *   and submits prospects (submitOutreachResults) or the reason it couldn't
- *   (failOutreachRun). 007 approves in the SEO Monitor's Outreach section; the
- *   assigned staff member copies the email or opens it in Gmail, sends it, and
- *   marks it sent. For clients with sending turned on, outreachSending.js
+ *   (failOutreachRun). 007 approves in the SEO Monitor's Outreach section; a
+ *   staff member copies the email or opens it in Gmail, sends it, and marks it
+ *   sent, which records them as the sender (assigned_to). For clients with sending turned on, outreachSending.js
  *   sends it instead and reads the replies.
  *
  * Every run records whether DataForSEO worked, so a missing login or an empty
@@ -57,7 +57,10 @@ export function setSetting(key, value, by) {
   `).run(key, value, by || null);
 }
 
-/** Internal staff CC'd on outreach emails: a cleaned, comma-separated list. */
+/**
+ * The staff list: who is told about replies and may get samples. Nobody is
+ * CC'd on outreach. The key (and the unused email_cc column) kept their old names.
+ */
 export function outreachCc() {
   return (getSetting('outreach_cc') || '').split(',').map((s) => s.trim()).filter((s) => /^[^\s@]+@[^\s@]+$/.test(s));
 }
@@ -183,9 +186,9 @@ export function addQuoteRequest(body, user) {
   try {
     const r = db.prepare(`
       INSERT INTO outreach_prospects (client_id, kind, status, site_domain, page_url, request_text, request_source, deadline,
-        contact_name, contact_email, requested_by, email_cc)
-      VALUES (?, 'quote_request', 'drafting', ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(clientId, outlet, pageUrl, text, source, deadline, str(body?.contact_name, 200), email, user?.email || null, outreachCc().join(', ') || null);
+        contact_name, contact_email, requested_by)
+      VALUES (?, 'quote_request', 'drafting', ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(clientId, outlet, pageUrl, text, source, deadline, str(body?.contact_name, 200), email, user?.email || null);
     return { status: 200, prospect: getProspect(r.lastInsertRowid) };
   } catch (err) {
     if (/UNIQUE/.test(err.message)) return { status: 409, error: 'This request is already in Outreach' };
@@ -294,7 +297,6 @@ export function submitOutreachResults(payload) {
   const run = db.prepare('SELECT * FROM outreach_runs WHERE id = ?').get(payload?.run_id);
   if (!run) return { success: false, summary: `Outreach run #${payload?.run_id} not found` };
   if (run.status !== 'running') return { success: false, summary: `Outreach run #${run.id} is ${run.status}, not running` };
-  const cc = outreachCc().join(', ') || null;
   let added = 0;
 
   const apply = db.transaction(() => {
@@ -309,12 +311,12 @@ export function submitOutreachResults(payload) {
       }
       const res = db.prepare(`
         INSERT OR IGNORE INTO outreach_prospects (client_id, kind, site_domain, page_url, page_title, dead_url, competitor_domain,
-          domain_rank, our_url, blog_topic_id, reason, contact_name, contact_email, contact_url, email_subject, email_body, email_cc, run_id, published_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          domain_rank, our_url, blog_topic_id, reason, contact_name, contact_email, contact_url, email_subject, email_body, run_id, published_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(run.client_id, p.kind, str(p.site_domain, 200) || new URL(p.page_url).hostname, str(p.page_url, 1000), str(p.page_title, 300),
         str(p.dead_url, 1000), str(p.competitor_domain, 200), Number.isFinite(p.domain_rank) ? Math.round(p.domain_rank) : null,
         str(p.our_url, 1000), topicId, str(p.reason, 500), str(p.contact_name, 200), str(p.contact_email, 200), str(p.contact_url, 1000),
-        str(p.email_subject, 300), str(p.email_body, 6000), cc, run.id, /^\d{4}-\d{2}-\d{2}/.test(p.published_at || '') ? p.published_at.slice(0, 10) : null);
+        str(p.email_subject, 300), str(p.email_body, 6000), run.id, /^\d{4}-\d{2}-\d{2}/.test(p.published_at || '') ? p.published_at.slice(0, 10) : null);
       added += res.changes;
     }
     for (const f of Array.isArray(payload.follow_ups) ? payload.follow_ups : []) {
@@ -427,7 +429,6 @@ export function outreachReport(user) {
     // Clients whose approval PR emails wait for in the portal.
     client_review: db.prepare("SELECT id FROM crm_clients WHERE blog_review_required IS NOT NULL AND blog_review_required <> 'none'").all().map((c) => c.id),
     sources: QUOTE_SOURCES,
-    staff: admin ? db.prepare("SELECT id, name, email FROM users WHERE is_active = 1 AND role <> 'api_readonly' ORDER BY name").all() : [],
   };
 }
 
@@ -458,24 +459,20 @@ export function editProspect(id, edits = {}, user) {
 /** The link this waiting email calls dead, or null. */
 export const deadUrlOf = (id) => db.prepare("SELECT dead_url FROM outreach_prospects WHERE id = ? AND status IN ('to_approve', 'follow_up_to_approve')").get(id)?.dead_url || null;
 
-/** 007 approves (with any edits) and assigns: { assigned_to, email_subject, email_body, email_cc, our_url, contact_email }. */
+/** 007 approves, with any edits: { email_subject, email_body, our_url, contact_email }. Nobody is picked to send it. */
 export function approveProspect(id, edits, user) {
   const p = getProspect(id);
   if (!p) return { status: 404, error: 'Prospect not found' };
   if (!WAITING.includes(p.status)) return { status: 409, error: `This prospect is ${p.status}` };
   if (changedSince(p, edits?.seen_at)) return CHANGED;
-  const assignee = parseInt(edits?.assigned_to, 10) || p.assigned_to;
-  if (!assignee || !db.prepare('SELECT 1 FROM users WHERE id = ? AND is_active = 1').get(assignee)) {
-    return { status: 400, error: 'Choose who sends it' };
-  }
   const subject = str(edits?.email_subject ?? p.email_subject, 300);
   const body = str(edits?.email_body ?? p.email_body, 6000);
   if (!subject || !body) return { status: 400, error: 'The email needs a subject and a body' };
   db.prepare(`
-    UPDATE outreach_prospects SET status = ?, assigned_to = ?, email_subject = ?, email_body = ?, email_cc = ?, our_url = ?,
+    UPDATE outreach_prospects SET status = ?, email_subject = ?, email_body = ?, our_url = ?,
       contact_email = ?, approved_by = ?, approved_at = datetime('now'), by_hand = 0, send_failures = 0, send_error = NULL, updated_at = datetime('now') WHERE id = ?
-  `).run(p.status === 'follow_up_to_approve' ? 'follow_up_to_send' : needsClientReview(p.client_id, p.kind) ? 'client_review' : 'to_send', assignee, subject, body,
-    str(edits?.email_cc ?? p.email_cc, 1000), str(edits?.our_url ?? p.our_url, 1000), str(edits?.contact_email ?? p.contact_email, 200),
+  `).run(p.status === 'follow_up_to_approve' ? 'follow_up_to_send' : needsClientReview(p.client_id, p.kind) ? 'client_review' : 'to_send', subject, body,
+    str(edits?.our_url ?? p.our_url, 1000), str(edits?.contact_email ?? p.contact_email, 200),
     user.email, p.id);
   return { status: 200, prospect: getProspect(p.id) };
 }
@@ -490,16 +487,16 @@ export function rejectProspect(id) {
 
 const mayAct = (p, user) => SEES_ALL.includes(user.role) || p.assigned_to === user.id;
 
-/** The staff member sent it from Gmail. */
+/** A staff member sent it from Gmail: they are recorded as the sender. */
 export function markSent(id, user) {
   const p = getProspect(id);
   if (!p) return { status: 404, error: 'Prospect not found' };
   if (!mayAct(p, user)) return { status: 403, error: 'This email is assigned to someone else' };
   if (!['to_send', 'follow_up_to_send'].includes(p.status)) return { status: 409, error: `This prospect is ${p.status}` };
   db.prepare(`
-    UPDATE outreach_prospects SET status = 'sent', sent_at = datetime('now'),
+    UPDATE outreach_prospects SET status = 'sent', sent_at = datetime('now'), assigned_to = (SELECT id FROM users WHERE id = ?),
       follow_up_count = follow_up_count + CASE status WHEN 'follow_up_to_send' THEN 1 ELSE 0 END, updated_at = datetime('now') WHERE id = ?
-  `).run(p.id);
+  `).run(user.id, p.id);
   return { status: 200 };
 }
 

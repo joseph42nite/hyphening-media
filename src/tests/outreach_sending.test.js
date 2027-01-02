@@ -13,7 +13,7 @@ const saved = {};
 const admin = { id: 1, role: 'admin', email: 'jo@test' };
 const WED = new Date('2026-12-16T05:30:00Z'); // Wednesday 11:00 IST
 const later = (min) => new Date(WED.getTime() + min * 60000);
-let agency; let agencyBox; let staff; let sendMail; let alerts;
+let agency; let agencyBox; let sendMail; let alerts;
 
 const client = (name) => {
   const c = Number(db.prepare("INSERT INTO crm_clients (name, client_type, website_url, client_group, outbound_enabled, seo_enabled, is_active) VALUES (?, 'marketing', ?, 'b2b_saas', 1, 1, 1)")
@@ -34,7 +34,7 @@ function prospect(c, { approve = true, ...over } = {}) {
   const id = Number(db.prepare(`INSERT INTO outreach_prospects (client_id, kind, status, site_domain, page_url, contact_email, our_url, email_subject, email_body, email_cc) VALUES (?, ?, ?, ?, ?, ?, ?, 'A dead link', 'Hi,\n\nYour page has a dead link.\n\nThanks,', 'boss@main.test')`)
     .run(c, p.kind, p.status, `site${n}.test`, `https://site${n}.test/page`, p.contact_email, p.our_url).lastInsertRowid);
   if (approve) {
-    expect(o.approveProspect(id, { assigned_to: staff }, admin).status).toBe(200);
+    expect(o.approveProspect(id, {}, admin).status).toBe(200);
     db.prepare("UPDATE outreach_prospects SET approved_at = '2026-12-16 04:00:00' WHERE id = ?").run(id); // before the made-up "now"
   }
   return id;
@@ -49,7 +49,6 @@ beforeAll(() => {
   for (const k of Object.keys(ENV)) { saved[k] = process.env[k]; process.env[k] = ENV[k]; }
   db.exec('BEGIN');
   db.prepare("UPDATE outreach_sending SET mode = 'off'").run();
-  staff = Number(db.prepare("INSERT INTO users (email, password_hash, name, role) VALUES ('omkar-send@test', 'x', 'Omkar', 'ops_social_media_manager')").run().lastInsertRowid);
   agency = client('agency'); agencyBox = mailbox(agency, 'agency');
   process.env.OUTREACH_AGENCY_CLIENT_ID = String(agency);
 });
@@ -222,7 +221,7 @@ describe('answers', () => {
   it('a follow-up goes from the same mailbox in the same conversation', async () => {
     const { c, b, id } = await sentOne('q'); const second = mailbox(c, 'q'); on(c, [second, b]);
     db.prepare("UPDATE outreach_prospects SET status = 'follow_up_to_approve', email_subject = 'Something else' WHERE id = ?").run(id);
-    expect(o.approveProspect(id, { assigned_to: staff }, admin).status).toBe(200);
+    expect(o.approveProspect(id, {}, admin).status).toBe(200);
     sendMail.mockClear(); db.prepare('UPDATE outbound_mailboxes SET next_send_at = NULL').run();
     await s.sendOutreachFor(c, later(60));
     const m = sendMail.mock.calls[0][0];
@@ -280,7 +279,7 @@ describe('a link the email calls dead', () => {
   it('asks before approving when it works', async () => {
     answers({ 'https://a.test/404': [404], 'https://a.test/ok': [200] });
     const handler = outreachRouter.stack.find((l) => l.route?.path === '/:id/approve').route.stack.at(-1).handle;
-    const approve = async (id, body = {}) => { const out = {}; await handler({ params: { id }, body: { assigned_to: staff, ...body }, user: admin }, { json: (b) => { out.body = b; }, status: (n) => ({ json: (b) => { out.status = n; out.body = b; } }) }); return out; };
+    const approve = async (id, body = {}) => { const out = {}; await handler({ params: { id }, body, user: admin }, { json: (b) => { out.body = b; }, status: (n) => ({ json: (b) => { out.status = n; out.body = b; } }) }); return out; };
     const c = client('v'); const make = (url) => { const id = prospect(c, { approve: false }); db.prepare('UPDATE outreach_prospects SET dead_url = ? WHERE id = ?').run(url, id); return id; };
     const works = make('https://a.test/ok'); const dead = make('https://a.test/404');
     expect((await approve(works)).body.confirm).toMatch(/opens now/);

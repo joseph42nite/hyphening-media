@@ -2,32 +2,30 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle, XCircle, X, Copy, Mail, Send, Trophy, MessageSquare, Ban, ExternalLink, Save } from 'lucide-react';
 import { muted, label } from './blogMonitorShared.js';
 import { SendingNote, EmailLog } from './OutreachSending.jsx';
-import { KIND_LABEL, STATUS_LABEL, SOURCE_LABEL, gmailComposeUrl, deadlineBadge, isWebUrl } from './outreachShared.js';
+import { KIND_LABEL, STATUS_LABEL, SOURCE_LABEL, gmailComposeUrl, deadlineBadge, isWebUrl, sentBy } from './outreachShared.js';
 
 const field = { marginBottom: '12px' };
 const linkStyle = { fontSize: '0.82rem', overflowWrap: 'anywhere' };
 
 /**
  * One prospect: where the link would go and why, the drafted email, and the
- * step that's next. 007 edits, assigns and approves; the social media
- * manager can edit and save while it waits for approval; the assignee copies the
+ * step that's next. 007 edits and approves; the social media
+ * manager can edit and save while it waits for approval; whoever sends it copies the
  * email or opens it in Gmail, sends it, marks it sent, and records the outcome.
  */
-export default function OutreachDrawer({ prospect: p, admin, canEdit, staff, defaultCc, busy, onClose, onSave, onApprove, onReject, onSent, onOutcome, sending, onByHand, onSample, showToast }) {
+export default function OutreachDrawer({ prospect: p, admin, canEdit, staffList, busy, onClose, onSave, onApprove, onReject, onSent, onOutcome, sending, onByHand, onSample, showToast }) {
   const waitingApproval = ['to_approve', 'follow_up_to_approve'].includes(p.status);
   // Once the Ops Center has sent it, the conversation below shows it.
   const inLog = !waitingApproval && !['to_send', 'follow_up_to_send', 'client_review'].includes(p.status) && (p.messages || []).some(m => m.kind === 'sent');
   const live = p.automatic && sending?.mode === 'live';
   const toSend = ['to_send', 'follow_up_to_send'].includes(p.status);
   const [draft, setDraft] = useState({});
-  const cc = defaultCc.join(', '); // a string, so a background refresh does not wipe what is being typed
 
   useEffect(() => {
     setDraft({
       email_subject: p.email_subject || '', email_body: p.email_body || '', contact_email: p.contact_email || '',
-      email_cc: p.email_cc ?? cc, assigned_to: p.assigned_to || '',
     });
-  }, [p.id, p.status, p.email_subject, p.email_body, p.contact_email, p.email_cc, p.assigned_to, cc]);
+  }, [p.id, p.status, p.email_subject, p.email_body, p.contact_email]);
 
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) onClose(); };
@@ -66,7 +64,7 @@ export default function OutreachDrawer({ prospect: p, admin, canEdit, staff, def
             </div>
           )}
           {p.status === 'client_review' && (
-            <div style={{ ...field, fontSize: '0.85rem', color: '#a5b4fc' }}>Waiting for {p.client_name} to approve it in their portal. It moves to {p.assignee_name || 'the sender'}'s To send list once they do.</div>
+            <div style={{ ...field, fontSize: '0.85rem', color: '#a5b4fc' }}>Waiting for {p.client_name} to approve it in their portal. It moves to To send once they do.</div>
           )}
           {p.client_note && <div style={field}><div style={label}>{p.client_name}'s note</div><div style={{ fontSize: '0.85rem', color: '#facc15' }}>{p.client_note}</div></div>}
           {isQuote ? (
@@ -107,20 +105,12 @@ export default function OutreachDrawer({ prospect: p, admin, canEdit, staff, def
               <>
                 <input className="form-control" style={{ margin: '6px 0' }} value={draft.email_subject || ''} onChange={e => setDraft({ ...draft, email_subject: e.target.value })} />
                 <textarea className="form-control" rows={10} value={draft.email_body || ''} onChange={e => setDraft({ ...draft, email_body: e.target.value })} />
-                {admin && <div style={{ display: 'flex', gap: '8px', marginTop: '8px', flexWrap: 'wrap' }}>
-                  <input className="form-control" style={{ flex: '2 1 260px' }} placeholder="CC (internal staff)" value={draft.email_cc || ''} onChange={e => setDraft({ ...draft, email_cc: e.target.value })} />
-                  <select className="form-control" style={{ flex: '1 1 180px' }} value={draft.assigned_to || ''} onChange={e => setDraft({ ...draft, assigned_to: e.target.value })}>
-                    <option value="">Who sends it?</option>
-                    {staff.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                  </select>
-                </div>}
               </>
             ) : (
               <div style={{ fontSize: '0.88rem', marginTop: '6px' }}>
                 <div style={{ fontWeight: 700 }}>{p.email_subject}</div>
                 <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', margin: '6px 0 0' }}>{p.email_body}</pre>
-                {p.email_cc && !live && <div style={{ ...muted, marginTop: '6px' }}>CC: {p.email_cc}</div>}
-                {p.assignee_name && <div style={muted}>{live || p.mailbox_id ? 'Looked after by' : 'Sent by'}: {p.assignee_name}</div>}
+                {sentBy(p) && <div style={muted}>Sent by: {sentBy(p)}</div>}
                 <SendingNote prospect={p} sending={sending} />
               </div>
             )}
@@ -143,9 +133,9 @@ export default function OutreachDrawer({ prospect: p, admin, canEdit, staff, def
           {admin && p.status === 'drafting' && (
             <button className="btn btn-secondary" disabled={busy === `r${p.id}`} onClick={() => onReject(p)}><XCircle size={14} /> Drop request</button>
           )}
-          {admin && (waitingApproval || toSend) && sending?.mailboxes.some(m => m.picked) && defaultCc.length > 0 && (
+          {admin && (waitingApproval || toSend) && sending?.mailboxes.some(m => m.picked) && staffList.length > 0 && (
             <button className="btn btn-secondary" disabled={edited || busy === `t${p.id}`} title={edited ? 'Approve or undo your edits first' : 'One real email to a colleague. The website is not contacted'}
-              onClick={() => { const to = window.prompt(`Send a real sample to which colleague? (${cc})`, defaultCc[0]); if (to) onSample(p, to.trim()); }}><Mail size={14} /> Send a sample</button>
+              onClick={() => { const to = window.prompt(`Send a real sample to which colleague? (${staffList.join(', ')})`, staffList[0]); if (to) onSample(p, to.trim()); }}><Mail size={14} /> Send a sample</button>
           )}
           {toSend && live && <button className="btn btn-secondary" disabled={busy === `h${p.id}`} onClick={() => onByHand(p)}>Send by hand instead</button>}
           {toSend && !live && (

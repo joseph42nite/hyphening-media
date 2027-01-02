@@ -77,7 +77,7 @@ const logMessage = (row) => db.prepare(`
 
 // ------------------------------------------------------------ what goes out by itself
 
-/** Whether the Ops Center sends this one, as opposed to the person it is assigned to. */
+/** Whether the Ops Center sends this one, as opposed to a person. */
 export function isAutomatic(p, s = settingsOf(p.client_id)) {
   if (s.mode === 'off' || p.by_hand || p.kind === 'quote_request' || p.send_error) return false;
   if (!EMAIL_RE.test(p.contact_email || '') || !s.since || !p.approved_at || p.approved_at < s.since) return false;

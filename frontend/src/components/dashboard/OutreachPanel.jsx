@@ -3,12 +3,12 @@ import { RefreshCw, Search, AlertTriangle, CheckCircle, Quote } from 'lucide-rea
 import OutreachDrawer from './OutreachDrawer.jsx';
 import { SendingBar } from './OutreachSending.jsx';
 import { api, card, muted, label } from './blogMonitorShared.js';
-import { KIND_LABEL, STATUS_LABEL, VIEWS, SOURCE_LABEL, deadlineBadge } from './outreachShared.js';
+import { KIND_LABEL, STATUS_LABEL, VIEWS, SOURCE_LABEL, deadlineBadge, sentBy } from './outreachShared.js';
 
 /**
  * Backlink outreach, the last section of the Manual tasks tab. The Mac finds
- * prospects weekly (DataForSEO + Claude), 007 approves and assigns them, and
- * the assigned staff member sends from their own Gmail, or the Ops Center
+ * prospects weekly (DataForSEO + Claude), 007 approves them, and
+ * a staff member sends from their own Gmail, or the Ops Center
  * sends it for clients with Sending on. Whether DataForSEO
  * worked on the last run is shown first, so a missing login or an empty
  * balance is never silent.
@@ -81,7 +81,7 @@ export default function OutreachPanel({ showToast, clientId, seoOn = true }) {
     setView('approve');
     return { note: d.connector_online ? 'The Mac is drafting the answer; it lands in To approve' : 'Saved; the Mac drafts it when it next connects (11:00-18:00 or at night)' };
   });
-  const saveCc = () => act('cc', async () => { await api('/api/outreach/cc', { method: 'PUT', body: JSON.stringify({ emails: ccDraft }) }); setCcDraft(null); }, 'CC list saved');
+  const saveCc = () => act('cc', async () => { await api('/api/outreach/cc', { method: 'PUT', body: JSON.stringify({ emails: ccDraft }) }); setCcDraft(null); }, 'Saved');
   const approve = (p, draft) => act(`a${p.id}`, async () => {
     const send = (extra) => api(`/api/outreach/${p.id}/approve`, { method: 'POST', body: JSON.stringify({ ...draft, ...extra, seen_at: p.updated_at }) });
     let d = await send();
@@ -90,7 +90,7 @@ export default function OutreachPanel({ showToast, clientId, seoOn = true }) {
       if (!window.confirm(d.confirm)) return { note: 'Not approved. Edit the email or reject it' };
       d = await send({ link_checked: true });
     }
-    return { note: d.prospect?.status === 'client_review' ? `Approved: it waits for ${p.client_name} in their portal, then goes to the sender` : d.prospect?.by_hand || data.sending?.[clientId]?.mode !== 'live' ? 'Approved: it\'s in the To send list' : 'Approved. To send shows whether it goes by itself' };
+    return { note: d.prospect?.status === 'client_review' ? `Approved: it waits for ${p.client_name} in their portal, then moves to To send` : d.prospect?.by_hand || data.sending?.[clientId]?.mode !== 'live' ? 'Approved: it\'s in the To send list' : 'Approved. To send shows whether it goes by itself' };
   });
   const save = (p, { email_subject, email_body, contact_email }) => act(`e${p.id}`, () => api(`/api/outreach/${p.id}`, {
     method: 'PATCH', body: JSON.stringify({ email_subject, email_body, contact_email, seen_at: p.updated_at }),
@@ -126,7 +126,7 @@ export default function OutreachPanel({ showToast, clientId, seoOn = true }) {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
         <div>
           <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, textTransform: 'uppercase' }}>Outreach</h3>
-          <span style={muted}>Expert quotes, article pitches and link asks. Approve and assign each one; Sending says who sends it.</span>
+          <span style={muted}>Expert quotes, article pitches and link asks. Approve each one; Sending shows how it goes out.</span>
         </div>
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
           <button className="btn btn-secondary" onClick={load} title="Refresh"><RefreshCw size={14} /></button>
@@ -151,7 +151,7 @@ export default function OutreachPanel({ showToast, clientId, seoOn = true }) {
 
       {data.admin && (
         <div style={{ ...muted, marginBottom: '8px' }}>
-          Staff list (told about replies; copied on emails sent by hand): {ccDraft === null
+          Told about replies: {ccDraft === null
             ? <><strong style={{ color: 'var(--text-primary)' }}>{data.cc.join(', ') || 'nobody yet'}</strong> · <button type="button" style={{ all: 'unset', cursor: 'pointer', textDecoration: 'underline' }} onClick={() => setCcDraft(data.cc.join(', '))}>edit</button></>
             : <span style={{ display: 'inline-flex', gap: '6px' }}>
                 <input className="form-control" style={{ minWidth: '320px' }} value={ccDraft} onChange={e => setCcDraft(e.target.value)} placeholder="name@hypheningmedia.com, …" />
@@ -207,7 +207,7 @@ export default function OutreachPanel({ showToast, clientId, seoOn = true }) {
             <span style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.client_note ? `Client: ${p.client_note}` : p.draft_error ? `Couldn't draft: ${p.draft_error}` : p.reason || p.page_title || p.request_text || p.page_url}</span>
           </span>
           <span style={{ ...muted, alignSelf: 'center' }}>
-            {STATUS_LABEL[p.status]}{p.assignee_name ? ` · ${p.assignee_name}` : ''}{!p.contact_email && ['to_approve', 'to_send'].includes(p.status) ? ' · no email found' : ''}
+            {STATUS_LABEL[p.status]}{sentBy(p) ? ` · ${sentBy(p)}` : ''}{!p.contact_email && ['to_approve', 'to_send'].includes(p.status) ? ' · no email found' : ''}
             {p.send_error ? <span style={{ color: '#f87171' }}> · needs a person</span> : p.automatic && view === 'send' ? (data.sending?.[clientId]?.mode === 'live' ? ' · sends by itself' : ' · in test') : ''}
           </span>
         </button>
@@ -218,8 +218,7 @@ export default function OutreachPanel({ showToast, clientId, seoOn = true }) {
           prospect={open}
           admin={data.admin}
           canEdit={data.can_edit}
-          staff={data.staff}
-          defaultCc={data.cc}
+          staffList={data.cc}
           busy={busy}
           showToast={showToast}
           onClose={() => setOpenId(null)}
