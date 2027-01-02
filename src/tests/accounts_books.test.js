@@ -5,6 +5,8 @@ const books = await import('../services/accounts/books.js');
 const sorting = await import('../services/accounts/categories.js');
 const recon = await import('../services/accounts/reconcile.js');
 const files = await import('../services/accounts/booksExport.js');
+const { splitLine, unsplitLine } = await import('../services/accounts/splits.js');
+const { importLines } = await import('../services/accounts/statements.js');
 const { summary } = await import('../services/accounts/summary.js');
 
 const TODAY = '2026-12-23';
@@ -215,5 +217,68 @@ describe('month end and files', () => {
     const pdf = await files.renderStatementPdf(files.balanceSheetModel(b, 'Us'));
     expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
     expect(files.profitLossModel(books.profitLoss(db, '2026-04-01', '2026-11-30', TODAY), 'Us').warning).toMatch(/Not complete/);
+  });
+});
+
+describe('splitting one payment', () => {
+  const row = (id) => db.prepare('SELECT * FROM bank_lines WHERE id = ?').get(id);
+  const markedPaid = (date, net) => {
+    const id = invoice(date, net);
+    db.prepare('INSERT INTO invoice_payments (invoice_id, received_paise, paid_on) VALUES (?, ?, ?)').run(id, net * 118, date);
+    db.prepare("UPDATE invoices SET status = 'paid', amount_paid_paise = total_paise WHERE id = ?").run(id);
+    return id;
+  };
+
+  it('matches each part to its own invoice, and the books count the money once', () => {
+    const [a, b] = [markedPaid('2026-09-08', 1000), markedPaid('2026-10-03', 2000)];
+    const whole = line('credit', '2026-10-05', 3540);
+    const before = sheet();
+    const [first, second] = splitLine(db, whole, ['1180', '2360']);
+    expect(first).toBe(whole);
+    expect(sheet().assets).toEqual(before.assets);
+    for (const [l, i] of [[first, a], [second, b]]) expect(recon.matchLine(db, l, i)).toMatchObject({ status: 'paid', shortfall_paise: 0 });
+    expect(recon.unprovenInvoices(db)).toEqual([]);
+    expect(sheet().assets).toMatchObject([{ key: `bank:${bank}`, paise: 354000 }]);
+    expect(recon.differences(db)).toEqual([]);
+  });
+
+  it('sorts a deposit and rent paid together apart', () => {
+    const [deposit, rent] = splitLine(db, line('debit', '2026-09-17', 85000), ['80,000', '5000']);
+    sort(deposit, 'deposit'); sort(rent, 'rent');
+    const b = sheet();
+    expect(find(b.assets, 'deposits')).toBe(8000000);
+    expect(find(b.capital, 'profit')).toBe(-500000);
+    expect(sorting.listLines(db, { view: 'sorted' }).map(l => [l.amount_paise, l.split_total_paise])).toEqual([[500000, 8500000], [8000000, 8500000]]);
+  });
+
+  it('is left alone when the same statement is imported again, and can be undone', () => {
+    const bankRow = { reference: 'SPLIT-1', value_date: '05/10/2026', amount: '3540', direction: 'credit', counterparty: 'PAYER' };
+    importLines(db, bank, [bankRow]);
+    const id = db.prepare("SELECT id FROM bank_lines WHERE reference = 'SPLIT-1'").get().id;
+    const [, second] = splitLine(db, id, ['1180', '1000', '1360']);
+    expect(importLines(db, bank, [{ ...bankRow, counterparty: 'PAYER LLP' }])).toMatchObject({ imported: 0, repeated: 1 });
+    expect(db.prepare('SELECT amount_paise, counterparty FROM bank_lines ORDER BY id').all())
+      .toEqual([118000, 100000, 136000].map(amount_paise => ({ amount_paise, counterparty: 'PAYER LLP' })));
+    expect(unsplitLine(db, second)).toMatchObject({ id, parts: 3 });
+    expect(db.prepare('SELECT id, amount_paise, split_total_paise FROM bank_lines').all()).toEqual([{ id, amount_paise: 354000, split_total_paise: null }]);
+    expect(importLines(db, bank, [bankRow])).toMatchObject({ imported: 0, repeated: 1 });
+    expect(row(id).amount_paise).toBe(354000);
+  });
+
+  it('refuses parts that do not add up, and a payment already used', () => {
+    const id = line('credit', '2026-10-05', 3540);
+    for (const bad of [['3540'], ['1000', '2000'], ['3540', '0'], ['4000', '-460'], ['x', '3540'], null]) expect(() => splitLine(db, id, bad)).toThrow();
+    expect(row(id)).toMatchObject({ amount_paise: 354000, split_total_paise: null });
+    const [first, second] = splitLine(db, id, ['1180', '2360']);
+    expect(() => splitLine(db, second, ['1000', '1360'])).toThrow(/already split/);
+    recon.matchLine(db, first, invoice('2026-10-01', 1000));
+    expect(() => unsplitLine(db, second)).toThrow(/Unmatch it first/);
+    recon.unmatchLine(db, first);
+    sort(second, 'other_income');
+    expect(() => unsplitLine(db, first)).toThrow(/already sorted/);
+    sorting.unsortLine(db, second);
+    unsplitLine(db, first);
+    sort(id, 'other_income');
+    expect(() => splitLine(db, id, ['1180', '2360'])).toThrow(/already sorted/);
   });
 });

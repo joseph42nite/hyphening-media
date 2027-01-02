@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Check, Undo2 } from 'lucide-react';
 import { api, post, card, muted, input, smallBtn, inr, day } from './accountsShared.js';
 import { Tabs } from './ui.jsx';
+import { SplitForm, SplitButton, SplitNote } from './SplitPayment.jsx';
 
 /**
  * Accounts → Sort payments. Say what each bank payment was for. Suggestions
@@ -36,12 +37,13 @@ export default function SortPanel({ showToast, onChanged }) {
   const [shown, setShown] = useState(PAGE);
   const [older, setOlder] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [splitting, setSplitting] = useState(null);
 
   const load = useCallback(async () => {
     try { setData({ view, ...await api(`/books/lines?view=${view}${older ? '&older=1' : ''}`) }); }
     catch (e) { showToast?.(e.message, 'error'); }
   }, [view, older, showToast]);
-  useEffect(() => { setFilter(''); setShown(PAGE); setEdits({}); load(); }, [load]);
+  useEffect(() => { setFilter(''); setShown(PAGE); setEdits({}); setSplitting(null); load(); }, [load]);
 
   const ready = data?.view === view;
   const lines = ready ? data.lines : [];
@@ -80,6 +82,7 @@ export default function SortPanel({ showToast, onChanged }) {
     catch (e) { showToast?.(e.message, 'error'); }
     finally { setBusy(false); }
   };
+  const changed = async () => { setSplitting(null); setEdits({}); await load(); onChanged?.(); };
   const set = (l, change) => setEdits(e => ({ ...e, [l.id]: { ...valueOf(l), ...change } }));
 
   const counts = data?.counts || {};
@@ -123,12 +126,14 @@ export default function SortPanel({ showToast, onChanged }) {
           const v = valueOf(l);
           const taxed = byKey[v.category]?.taxed;
           return (
-            <div key={l.id} className="acc-sort">
+            <React.Fragment key={l.id}>
+            <div className="acc-sort">
               <div style={{ minWidth: 0 }}>
                 <div style={{ display: 'flex', gap: '10px', alignItems: 'baseline', justifyContent: 'space-between' }}>
                   <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{inr(l.amount_paise, l.currency)}</strong><span style={muted}>{day(l.value_date)}</span>
                 </div>
                 <div style={{ ...muted, overflowWrap: 'anywhere' }}>{l.narration || l.counterparty || l.reference}</div>
+                <SplitNote line={l} />
               </div>
               {view === 'sorted' ? (
                 <div style={{ fontSize: '0.85rem', minWidth: 0 }}>{l.category_name}
@@ -143,15 +148,18 @@ export default function SortPanel({ showToast, onChanged }) {
               {view === 'sorted'
                 ? <button className="btn btn-secondary" style={smallBtn} disabled={busy} onClick={() => undo(l)}><Undo2 size={13} /> Undo</button>
                 : (
-                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center', justifyContent: 'flex-end' }}>
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end' }}>
                     {taxed && <>
                       <input aria-label="GST % inside" title="GST % inside this payment. For a cost, only when you have the vendor's GST bill" placeholder="GST %" inputMode="decimal" style={{ ...input, width: '64px', padding: '6px 8px' }} value={v.gst} onChange={e => set(l, { gst: e.target.value })} />
                       <input aria-label="TDS % kept back" title="TDS % kept back before this was paid" placeholder="TDS %" inputMode="decimal" style={{ ...input, width: '64px', padding: '6px 8px' }} value={v.tds} onChange={e => set(l, { tds: e.target.value })} />
                     </>}
+                    <SplitButton line={l} onSplit={() => setSplitting(l.id)} onDone={changed} showToast={showToast} />
                     <button className="btn btn-secondary" style={smallBtn} disabled={busy || !v.category} onClick={() => save([l])}><Check size={13} /> Confirm</button>
                   </div>
                 )}
             </div>
+            {splitting === l.id && <SplitForm line={l} onDone={changed} onCancel={() => setSplitting(null)} showToast={showToast} />}
+            </React.Fragment>
           );
         })}
         {list.length > shown && <button className="btn btn-secondary" style={{ ...smallBtn, marginTop: '12px' }} onClick={() => setShown(shown + PAGE)}>Show {Math.min(PAGE, list.length - shown)} more</button>}

@@ -131,6 +131,7 @@ export function listLines(db, { view = 'out', from = null, to = null, older = fa
     WHERE ${where}${range} ORDER BY l.value_date DESC, l.id DESC`).all(...args).map(l => ({
     id: l.id, value_date: l.value_date, amount_paise: l.amount_paise, direction: l.direction, currency: l.currency,
     narration: l.narration, counterparty: l.counterparty, reference: l.reference, bank: `${l.bank_name} ••${l.last_four}`,
+    split_total_paise: l.split_total_paise,
     category: l.category, category_name: CATEGORY[l.category]?.name || null, note: l.category_note,
     gst_percent: bpToPercent(l.category_gst_bp), tds_percent: bpToPercent(l.category_tds_bp),
     gst_paise: l.category_gst_paise, tds_paise: l.category_tds_paise,

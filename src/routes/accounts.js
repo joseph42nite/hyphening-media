@@ -37,6 +37,7 @@
  *   GET  /api/accounts/bank-lines/:id/candidates
  *   POST /api/accounts/bank-lines/:id/match     { invoice_id, resolution }   (an open invoice, or one marked paid by hand)
  *   POST /api/accounts/bank-lines/:id/unmatch
+ *   POST /api/accounts/bank-lines/:id/split     { parts: ['80000', '5000'] }, adding up to the payment (and /unsplit)
  *   GET  /api/accounts/differences
  *   POST /api/accounts/differences/draft-query  { kind, invoice_id?, bank_line_id? }  (nothing is sent)
  *   GET  /api/accounts/tds
@@ -76,6 +77,7 @@ import { encrypt, decrypt } from '../services/encryption.js';
 import * as people from '../services/accounts/payees.js';
 import * as sorting from '../services/accounts/categories.js';
 import * as books from '../services/accounts/books.js';
+import { splitLine, unsplitLine } from '../services/accounts/splits.js';
 import * as files from '../services/accounts/booksExport.js';
 
 const router = Router();
@@ -410,6 +412,19 @@ router.post('/bank-lines/:id/unmatch', handle((req) => {
   const result = recon.unmatchLine(db, lineId);
   log(req, 'bank_line_unmatch', 'bank_line', lineId, { invoice_id: result.invoice.id });
   return { ...result, invoice: shaped(result.invoice) };
+}));
+
+router.post('/bank-lines/:id/split', handle((req) => {
+  const lineId = id(req.params.id);
+  const ids = splitLine(db, lineId, req.body?.parts);
+  log(req, 'bank_line_split', 'bank_line', lineId, { parts: req.body.parts, ids });
+  return { ids };
+}));
+
+router.post('/bank-lines/:id/unsplit', handle((req) => {
+  const result = unsplitLine(db, id(req.params.id));
+  log(req, 'bank_line_unsplit', 'bank_line', result.id, result);
+  return result;
 }));
 
 router.get('/differences', handle(() => ({ differences: recon.differences(db) })));
