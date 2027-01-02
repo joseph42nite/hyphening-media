@@ -34,12 +34,13 @@ async function buildAndMail(db, inv, { reminder = false, message = null } = {}) 
     : `Invoice ${inv.invoice_no} from ${s.name || 'Hyphening Media'}: ${amount}, due ${formatDate(inv.due_on)}`;
   const text = [
     own || null,
-    own ? '' : null,
+    own && reminder ? '' : null,
     reminder
       ? `This is a reminder that invoice ${inv.invoice_no} for ${amount} ${overdue ? `was due on ${formatDate(inv.due_on)} and is still unpaid` : `is due on ${formatDate(inv.due_on)}`}.`
-      : `Please find attached invoice ${inv.invoice_no} for ${amount}, for ${inv.description}. It is due on ${formatDate(inv.due_on)}.`,
+      // Their own message introduces the invoice; the number, amount and due date are in the subject and the PDF.
+      : own ? null : `Please find attached invoice ${inv.invoice_no} for ${amount}, for ${inv.description}. It is due on ${formatDate(inv.due_on)}.`,
     !reminder && inv.tds_paise > 0
-      ? `TDS of ${money(inv.tds_paise, inv.currency)} is deducted at your end, so the amount to transfer is ${money(inv.total_paise - inv.tds_paise, inv.currency)}.`
+      ? `${own ? '\n' : ''}TDS of ${money(inv.tds_paise, inv.currency)} is deducted at your end, so the amount to transfer is ${money(inv.total_paise - inv.tds_paise, inv.currency)}.`
       : null,
     s.payment_details ? `\nHow to pay:\n${s.payment_details}` : null,
     reminder ? '\nIf you have already paid, thank you, and please ignore this reminder.' : null,

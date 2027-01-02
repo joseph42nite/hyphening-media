@@ -614,12 +614,22 @@ describe('routes', () => {
     expect(row.sent_at).toBeTruthy();
     const eml = fs.readdirSync(outbox).map(f => fs.readFileSync(path.join(outbox, f), 'utf8')).find(t => t.includes(row.invoice_no));
     expect(eml).toContain('Hello from the test');
+    // Their own message introduces the invoice, so ours is left out.
+    expect(eml).not.toContain('Please find attached invoice');
     expect(eml).toMatch(/Content-Type: application\/pdf/);
     expect(eml).toContain(`filename=${row.invoice_no}-`);
 
     const remind = await as('admin', `/api/accounts/invoices/${d.id}/remind`, { method: 'POST', body: '{}' });
     expect(remind.status).toBe(200);
     expect(billing.getInvoice(db, d.id).reminded_at).toBeTruthy();
+  });
+
+  it('without a message, the email introduces the invoice itself', async () => {
+    const d = billing.createDraft(db, invoiceA.client_id, { amount: '2700', description: 'No message test' });
+    expect((await as('admin', `/api/accounts/invoices/${d.id}/approve`, { method: 'POST', body: '{}' })).status).toBe(200);
+    const no = billing.getInvoice(db, d.id).invoice_no;
+    const eml = fs.readdirSync(outbox).map(f => fs.readFileSync(path.join(outbox, f), 'utf8')).find(t => t.includes(no));
+    expect(eml).toContain('Please find attached invoice');
   });
 
   it('approves without emailing, and unapproves, for admins only', async () => {
