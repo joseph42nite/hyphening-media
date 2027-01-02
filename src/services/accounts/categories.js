@@ -36,6 +36,7 @@ const ROWS = [
   ['equipment', 'Equipment bought to keep', 'equipment', 'Not a new cost', null],
   ['deposit', 'Deposit paid or returned', 'deposits', 'Not a new cost', null],
   ['loan', 'Loan received or repaid', 'loans', 'Not a new cost', null],
+  ['artist_money', 'Money held for Muse-ing’s artists, received or paid on', 'artist_money', 'Not a new cost', null],
   ['cash', 'Cash taken out or put in', 'cash', 'Not a new cost', null],
   ['transfer', 'Between our own bank accounts', 'transfers', 'Not a new cost', null],
   ['drawings', 'Partner drawings or personal spending', 'drawings', 'Partners', 'out'],

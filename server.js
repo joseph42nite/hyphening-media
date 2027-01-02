@@ -66,6 +66,7 @@ import growthRoutes from './src/routes/growth.js';
 import outboundEventRoutes from './src/routes/outboundEvents.js';
 import macConnectorRoutes from './src/routes/macConnector.js';
 import accountsRoutes from './src/routes/accounts.js';
+import museingRoutes from './src/routes/museing.js';
 import publicInvoiceRoutes from './src/routes/publicInvoices.js';
 import { DUPLICATE_POST_REDIRECTS } from './src/data/blogDuplicateRedirects.js';
 
@@ -323,6 +324,9 @@ app.use('/api/public/invoices', publicInvoiceRoutes);
 
 // Accounts: invoices, bank statements, matching (admins only)
 app.use('/api/accounts', accountsRoutes);
+
+// Muse-ing's server registers the invoices it raised for Hyphening (shared key)
+app.use('/api/integrations/museing', museingRoutes);
 
 // Signed webhook for automation clients and agent workers
 app.use('/api/webhooks', webhookRoutes);
