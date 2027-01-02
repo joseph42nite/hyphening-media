@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { ExternalLink, Copy } from 'lucide-react';
 import { api, card, muted, label } from './blogMonitorShared.js';
 import { copyText } from './taskActions.jsx';
+import BusinessDetails from './BusinessDetails.jsx';
 import { useSiteLogins, InstallPanel, UnlockPanel, LoginBar, SavedLogins, AddLogin } from './SavedLogins.jsx';
 
 /**
@@ -56,32 +57,7 @@ function PreparedForm({ prep, showToast }) {
   );
 }
 
-/** What the sign-up forms ask about this client. An empty box falls back to the client record. */
-function DetailsForm({ details, disabled, showToast, onSave }) {
-  const [values, setValues] = useState(() => Object.fromEntries(details.form.map(f => [f.key, f.value])));
-  return (
-    <form style={panel} onSubmit={e => { e.preventDefault(); onSave(values); }}>
-      {details.missing.length > 0 && <div style={{ color: '#facc15', marginBottom: '8px' }}>Most forms ask for these, and they are missing: {details.missing.join(', ')}.</div>}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '8px 12px' }}>
-        {details.form.map(f => {
-          const props = { value: values[f.key], maxLength: f.max, disabled, onChange: e => setValues({ ...values, [f.key]: e.target.value }), style: { ...field, width: '100%', boxSizing: 'border-box' } };
-          return (
-            <label key={f.key} style={{ ...muted, display: 'block', gridColumn: f.key === 'description' ? '1 / -1' : undefined }}>
-              {f.label}{f.key === 'description' ? <textarea rows={3} {...props} /> : <input {...props} />}
-            </label>
-          );
-        })}
-      </div>
-      <div style={{ ...line, marginTop: '8px' }}>
-        <button type="submit" className="btn btn-secondary" disabled={disabled}>Save details</button>
-        <button type="button" className="btn btn-secondary" onClick={() => copyText(details.fields.map(f => `${f.label}: ${f.value}`).join('\n'), showToast, 'the details')}><Copy size={13} /> Copy all</button>
-        <span style={muted}>Used for every sign-up of this client. Public details only, no passwords.</span>
-      </div>
-    </form>
-  );
-}
-
-function Item({ item, section, data, details, busy, run, showToast, logins }) {
+function Item({ item, section, data, details, busy, run, showToast, logins, onChange }) {
   const [form, setForm] = useState(null); // 'waiting' | 'login' | 'skip'
   const [choice, setChoice] = useState('email_confirmation');
   const [text, setText] = useState('');
@@ -112,7 +88,7 @@ function Item({ item, section, data, details, busy, run, showToast, logins }) {
       saved = await logins.start(item, email);
       if (!saved) return; // it asked for a code, or said what went wrong
     }
-    logins.openSite(prep.form_url, { domain: item.domain, client: item.client, answers: prep.answers, details: details.fields, login: saved && { mode: 'signup', username: saved.username, password: saved.password } });
+    logins.openSite(prep.form_url, { client_id: item.client_id, domain: item.domain, client: item.client, answers: prep.answers, details: details.fields, login: saved && { mode: 'signup', username: saved.username, password: saved.password } });
   };
   const canPick = may && ['ready', 'waiting'].includes(section) && item.kind === 'directory';
 
@@ -151,7 +127,7 @@ function Item({ item, section, data, details, busy, run, showToast, logins }) {
         {prep?.status === 'ready' && button(showForm ? 'Hide answers' : 'Answers', () => setShowForm(!showForm), { disabled: false, 'aria-expanded': showForm })}
         {prep?.status !== 'ready' && item.submit_url && <a className="btn btn-secondary" href={item.submit_url} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} /> {item.kind === 'directory' ? 'Open sign-up' : 'Open page'}</a>}
         {prep?.status !== 'ready' && !item.submit_url && section !== 'overnight' && <a className="btn btn-secondary" href={`https://${item.domain}/`} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} /> Open site</a>}
-        {section === 'ready' && details && button(showDetails ? 'Hide details' : 'Business details', () => setShowDetails(!showDetails), { disabled: false, 'aria-expanded': showDetails })}
+        {['ready', 'waiting'].includes(section) && details && button(showDetails ? 'Hide details' : 'Business details', () => setShowDetails(!showDetails), { disabled: false, 'aria-expanded': showDetails })}
         {may && !form && (
           <>
             {canPick && button(section === 'waiting' ? 'Change' : 'Started, waiting on…', () => open('waiting'))}
@@ -186,7 +162,7 @@ function Item({ item, section, data, details, busy, run, showToast, logins }) {
 
       {showForm && prep?.status === 'ready' && <PreparedForm prep={prep} showToast={showToast} />}
 
-      {showDetails && details && may && <DetailsForm key={details.updated_at || 'new'} details={details} disabled={disabled} showToast={showToast} onSave={(values) => post('details', { details: values }, 'Details saved')} />}
+      {showDetails && may && <BusinessDetails clientId={item.client_id} showToast={showToast} onSaved={onChange} />}
       {showDetails && details && !may && <div style={panel}>{details.fields.map(f => <div key={f.key} style={{ overflowWrap: 'anywhere' }}><span style={muted}>{f.label}: </span>{f.value}</div>)}</div>}
     </div>
   );
@@ -258,7 +234,7 @@ export default function DirectoryBoard({ clientId, showToast, version, onChange 
         </div>
       )}
       {section && !items.length && <p style={{ ...muted, margin: '8px 0 0' }}>{section.empty}</p>}
-      {shown.map(i => <Item key={`${tab}-${i.id}`} item={i} section={tab} data={data} details={data.details[i.client_id]} busy={busy} run={run} showToast={showToast} logins={logins} />)}
+      {shown.map(i => <Item key={`${tab}-${i.id}`} item={i} section={tab} data={data} details={data.details[i.client_id]} busy={busy} run={run} showToast={showToast} logins={logins} onChange={onChange} />)}
       {items.length > SHOWN && <button type="button" className="btn btn-secondary" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${items.length}`}</button>}
     </div>
   );

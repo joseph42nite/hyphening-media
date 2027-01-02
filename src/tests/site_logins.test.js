@@ -245,6 +245,7 @@ describe('the extension keeps a password', () => {
     const chrome = {
       runtime: { id: 'me', onMessage: { addListener: (f) => { onMessage = f; } } },
       action: { onClicked: { addListener: (f) => { onClick = f; } } },
+      tabs: { onUpdated: { addListener: () => {} }, onRemoved: { addListener: () => {} } },
       alarms: { create: () => {}, onAlarm: { addListener: (f) => { onAlarm = f; } } },
       storage: { session: { get: async () => structuredClone(store), set: async (v) => { Object.assign(store, structuredClone(v)); } } },
       scripting: { executeScript: async (o) => { if (o.args) ran.push(o.args[0]); } },

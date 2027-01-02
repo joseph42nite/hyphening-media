@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Plus, Trash2, ChevronDown, ChevronRight, Sparkles } from 'lucide-react';
 import { authFetch } from '../../api.js';
 import ClientBlogPipelineSection from './ClientBlogPipelineSection.jsx';
@@ -6,6 +6,8 @@ import GoogleAccessCard from '../GoogleAccessCard.jsx';
 import BrainEditor from '../BrainEditor.jsx';
 import OutboundSetupForm from '../OutboundSetupForm.jsx';
 import ClientBillingCard from './ClientBillingCard.jsx';
+import BusinessDetails from './BusinessDetails.jsx';
+import { api } from './blogMonitorShared.js';
 
 const EMPTY_ONBOARDING_FIELDS = {
   brand_audience_primary: '', brand_audience_secondary: '', brand_audience_expertise: '',
@@ -50,6 +52,10 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
   const isAdmin = ['admin', 'super_admin'].includes(auth?.role);
 
   const [clientSearch, setClientSearch] = useState('');
+  const [detailsClient, setDetailsClient] = useState(null);
+  const [missing, setMissing] = useState({}); // what each client's business details still lack
+  const loadMissing = useCallback(() => { api('/api/manual-tasks/details').then(d => setMissing(d.missing)).catch(() => {}); }, []);
+  useEffect(() => { if (isAdmin) loadMissing(); }, [isAdmin, loadMissing]);
   const [showClientModal, setShowClientModal] = useState(false);
   const [editingClient, setEditingClient] = useState(null);
   const [clientFormData, setClientFormData] = useState({
@@ -460,9 +466,18 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
         </div>
       </td>
       <td>
-        <div style={{ display: 'flex', gap: '8px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '6px' }}>
           <button onClick={() => openClientModal(client)} className="btn btn-secondary" style={{ padding: '6px 10px', fontSize: '0.8rem' }}>
             Edit
+          </button>
+          <button
+            onClick={() => setDetailsClient(client)}
+            className="btn btn-secondary"
+            style={{ padding: '6px 10px', fontSize: '0.8rem', whiteSpace: 'nowrap' }}
+            aria-label={`Business details of ${client.name}`}
+            title={missing[client.id]?.length ? `Missing: ${missing[client.id].join(', ')}` : `Logo, services and contact details of ${client.name}`}
+          >
+            Details{missing[client.id]?.length > 0 && <span style={{ color: '#facc15', marginLeft: '6px' }}>{missing[client.id].length} missing</span>}
           </button>
           <button
             onClick={() => openOnboardingModal(client)}
@@ -822,6 +837,21 @@ export default function ClientsTab({ auth, clients, fetchClients, showToast }) {
                 </div>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {detailsClient && (
+        <div className="modal-overlay" onClick={() => setDetailsClient(null)}>
+          <div className="modal-content glass-premium" onClick={e => e.stopPropagation()} style={{ textAlign: 'left', width: '100%', maxWidth: '760px', maxHeight: '90vh', overflowY: 'auto' }}>
+            <h2>Business details: {detailsClient.name}</h2>
+            <p style={{ margin: '4px 0 12px', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+              What directories ask for, filled in by the Hyphening form filler. The same details as in Manual tasks → Directory sign-ups.
+            </p>
+            <BusinessDetails clientId={detailsClient.id} showToast={showToast} onSaved={loadMissing} />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '12px' }}>
+              <button type="button" className="btn btn-secondary" onClick={() => setDetailsClient(null)}>Close</button>
+            </div>
           </div>
         </div>
       )}

@@ -18,8 +18,23 @@
  *   POST /api/manual-tasks/site-checks/account     { id, vault }  the vault's name, never a password
  *   GET  /api/manual-tasks/morning                 the sections for all clients
  *   POST /api/manual-tasks/site-checks/prepare     prepare this client's sign-up forms now
- *   POST /api/manual-tasks/site-checks/details     { details }  what the forms ask about the client
+ *   POST /api/manual-tasks/site-checks/details     { details, draft?: { at, logo } }  what the forms ask about the client
  *   GET  /api/manual-tasks/preps/:id/shot          the prepared form's screenshot
+ *   POST /api/manual-tasks/site-checks/draft-details  find details on the client's own website
+ *
+ * Business details, on the Clients page and in a directory's task
+ * (src/services/listingDetails.js):
+ *   GET    /api/manual-tasks/details           what each client still lacks
+ *   GET    /api/manual-tasks/details/:id       one client's details and website suggestions
+ *   GET    /api/manual-tasks/details/:id/logo  the uploaded logo, or with ?found=1 the one on the website
+ *   POST   /api/manual-tasks/details/:id/logo  multipart, file
+ *   DELETE /api/manual-tasks/details/:id/logo
+ *
+ * For the form filler extension, on the pages behind a directory's sign-in
+ * (src/services/pageForms.js):
+ *   POST /api/manual-tasks/page-forms/ask       { client_id, domain, fields }
+ *   GET  /api/manual-tasks/page-forms/logo      ?client_id  the logo picture
+ *   GET  /api/manual-tasks/page-forms/:id       ?client_id  the answers so far
  * queue and auto-close are an admin's. A directory lead may do the rest and
  * assign, for directories that cost nothing (siteChecks.js decides).
  *
@@ -28,6 +43,7 @@
  */
 
 import { Router } from 'express';
+import multer from 'multer';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { logAction } from '../services/auditLogger.js';
 import { listManualTasks, assignManualTask, closeManualTask, assignees } from '../services/manualTasks.js';
@@ -38,8 +54,10 @@ import {
   isDirectoryTask, isAdminRole, canLeadDirectories, LEAD_ROLES,
 } from '../services/siteChecks.js';
 import { queuePreps, withPreps, prepShot } from '../services/signupPrep.js';
-import { saveListingDetails } from '../services/listingDetails.js';
-import { pushRunSignal } from '../services/macConnector.js';
+import { saveListingDetails, listingDetails, missingDetails, uploadedLogo, saveLogo, removeLogo, MAX_LOGO_BYTES } from '../services/listingDetails.js';
+import { queueDraft, draftFor, draftLogo, acceptDraft } from '../services/listingDrafts.js';
+import { askPage, pageForm, logoFile } from '../services/pageForms.js';
+import { pushRunSignal, connectorStatus } from '../services/macConnector.js';
 import db from '../../database.js';
 
 const router = Router();
@@ -75,6 +93,69 @@ router.get('/preps/:id/shot', authorize(...STAFF), (req, res) => {
   const shot = prepShot(req.params.id);
   if (!shot) return res.status(404).json({ error: 'No screenshot' });
   res.set('Cache-Control', 'private, no-store').type('image/jpeg').send(shot);
+});
+
+const clientOf = (v) => (Number.isInteger(Number(v)) && Number(v) > 0 ? Number(v) : null);
+
+const LEADS = authorize('admin', ...LEAD_ROLES);
+const logoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_LOGO_BYTES, files: 1 } }).single('file');
+
+router.get('/details', LEADS, (req, res) => res.json({ missing: missingDetails() }));
+
+router.get('/details/:id', LEADS, (req, res) => {
+  const clientId = clientOf(req.params.id);
+  if (!clientId || !db.prepare('SELECT 1 FROM crm_clients WHERE id = ?').get(clientId)) return res.status(404).json({ error: 'No such client' });
+  res.json({ ...listingDetails(clientId), draft: draftFor(clientId), mac_online: connectorStatus().online });
+});
+
+router.get('/details/:id/logo', LEADS, (req, res) => {
+  const logo = (req.query.found ? draftLogo : uploadedLogo)(clientOf(req.params.id));
+  if (!logo) return res.status(404).json({ error: 'No logo uploaded' });
+  res.set('Cache-Control', 'private, no-store').type(logo.type).send(logo.data);
+});
+
+const logLogo = (req, action) => logAction({ actorId: req.user.id, actorEmail: req.user.email, action, entityType: 'client', entityId: clientOf(req.params.id) });
+
+router.post('/details/:id/logo', LEADS, (req, res) => logoUpload(req, res, (err) => {
+  if (err) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'The logo must be under 3 MB' : 'The logo could not be read' });
+  const result = saveLogo(clientOf(req.params.id), req.file?.buffer, req.user.email);
+  if (result.status === 200) logLogo(req, 'client_logo_save');
+  send(res, result);
+}));
+
+router.delete('/details/:id/logo', LEADS, (req, res) => {
+  const result = removeLogo(clientOf(req.params.id));
+  logLogo(req, 'client_logo_remove');
+  send(res, result);
+});
+
+router.post('/page-forms/ask', authorize('admin', ...LEAD_ROLES), (req, res) => {
+  const clientId = clientOf(req.body?.client_id);
+  if (!clientId) return res.status(400).json({ error: 'client_id is required' });
+  try {
+    const { status, error, queued, ...data } = askPage(clientId, req.body, req.user.email, { lead: !isAdminRole(req.user.role) });
+    if (status !== 200) return res.status(status).json({ error });
+    if (queued) pushRunSignal('signup_prep');
+    logAction({ actorId: req.user.id, actorEmail: req.user.email, action: 'page_form_ask', entityType: 'client', entityId: clientId, diff: { domain: String(req.body.domain).slice(0, 120), form: data.form?.id || null } });
+    res.json({ ...data, mac_online: connectorStatus().online });
+  } catch (err) {
+    console.error('[MANUAL TASKS] page form ask failed:', err.message);
+    res.status(500).json({ error: 'Something went wrong' });
+  }
+});
+
+router.get('/page-forms/logo', authorize('admin', ...LEAD_ROLES), async (req, res) => {
+  const clientId = clientOf(req.query.client_id);
+  if (!clientId) return res.status(400).json({ error: 'client_id is required' });
+  const logo = await logoFile(clientId);
+  if (logo.status !== 200) return res.status(logo.status).json({ error: logo.error });
+  res.set('Cache-Control', 'private, no-store').type(logo.type).send(logo.data);
+});
+
+router.get('/page-forms/:id', authorize('admin', ...LEAD_ROLES), (req, res) => {
+  const { status, error, form } = pageForm(req.params.id, clientOf(req.query.client_id));
+  if (status !== 200) return res.status(status).json({ error });
+  res.json({ form, mac_online: connectorStatus().online });
 });
 
 const log = (req, action, diff) => logAction({ actorId: req.user.id, actorEmail: req.user.email, action, entityType: 'manual_task', entityId: req.params.key, diff });
@@ -137,7 +218,16 @@ siteAction('prepare', LEAD_ROLES, (clientId, _body, by) => {
   if (result.queued) pushRunSignal('signup_prep');
   return { status: 200, ...result };
 });
-siteAction('details', LEAD_ROLES, (clientId, body, by) => saveListingDetails(clientId, body.details, by));
+siteAction('details', LEAD_ROLES, (clientId, body, by) => {
+  const result = saveListingDetails(clientId, body.details, by);
+  if (result.status === 200 && body.draft) acceptDraft(clientId, body.draft, by);
+  return result;
+});
+siteAction('draft-details', LEAD_ROLES, (clientId, _body, by) => {
+  const result = queueDraft(clientId, by);
+  if (result.queued) pushRunSignal('signup_prep');
+  return result;
+});
 siteAction('auto-close', ['admin'], (clientId, body, by) => setAutoClose(clientId, body.on === true, by));
 
 export default router;

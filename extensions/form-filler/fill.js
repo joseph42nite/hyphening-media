@@ -1,8 +1,9 @@
-/* exported hyphenFill, hyphenLogin, hyphenNote, hyphenFields */
+/* exported hyphenFill, hyphenLogin, hyphenNote, hyphenFields, hyphenPage, hyphenAnswer, hyphenLogoBox, hyphenPutLogo */
 // Shared by the extension and scripts/signup_prep_worker.mjs, so the form a
 // person fills is read and filled exactly as it was when it was prepared.
-// Never touches tick boxes, files or CAPTCHAs, never replaces what someone
-// typed, and never submits. Only hyphenLogin types a password, and only the
+// Never touches a CAPTCHA, a lone tick box (terms, newsletters) or a payment
+// page, never replaces what someone typed or picked, and never submits. Lists of
+// tick boxes and the logo are filled only behind a sign-in, by run.js. Only hyphenLogin types a password, and only the
 // extension calls it, with a login saved in the portal for this site.
 
 var HYPHEN_TYPES = { text: 'text', email: 'email', tel: 'tel', url: 'url', number: 'number' };
@@ -121,6 +122,7 @@ var HYPHEN_GUESSES = [
   [/^(tagline|short description|slogan)$/i, 'short_description'],
   [/^(your |full |contact )(name|person)$/i, 'contact_name'],
   [/^(business |opening |working )?hours$/i, 'hours'],
+  [/^(year )?(founded|established)( in| year)?$|^(founding|founded) year$|^year of establishment$/i, 'founded_year'],
   [/^instagram( url| link)?$/i, 'instagram'], [/^youtube( url| link)?$/i, 'youtube'], [/^linkedin( url| link)?$/i, 'linkedin'], [/^facebook( url| link)?$/i, 'facebook'],
 ];
 
@@ -194,28 +196,157 @@ function hyphenLogin({ mode, username, password }) {
   return 'filled';
 }
 
-/** A small note on the page saying what was done. */
-function hyphenNote(result, client) {
+// ------------------------------------------------ pages behind the sign-in
+
+var HYPHEN_CONSENT = /\b(terms|conditions|privacy|consent|agree|accept|newsletter|subscribe|marketing emails|gdpr)\b/i;
+var hyphenTidy = (s) => String(s || '').replace(/\s+/g, ' ').replace(/[*:]+\s*$/, '').trim().slice(0, 120);
+
+/** Seen by a person, even when the site draws its own box or dropdown over it. */
+function hyphenReachable(el) {
+  if (el.disabled) return false;
+  if (hyphenVisible(el)) return true;
+  if (el.tagName === 'SELECT') return !!el.nextElementSibling?.matches('.select2') && hyphenVisible(el.nextElementSibling);
+  return ['checkbox', 'radio'].includes(el.type) && [...(el.labels || [])].some(hyphenVisible);
+}
+
+/** What a list of boxes, or an editor, is called: its legend, or the words just before it. */
+function hyphenHeading(els) {
+  const named = (n) => { const id = n.getAttribute('aria-labelledby'); return hyphenTidy(n.getAttribute('aria-label') || (id && document.getElementById(id.split(/\s+/)[0])?.textContent)); };
+  let root = els[0].parentElement;
+  while (root && !els.every((el) => root.contains(el))) root = root.parentElement;
+  for (let up = 0; root && root !== document.body && up < 4; up++, root = root.parentElement) {
+    if (root.tagName === 'FIELDSET' && root.querySelector('legend')) return hyphenTidy(root.querySelector('legend').textContent);
+    if (['group', 'radiogroup'].includes(root.getAttribute('role')) && named(root)) return named(root);
+    // Words inside the same block, before the first box, that aren't one box's own label.
+    const inside = [...root.querySelectorAll('label, legend, h2, h3, h4, h5, h6, strong, p')]
+      .filter((n) => !n.querySelector('input, select, textarea') && !els.some((el) => n.contains(el) || [...(el.labels || [])].includes(n)) && (n.compareDocumentPosition(els[0]) & Node.DOCUMENT_POSITION_FOLLOWING)).pop();
+    if (inside && hyphenTidy(inside.textContent)) return hyphenTidy(inside.textContent);
+    const before = root.previousElementSibling;
+    if (before?.matches('label, legend, h2, h3, h4, h5, h6, strong, p, span, div') && !before.querySelector('input, select, textarea') && hyphenTidy(before.textContent)) return hyphenTidy(before.textContent);
+  }
+  return hyphenTidy((els[0].name || els[0].id || '').replace(/[_[\]-]+/g, ' '));
+}
+
+/**
+ * Every question on this page: { fields, payment }. Each field keeps its
+ * elements, for hyphenAnswer; only i, type, label, required, max and options
+ * may leave the page, never what is typed in it.
+ */
+function hyphenPage() {
+  const seen = [...document.querySelectorAll('input, textarea, select, [contenteditable="true"]')].filter((el) => hyphenReachable(el) && !el.closest('#hyphening-fill-note'));
+  if (seen.some((el) => /^cc-/.test(el.autocomplete || '') || /\b(card number|cvv|cvc|security code)\b/i.test(`${hyphenLabel(el)} ${el.name || ''}`))) return { fields: [], payment: true };
+  const skip = new Set([...document.forms].filter((f) => f.querySelector('input[type=password]')
+    || (/subscribe|newsletter/i.test(f.textContent) && f.querySelectorAll('input:not([type=hidden])').length <= 2)));
+  const els = seen.filter((el) => !skip.has(el.form) && !el.closest('header, footer, nav') && !hyphenSearchBox(el));
+  const fields = [];
+  const groups = new Map();
+  for (const el of els) {
+    if (['checkbox', 'radio'].includes(el.type)) {
+      // services[], services[3] and service_3 are one list.
+      const name = (el.name || '').replace(/\d+/g, '');
+      const key = name ? `${el.type}:${name}` : el.closest('fieldset, ul, [role="group"]') || el.parentElement?.parentElement;
+      if (!groups.has(key)) { groups.set(key, []); fields.push({ group: groups.get(key) }); }
+      groups.get(key).push(el);
+    } else if (el.isContentEditable) {
+      fields.push({ el, type: 'rich', label: hyphenHeading([el]) });
+    } else if (el.tagName === 'SELECT') {
+      fields.push({ el, type: el.multiple ? 'many' : 'select', label: hyphenLabel(el), options: [...el.options].filter((o) => o.value).map((o) => hyphenTidy(o.textContent)).filter(Boolean) });
+    } else if (hyphenType(el)) {
+      fields.push({ el, type: hyphenType(el), label: hyphenLabel(el), max: el.maxLength > 0 ? el.maxLength : null });
+    }
+  }
+  const kept = fields.flatMap((f) => {
+    if (!f.group) return f.options && !f.options.length ? [] : [{ ...f, required: f.el.required || f.el.getAttribute('aria-required') === 'true' }];
+    if (f.group.length < 2) return []; // a lone tick box is an agreement or a setting
+    const options = f.group.map(hyphenLabel);
+    const label = hyphenHeading(f.group);
+    if (HYPHEN_CONSENT.test(label) || options.some((o) => HYPHEN_CONSENT.test(o))) return [];
+    return [{ group: f.group, type: f.group[0].type === 'radio' ? 'one' : 'many', label, options, required: f.group.some((el) => el.required) }];
+  });
+  return { payment: false, fields: kept.slice(0, 80).map((f, i) => ({ i, max: null, ...f, options: f.options?.slice(0, 300) })) };
+}
+
+function hyphenIsEmpty(f) {
+  if (f.group) return !f.group.some((el) => el.checked);
+  if (f.type === 'rich') return !f.el.textContent.trim();
+  if (f.el.multiple) return !f.el.selectedOptions.length;
+  return f.el.tagName === 'SELECT' ? f.el.selectedIndex <= 0 || !f.el.value : !f.el.value.trim();
+}
+
+/** Fill one question of hyphenPage, if it is still there, still asks the same and is still empty. */
+function hyphenAnswer(f, { value, values }) {
+  const first = f.group ? f.group[0] : f.el;
+  if (!first.isConnected || !hyphenIsEmpty(f)) return false;
+  if (f.group) {
+    const want = f.type === 'one' ? [value] : values || [];
+    const boxes = f.group.filter((el) => el.isConnected && !el.disabled && want.includes(hyphenLabel(el)));
+    boxes.forEach((el) => el.click());
+    return boxes.length > 0;
+  }
+  if (f.type === 'rich') {
+    f.el.focus();
+    document.getSelection().selectAllChildren(f.el);
+    return document.execCommand('insertText', false, value);
+  }
+  if (hyphenLabel(f.el) !== f.label) return false;
+  if (!f.el.multiple) return hyphenSet(f.el, value);
+  const picked = [...f.el.options].filter((o) => o.value && (values || []).includes(hyphenTidy(o.textContent)));
+  picked.forEach((o) => { o.selected = true; });
+  for (const type of ['input', 'change']) f.el.dispatchEvent(new Event(type, { bubbles: true }));
+  return picked.length > 0;
+}
+
+/** The page's one empty upload box for a logo. Its own button is often drawn over it, so it may be hidden. */
+function hyphenLogoBox() {
+  const boxes = [...document.querySelectorAll('input[type=file]')].filter((el) => !el.disabled && !el.files.length
+    && /\blogo\b/i.test(`${hyphenLabel(el)} ${hyphenHeading([el])} ${(el.name || '').replace(/[_[\]-]+/g, ' ')} ${(el.id || '').replace(/[_-]+/g, ' ')}`.replace(/([a-z])([A-Z])/g, '$1 $2')));
+  return boxes.length === 1 ? boxes[0] : null;
+}
+
+/** Put the logo in. False when the site doesn't take that kind of picture. */
+function hyphenPutLogo(el, { type, data }) {
+  const end = type.split('/')[1];
+  const takes = (el.accept || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
+  const ends = end === 'jpeg' ? ['.jpg', '.jpeg', 'image/jpg'] : [`.${end}`];
+  if (takes.length && !takes.some((t) => t === 'image/*' || t === type || ends.includes(t))) return false;
+  const files = new DataTransfer();
+  files.items.add(new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], `logo.${end === 'jpeg' ? 'jpg' : end}`, { type }));
+  el.files = files.files;
+  for (const name of ['input', 'change']) el.dispatchEvent(new Event(name, { bubbles: true }));
+  return true;
+}
+
+/** A small note on the page: [text, bold] lines. It goes after `ms`, or stays for the next note. */
+function hyphenSay(lines, ms) {
   document.getElementById('hyphening-fill-note')?.remove();
   const box = document.createElement('div');
   box.id = 'hyphening-fill-note';
   box.setAttribute('role', 'status');
   box.style.cssText = 'position:fixed;z-index:2147483647;right:16px;top:16px;max-width:320px;padding:14px 16px;border-radius:10px;background:#0d1014;color:#f2f5f2;font:14px/1.45 system-ui,sans-serif;border:1px solid #3a423c;box-shadow:0 8px 30px rgba(0,0,0,.35)';
-  const line = (text, bold) => { const p = document.createElement('div'); p.textContent = text; if (bold) p.style.fontWeight = '700'; box.append(p); };
-  if (!result) {
-    line('No prepared form for this site', true);
-    line('Press Fill form on it in Manual tasks first.');
-  } else {
-    line(`${result.filled.length} field${result.filled.length === 1 ? '' : 's'} filled for ${client}`, true);
-    if (result.left.length) line(`Still empty: ${result.left.slice(0, 6).join(', ')}${result.left.length > 6 ? ` and ${result.left.length - 6} more` : ''}.`);
-    const password = {
-      filled: 'The password saved in the portal is filled in.',
-      typed: 'There was already something in the password box, so it was left alone.',
-      too_long: 'This site wants a shorter password. Make one that fits, and save it with Change login in the portal.',
-    }[result.password];
-    if (password) line(password, result.password === 'too_long');
-    line(`Check everything. You ${password ? '' : 'make the password, '}do any CAPTCHA and submit.`);
+  for (const [text, bold] of lines) {
+    const p = document.createElement('div');
+    p.textContent = text;
+    if (bold) p.style.fontWeight = '700';
+    box.append(p);
   }
   document.body.append(box);
-  setTimeout(() => box.remove(), 12000);
+  if (ms) setTimeout(() => box.remove(), ms);
+}
+
+var hyphenList = (names, n = 6) => `${names.slice(0, n).join(', ')}${names.length > n ? ` and ${names.length - n} more` : ''}`;
+
+/** What was filled on a page that wasn't asked about in the portal. */
+function hyphenNote(result, client) {
+  if (!result) return hyphenSay([['No prepared form for this site', true], ['Press Fill form or Sign in on it in Manual tasks first.']], 12000);
+  const password = {
+    filled: 'The password saved in the portal is filled in.',
+    typed: 'There was already something in the password box, so it was left alone.',
+    too_long: 'This site wants a shorter password. Make one that fits, and save it with Change login in the portal.',
+  }[result.password];
+  return hyphenSay([
+    [`${result.filled.length} field${result.filled.length === 1 ? '' : 's'} filled for ${client}`, true],
+    ...(result.left.length ? [[`Still empty: ${hyphenList(result.left)}.`]] : []),
+    ...(password ? [[password, result.password === 'too_long']] : []),
+    [`Check everything. You ${password ? '' : 'make the password, '}do any CAPTCHA and submit.`],
+  ], 12000);
 }

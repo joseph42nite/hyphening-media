@@ -78,7 +78,7 @@ export function claimPreps() {
   })();
 }
 
-const digits = (s) => String(s).replace(/\D/g, '');
+export const digits = (s) => String(s).replace(/\D/g, '');
 
 /** Every email, link and long number in an answer is one the details hold. */
 export function onlyKnownFacts(value, details) {

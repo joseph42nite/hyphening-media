@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Hyphening form filler",
-  "version": "1.1.1",
-  "description": "Fills directory sign-up forms with the answers prepared in Manual tasks. Types a password only on the site it was saved for. Never submits.",
+  "version": "1.2.0",
+  "description": "Fills directory sign-up and company profile forms with the answers prepared in Manual tasks. Types a password only on the site it was saved for. Never submits.",
   "minimum_chrome_version": "116",
   "permissions": ["activeTab", "scripting", "storage", "alarms"],
   "background": { "service_worker": "background.js" },
