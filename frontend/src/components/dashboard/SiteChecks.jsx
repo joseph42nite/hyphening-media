@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
-import { ExternalLink, Search } from 'lucide-react';
-import { api, muted, label } from './blogMonitorShared.js';
+import { Search } from 'lucide-react';
+import { api, muted } from './blogMonitorShared.js';
 
 /**
  * The night check of directory and placement sites, inside Manual tasks →
- * Backlinks & off-site: a bar with the counts, the filter and the
- * buttons of admins and the directory lead, a line on each checked task, and the skips already closed.
+ * Backlinks & off-site: a bar with the counts and the
+ * buttons of admins and the directory lead, and the skips already closed.
  * Server side: src/services/siteChecks.js.
  */
 const VERDICT = {
@@ -13,7 +13,6 @@ const VERDICT = {
   skip: { text: 'Suggested skip', color: '#f87171' },
   unsure: { text: 'Your call', color: '#facc15' },
 };
-const COST = { free: 'Free', paid: 'Paid' };
 const box = { border: '1px solid var(--border-color)', borderRadius: '8px', padding: '10px 12px', margin: '4px 0 12px', fontSize: '0.8rem' };
 const row = { display: 'flex', gap: '8px 14px', flexWrap: 'wrap', alignItems: 'center' };
 const linkButton = { background: 'none', border: 0, padding: 0, color: 'inherit', textDecoration: 'underline', cursor: 'pointer', font: 'inherit' };
@@ -22,32 +21,22 @@ const linkButton = { background: 'none', border: 0, padding: 0, color: 'inherit'
 export const siteOf = (task) => (task.group?.startsWith('gap:') ? task.group.slice(4) : null);
 
 /** keep, skip, unsure or waiting: a person's decision wins over the suggestion. */
-export function siteState(check) {
+function siteState(check) {
   if (!check || check.status !== 'done') return 'waiting';
   return check.decision === 'keep' ? 'keep' : check.verdict;
 }
 
 const post = (name, body) => api(`/api/manual-tasks/site-checks/${name}`, { method: 'POST', body: JSON.stringify(body) });
 
-export function SiteLine({ check, canKeep, onKeep }) {
-  if (!check) return null;
-  if (check.status === 'failed') return <div style={{ ...muted, marginTop: '4px' }}>Site check didn't work: {check.error}</div>;
-  if (check.status !== 'done') return <div style={{ ...muted, marginTop: '4px' }}>Waiting for its site check</div>;
-  const v = VERDICT[siteState(check)];
-  return (
-    <div style={{ fontSize: '0.8rem', marginTop: '6px', display: 'flex', gap: '4px 10px', flexWrap: 'wrap', alignItems: 'baseline' }}>
-      <span style={{ ...label, color: v.color }}>{check.decision === 'keep' ? 'Kept' : v.text}</span>
-      <span style={{ overflowWrap: 'anywhere' }}>{check.reason}</span>
-      {COST[check.cost] && <span style={muted}>{COST[check.cost]}{check.price_note ? `: ${check.price_note}` : ''}</span>}
-      {check.submit_url && (
-        <a href={check.submit_url} target="_blank" rel="noopener noreferrer" style={{ color: 'inherit' }}>Open the form <ExternalLink size={11} /></a>
-      )}
-      {canKeep && siteState(check) === 'skip' && <button type="button" style={linkButton} onClick={onKeep}>Keep it</button>}
-    </div>
-  );
+/** Checked, so it is in the directory sign-ups (stageOf in siteChecks.js gives it a stage). */
+export const onBoard = (check) => ['done', 'failed'].includes(check?.status);
+
+/** On a task still in the list: its check is queued or running. */
+export function SiteLine({ check }) {
+  return check ? <div style={{ ...muted, marginTop: '4px' }}>Waiting for its site check</div> : null;
 }
 
-export function SiteChecksBar({ data, clientId, isAdmin, canLead, filter, onFilter, showToast, reload }) {
+export function SiteChecksBar({ data, clientId, isAdmin, canLead, showToast, reload }) {
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [showClosed, setShowClosed] = useState(false);
@@ -68,19 +57,14 @@ export function SiteChecksBar({ data, clientId, isAdmin, canLead, filter, onFilt
     try { showToast(done(await fn()), 'success'); } catch (err) { showToast(err.message, 'error'); } finally { setBusy(false); setConfirming(false); reload(); }
   };
   const body = { client_id: Number(clientId) };
-  const chip = (key, text) => (
-    <button key={key} type="button" aria-pressed={filter === key} onClick={() => onFilter(filter === key ? 'all' : key)}
-      style={{ ...linkButton, textDecoration: 'none', padding: '3px 10px', borderRadius: '999px', border: `1px solid ${filter === key ? 'currentColor' : 'var(--border-color)'}`, color: VERDICT[key]?.color || 'var(--text-muted)', fontWeight: 700 }}>
-      {text} {count[key]}
-    </button>
-  );
+  const tally = (key, text) => <span key={key} style={{ color: VERDICT[key]?.color || 'var(--text-muted)', fontWeight: 700 }}>{text} {count[key]}</span>;
 
   return (
     <div style={box}>
       <div style={{ ...row, justifyContent: 'space-between' }}>
         <div style={row}>
           <strong>Site checks</strong>
-          {chip('keep', 'Worth doing')}{chip('skip', 'Suggested skip')}{chip('unsure', 'Your call')}{chip('waiting', 'Not checked')}
+          {tally('keep', 'Worth doing')}{tally('skip', 'Suggested skip')}{tally('unsure', 'Your call')}{tally('waiting', 'Not checked')}
         </div>
         {canLead && (
           <div style={row}>
@@ -101,6 +85,7 @@ export function SiteChecksBar({ data, clientId, isAdmin, canLead, filter, onFilt
           </div>
         )}
       </div>
+      {checks.some(onBoard) && <div style={{ ...muted, marginTop: '6px' }}>Checked sites are in Directory sign-ups at the top, not in the list below.</div>}
       {queued > 0 && <div style={{ ...muted, marginTop: '6px' }}>{queued} waiting for the Mac to check them.</div>}
       {isAdmin && (
         <div style={{ ...row, marginTop: '10px' }}>
@@ -131,5 +116,3 @@ export function SiteChecksBar({ data, clientId, isAdmin, canLead, filter, onFilt
     </div>
   );
 }
-
-export const keepSite = (clientId, id) => post('decide', { client_id: Number(clientId), ids: [id], decision: 'keep' });

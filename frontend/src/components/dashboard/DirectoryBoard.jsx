@@ -102,7 +102,7 @@ function Item({ item, section, data, details, busy, run, showToast, logins, onCh
           {section === 'waiting' && option && <span style={{ ...label, color: '#a5b4fc' }}>{option.label}</span>}
           {item.late && <span style={{ ...label, color: '#fb923c' }}>Nothing for {days(item.quiet_days)}</span>}
         </div>
-        {item.key && (may && item.kind === 'directory' ? (
+        {item.key && (may && (data.is_admin || item.kind === 'directory') ? (
           <select aria-label={`Who does ${item.domain}`} style={field} value={item.assigned_to || ''} disabled={disabled} onChange={e => task('assign', { assigned_to: e.target.value || null }, e.target.value ? `Assigned to ${shortName(e.target.value)}` : 'Unassigned')}>
             <option value="">Unassigned</option>
             {data.assignees.map(a => <option key={a} value={a}>{shortName(a)}</option>)}
@@ -133,7 +133,7 @@ function Item({ item, section, data, details, busy, run, showToast, logins, onCh
             {canPick && button(section === 'waiting' ? 'Change' : 'Started, waiting on…', () => open('waiting'))}
             {canPick && logins.use && !login && button('Already have a login', () => logins.needTrust() && open('login'))}
             {section === 'waiting' && button('Ready again', () => post('waiting', { id: item.id, waiting_for: null }, 'Back to ready'))}
-            {['ready', 'waiting'].includes(section) && button('Listed: done', () => task('done', {}, 'Marked done'))}
+            {(['ready', 'waiting'].includes(section) || (section === 'decision' && !item.verdict)) && button('Listed: done', () => task('done', {}, 'Marked done'))}
             {(section === 'decision' ? item.verdict : section === 'overnight' && item.stage === 'skip') && button(section === 'decision' && item.admin_only ? 'Go ahead' : 'Keep', () => post('decide', { ids: [item.id], decision: 'keep' }, 'Kept'))}
             {section === 'overnight' && item.stage === 'skip' && button('Skip it', () => post('decide', { ids: [item.id], decision: 'skip' }, 'Skipped. You can reopen it below.'))}
             {section !== 'overnight' && button('Not doing', () => open('skip'))}
@@ -168,8 +168,8 @@ function Item({ item, section, data, details, busy, run, showToast, logins, onCh
   );
 }
 
-/** `version` changes when the tasks below changed; `onChange` tells them this did. */
-export default function DirectoryBoard({ clientId, showToast, version, onChange }) {
+/** `who` is the page's person filter. `version` changes when the tasks below changed; `onChange` tells them this did. */
+export default function DirectoryBoard({ clientId, showToast, who, version, onChange }) {
   const [everyone, setEveryone] = useState(null); // all clients; `data` below is the picked one's
   const [failed, setFailed] = useState(false);
   const [tab, setTab] = useState('ready');
@@ -189,7 +189,8 @@ export default function DirectoryBoard({ clientId, showToast, version, onChange 
   if (failed && !everyone) return <div style={card}><p style={{ ...muted, margin: 0 }}>Directory sign-ups could not be loaded. Refresh to try again.</p></div>;
   if (!everyone || (!SECTIONS.some(s => everyone[s.key].length) && !logins.use)) return null;
   const mine = (rows) => rows.filter(r => String(r.client_id) === String(clientId));
-  const data = { ...everyone, ...Object.fromEntries(SECTIONS.map(s => [s.key, mine(everyone[s.key])])) };
+  const byPerson = (i) => who === 'all' || (who === 'none' ? !i.assigned_to : i.assigned_to === who);
+  const data = { ...everyone, ...Object.fromEntries(SECTIONS.map(s => [s.key, mine(everyone[s.key]).filter(byPerson)])) };
   const client = (data.clients || []).find(c => String(c.id) === String(clientId));
   const savedLogins = mine(logins.list);
   const section = SECTIONS.find(s => s.key === tab);
