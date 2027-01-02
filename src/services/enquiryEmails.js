@@ -67,7 +67,7 @@ const oneLine = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 export const enquiryClientId = () => db.prepare("SELECT id FROM crm_clients WHERE name = 'Hyphening Media'").get()?.id ?? null;
 const rowOf = (clientId) => db.prepare('SELECT enquiry_since, enquiry_emails FROM outbound_settings WHERE client_id = ?').get(clientId);
 const emailsOf = (clientId) => parse(rowOf(clientId)?.enquiry_emails, null) || DEFAULT_EMAILS;
-const mailboxOf = (clientId) => db.prepare("SELECT * FROM outbound_mailboxes WHERE client_id = ? AND purpose = 'enquiry' ORDER BY id LIMIT 1").get(clientId);
+export const mailboxOf = (clientId) => db.prepare("SELECT * FROM outbound_mailboxes WHERE client_id = ? AND purpose = 'enquiry' ORDER BY id LIMIT 1").get(clientId);
 
 // ------------------------------------------------------------ settings
 function missingFor(clientId) {

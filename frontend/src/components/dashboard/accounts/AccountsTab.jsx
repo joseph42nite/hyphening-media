@@ -69,14 +69,14 @@ export default function AccountsTab({ showToast, focus }) {
   const openSetup = (tab) => { setSetupTab(tab); sessionStorage.setItem('accounts_setup_tab', tab); setSection('setup'); };
 
   const mail = overview?.mail;
-  const mailText = !mail ? null : mail.mode === 'smtp' ? `Invoices email from ${mail.from}` : mail.mode === 'outbox' ? 'Development: invoices are not emailed' : 'Email is not set up on this server';
+  const mailText = !mail ? null : mail.problem ? `Invoices can't be emailed: ${mail.problem}` : mail.mode === 'smtp' ? `Invoices email from ${mail.from}` : mail.mode === 'outbox' ? 'Development: invoices are not emailed' : 'Email is not set up on this server';
 
   return (
     <div>
       <SummaryBar summary={summary} onOpenSetup={() => openSetup('clients')} onOpenPeople={() => setSection('people')} onOpenBooks={() => setSection('books')} onChanged={setSummary} showToast={showToast} />
       {overview && <Checklist overview={overview} open={openSetup} />}
       <Tabs items={SECTIONS} value={section} onChange={setSection}
-        end={mailText && <span style={{ ...muted, display: 'flex', gap: '5px', alignItems: 'center', color: mail.mode === 'smtp' ? 'var(--text-muted)' : '#fbbf24' }}><Mail size={13} /> {mailText}</span>} />
+        end={mailText && <span style={{ ...muted, display: 'flex', gap: '5px', alignItems: 'center', color: mail.mode === 'smtp' && !mail.problem ? 'var(--text-muted)' : '#fbbf24' }}><Mail size={13} /> {mailText}</span>} />
       {error && <div style={{ ...muted, color: '#f87171', marginBottom: '12px' }}>{error}</div>}
       {section === 'invoices' && <InvoicesPanel startClient={focus?.section === 'invoices' ? focus.client_id : null} overview={overview} showToast={showToast} onChanged={reloadSummary} />}
       {section === 'money-in' && <MoneyInPanel overview={overview} showToast={showToast} />}

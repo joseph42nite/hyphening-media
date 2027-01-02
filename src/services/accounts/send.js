@@ -3,7 +3,7 @@
  * their own for clients switched to "Send automatically".
  */
 
-import { sendMail } from '../mailer.js';
+import { sendInvoiceMail } from './invoiceMail.js';
 import { logAction } from '../auditLogger.js';
 import * as billing from './billing.js';
 import { invoiceModel, renderInvoicePdf, invoiceFilename } from './invoicePdf.js';
@@ -38,7 +38,7 @@ export async function mailInvoice(db, inv, { reminder = false, message = null } 
   ].filter(l => l !== null).join('\n');
   const esc = (t) => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5;color:#111">${esc(text).replace(/\n/g, '<br>')}</div>`;
-  const result = await sendMail({
+  const result = await sendInvoiceMail({
     to, subject, text, html,
     attachments: [{ filename: invoiceFilename(inv, inv.client_name), content: pdf, contentType: 'application/pdf' }],
   });
