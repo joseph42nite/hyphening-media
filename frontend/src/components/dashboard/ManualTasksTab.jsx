@@ -5,6 +5,7 @@ import OutreachPanel from './OutreachPanel.jsx';
 import DirectoryBoard from './DirectoryBoard.jsx';
 import { gapSummary } from './outreachShared.js';
 import { SiteChecksBar, SiteLine, siteOf, onBoard } from './SiteChecks.jsx';
+import { GoogleChecksBar, GoogleLine } from './GoogleChecks.jsx';
 import { copyText } from './taskActions.jsx';
 
 /**
@@ -69,6 +70,7 @@ function TaskRow({ task, check, canAssign, assignees, busy, onAssign, onDone, on
           {task.campaign && <span>Campaign: {task.campaign}{task.platform ? ` (${task.platform})` : ''}</span>}
         </div>
         <SiteLine check={check} />
+        <GoogleLine task={task} />
         {task.why_manual && <div style={{ ...muted, marginTop: '2px', fontStyle: 'italic' }}>{task.why_manual}</div>}
       </div>
 
@@ -144,7 +146,7 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
   const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body || {}) });
 
   const handlers = {
-    onCopy: (t) => copyText([t.issue, t.steps, t.page_url && `Page: ${t.page_url}`].filter(Boolean).join('\n'), showToast, 'the task'),
+    onCopy: (t) => copyText([t.issue, t.steps, t.page_url && `Page: ${t.page_url}`, ...(t.pages || []).map(p => p.url)].filter(Boolean).join('\n'), showToast, 'the task'),
     onAssign: (t, to) => act(t, () => post(`/api/manual-tasks/${t.key}/assign`, { assigned_to: to }), to ? `Assigned to ${shortName(to)}` : 'Unassigned'),
     onDone: (t) => act(t, () => post(`/api/manual-tasks/${t.key}/done`), 'Marked done'),
     onSkip: (t, reason) => act(t, () => post(`/api/manual-tasks/${t.key}/skip`, { reason }), 'Marked not doing'),
@@ -160,6 +162,9 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
   const siteBar = data?.site_checks && (
     <SiteChecksBar data={data.site_checks} clientId={clientId} isAdmin={isAdmin} canLead={data.can_lead} showToast={showToast} reload={load} />
   );
+
+  const seoOn = !!clients.find(c => String(c.id) === String(clientId))?.seo_enabled;
+  const googleBar = data?.google && <GoogleChecksBar key={clientId} data={data.google} clientId={clientId} isAdmin={isAdmin} showToast={showToast} reload={load} />;
 
   return (
     <div>
@@ -190,7 +195,7 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
       <OutreachPanel
         showToast={showToast}
         clientId={clientId}
-        seoOn={!!clients.find(c => String(c.id) === String(clientId))?.seo_enabled}
+        seoOn={seoOn}
       />
 
       {!data && <p style={muted}>Loading…</p>}
@@ -205,11 +210,15 @@ export default function ManualTasksTab({ clients, showToast, isAdmin }) {
           {siteBar}
         </div>
       )}
+      {googleBar && seoOn && !areas.some(a => a.key === 'google') && (
+        <div style={card}><h3 style={areaTitle}>Search Console & analytics (0)</h3>{googleBar}</div>
+      )}
       {areas.map(area => (
         <div key={area.key} style={card}>
           <h3 style={areaTitle}>{area.label} ({area.tasks.length})</h3>
           {area.key === 'offsite' && <GapLine competitors={data.backlink_gap} />}
           {area.key === 'offsite' && siteBar}
+          {area.key === 'google' && googleBar}
           {area.tasks.map(t => (
             <TaskRow key={t.key} task={t} check={siteOf(t) ? sites[siteOf(t)] : null}
               canAssign={isAdmin || (data.can_lead && isDirectory(t))}

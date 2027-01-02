@@ -12,6 +12,7 @@ import { getMode } from './automationMode.js';
 import { runMonthEnd } from './seoMonthly.js';
 import { runMonthlyKeywords } from './keywordPlan.js';
 import { runBlogDecay } from './blogDecay.js';
+import { runGoogleChecks } from './googleChecks.js';
 import { pushRunSignal } from './macConnector.js';
 import { checkHandoffPublished } from './blogRuns.js';
 import { handleQueueBlogRuns, handleQueueSeoNight, handleQueueSeoFixes, handleQueueSiteChecks, handleQueueSignupPreps, handleQueueVideos } from '../webhooks/agentPipelines.js';
@@ -128,6 +129,17 @@ export function initScheduler() {
       runNightJob(job);
     }, { timezone: 'Asia/Kolkata' });
   }
+
+  // Google checks — 05:00 IST, after the night's deploys and sort: rechecks the
+  // Search Console and GA4 tasks, and whether changed pages were picked up. Only
+  // on Auto. Plain API calls, no AI, and nothing for the Mac to do.
+  cron.schedule('0 5 * * *', () => {
+    if (process.env.NODE_APP_INSTANCE && process.env.NODE_APP_INSTANCE !== '0') return;
+    runGoogleChecks().then(({ skipped, results }) => {
+      if (skipped) console.log(`[SCHEDULER] ${skipped}`);
+      for (const r of results) console.log(`[SCHEDULER] Google checks, ${r.client_name}: ${r.error || `${r.tasks_closed} of ${r.tasks_checked} task(s) closed, ${r.pages_to_ask} page(s) to ask Google about`}`);
+    }).catch(err => console.error('[SCHEDULER] Google checks failed:', err.message));
+  }, { timezone: 'Asia/Kolkata' });
 
   // Month-end SEO report — 06:00 IST on the 3rd, for the month before. Not the
   // 1st: Search Console's final numbers lag 2-3 days. Plain API calls, no AI.

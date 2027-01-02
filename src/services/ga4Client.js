@@ -48,3 +48,17 @@ export async function getSessionMonths(propertyId, { since, until }) {
     return { month: `${ym.slice(0, 4)}-${ym.slice(4, 6)}`, host, channel, sessions, engagedSessions: engaged, keyEvents };
   });
 }
+
+/** Sessions by day and host: [{ date: 'YYYY-MM-DD', host, sessions }]. Days without any are left out. */
+export async function getDailySessions(propertyId, { since, until }) {
+  const rows = await runReport(propertyId, {
+    dateRanges: [{ startDate: since, endDate: until }],
+    dimensions: [{ name: 'date' }, { name: 'hostName' }],
+    metrics: [{ name: 'sessions' }],
+    limit: 10000,
+  });
+  return rows.map((r) => {
+    const [d, host] = r.dimensionValues.map((v) => v.value);
+    return { date: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`, host, sessions: Number(r.metricValues[0].value || 0) };
+  });
+}

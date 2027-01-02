@@ -24,6 +24,7 @@
 
 import db from '../../database.js';
 import { getMode } from './automationMode.js';
+import { setTaskCheck, setNoCheck, unlabelledTasks } from './googleChecks.js';
 
 /** Where a not_code finding's work happens; kept in step with manualTasks.js WORKER_AREAS. */
 const WORKER_AREAS = ['offsite', 'gbp', 'google', 'content', 'ad_account', 'business', 'other'];
@@ -290,7 +291,7 @@ export function claimSeoFixBatches(worker = 'mac') {
     const groups = [...new Set(TABLES.flatMap((t) => db.prepare(
       `SELECT manual_group FROM ${t} WHERE client_id = ? AND status = 'open' AND manual_group IS NOT NULL`,
     ).all(client.id).map((r) => r.manual_group)))];
-    return { batch_id: b.id, night: b.night, client, candidates, groups, max_fixes: NIGHT_FIXES_PER_CLIENT };
+    return { batch_id: b.id, night: b.night, client, candidates, groups, to_label: seoOn ? unlabelledTasks(client.id) : [], max_fixes: NIGHT_FIXES_PER_CLIENT };
   });
 }
 
@@ -318,8 +319,15 @@ export function submitSeoTriage(payload) {
   if (!batch) return { success: false, summary: `Fix batch #${payload?.batch_id} not found` };
   if (!Array.isArray(payload.results)) return { success: false, summary: 'results must be a list' };
   let n = 0;
+  const label = db.prepare("SELECT id FROM seo_recommendations WHERE id = ? AND client_id = ? AND status = 'open' AND fix_triage = 'not_code' AND manual_area = 'google'");
   const apply = db.transaction(() => {
     for (const r of payload.results) {
+      // An already sorted Google task: only which nightly check covers it (googleChecks.js).
+      if (r?.triage === 'label') {
+        const task = label.get(Number(r.id) || 0, batch.client_id);
+        if (task && !setTaskCheck(task.id, r)) setNoCheck(task.id);
+        continue;
+      }
       if (!TRIAGES.includes(r?.triage)) continue;
       const k = parseRecKey(r.id);
       if (!k) continue;
@@ -368,6 +376,7 @@ export function submitSeoTriage(payload) {
             triage: 'not_code', reason, status: 'open', batch: batch.id,
             area: WORKER_AREAS.includes(r.area) ? r.area : null, group: groupSlug(r.group),
           });
+          if (k.fleet === 'seo' && r.area === 'google' && !setTaskCheck(rec.id, r)) setNoCheck(rec.id);
       }
       n++;
     }
