@@ -86,7 +86,7 @@ export function saveSettings(db, input) {
   const yearMode = input.invoice_number_year === undefined ? cur.invoice_number_year : input.invoice_number_year;
   const digits = input.invoice_number_digits === undefined ? cur.invoice_number_digits : Number(input.invoice_number_digits);
   if (!['-', '/'].includes(sep)) throw new AccountsError('The number separator is - or /.');
-  if (!['fy', 'calendar'].includes(yearMode)) throw new AccountsError('The number year is the financial year or the calendar year.');
+  if (!['fy', 'fy_start', 'calendar'].includes(yearMode)) throw new AccountsError('The number year is the financial year or the calendar year.');
   if (!Number.isInteger(digits) || digits < 1 || digits > 6) throw new AccountsError('The running number has 1 to 6 digits.');
   const taxId = clean(input.supplier_tax_id, 30)?.toUpperCase() ?? null;
   if (taxId && !GSTIN_RE.test(taxId)) throw new AccountsError('Our GSTIN does not look right: 15 characters, like 29ABCDE1234F1Z5.');

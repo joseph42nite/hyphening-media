@@ -994,6 +994,22 @@ describe('invoice numbers in our own format', () => {
     setUp();
   });
 
+  it('keeps the financial year\'s first year until 31 March, carrying on the same count, then starts at 1 in April', () => {
+    setUp({ invoice_prefix: '-ING', invoice_number_sep: '/', invoice_number_year: 'calendar', invoice_number_digits: 3 });
+    const last = billing.getSettings(db, TODAY).numbering.last_no;
+    const no = (n) => `-ING/2026/${String(n).padStart(3, '0')}`;
+    setUp({ invoice_prefix: '-ING', invoice_number_sep: '/', invoice_number_year: 'fy_start', invoice_number_digits: 3 });
+    expect(billing.getSettings(db, '2027-01-02').numbering).toMatchObject({ year: '2026', last_no: last, next_invoice_no: no(last + 1) });
+    const on = (today) => billing.approveInvoice(db, billing.createDraft(db, makeClient(), {}).id, { today }).invoice_no;
+    expect(on('2027-01-02')).toBe(no(last + 1));
+    expect(on('2027-03-31')).toBe(no(last + 2));
+    const { numbering } = billing.getSettings(db, '2027-04-01');
+    expect(numbering.year).toBe('2027');
+    expect(on('2027-04-01')).toBe(numbering.next_invoice_no);
+    expect(util.numberingYear({ invoice_number_year: 'fy_start' }, '2028-03-31')).toEqual({ key: 'Y2027', text: '2027' });
+    setUp();
+  });
+
   it('passes over a number already on an invoice, and refuses a format longer than GST allows', () => {
     setUp({ invoice_prefix: '-ING', invoice_number_sep: '/', invoice_number_year: 'calendar', invoice_number_digits: 3 });
     const last = billing.getSettings(db, TODAY).numbering.last_no;

@@ -191,7 +191,7 @@ function InvoiceDetail({ invoiceId, onChanged, onClose, showToast, mail, overvie
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', alignItems: 'baseline' }}>
         <div>
           <div style={{ display: 'flex', gap: '10px', alignItems: 'baseline', flexWrap: 'wrap' }}>
-            <h3 style={{ margin: 0 }}>{inv.invoice_no || `Draft #${inv.id}`}</h3>
+            <h3 style={{ margin: 0 }}>{inv.invoice_no || 'Draft, number given on approval'}</h3>
             <span style={pill(STATUS_COLOR[inv.status])}>{STATUS_LABEL[inv.status]}</span>
             {inv.overdue && <span style={overdueStyle}>Overdue by {inv.days_overdue} day{inv.days_overdue === 1 ? '' : 's'}</span>}
           </div>
@@ -389,7 +389,7 @@ export default function InvoicesPanel({ startClient, overview, showToast, onChan
             gridTemplateColumns: 'minmax(130px, 1fr) minmax(160px, 2fr) 110px 120px minmax(120px, 1fr)', gap: '12px', alignItems: 'center',
             padding: '10px 8px', borderTop: '1px solid var(--border-subtle)', background: selected === inv.id ? 'var(--bg-card-hover)' : 'transparent', borderRadius: '6px',
           }}>
-            <strong style={{ fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>{inv.invoice_no || `Draft #${inv.id}`}</strong>
+            <strong style={{ fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>{inv.invoice_no || 'Draft, number given on approval'}</strong>
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{inv.client_name}</span>
             <span><span style={pill(STATUS_COLOR[inv.status])}>{STATUS_LABEL[inv.status]}</span></span>
             <span style={{ textAlign: 'right' }}>{inr(inv.total_paise, inv.currency)}</span>
