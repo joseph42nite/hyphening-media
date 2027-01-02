@@ -1238,6 +1238,8 @@ h1,h2,h3{ font-weight:400; margin:0; letter-spacing:-.005em; }
 .foot li{ font-size:13px; color:#b5c2ba; }
 .foot li a{ font-size:13px; color:#b5c2ba; transition:color .35s; }
 .foot li a:hover{ color:#ffffff; }
+.foot-badge{ display:inline-block; }
+.foot-badge img{ display:block; width:100px; height:110px; }
 .foot-brand p{ margin:16px 0 0; max-width:48ch; font-size:clamp(15px,1.25vw,18px); line-height:1.6; color:#f4f8f5; text-shadow:0 2px 14px rgba(0,0,0,0.95); font-weight:400; }
 .foot-base{ display:flex; justify-content:space-between; align-items:center; gap:20px; flex-wrap:wrap;
   margin-top:clamp(38px,6vh,74px); padding-top:20px; border-top:1px solid var(--line-soft);
@@ -2782,6 +2784,7 @@ html.in-iframe #nav{
       <li><a href="https://www.linkedin.com/company/hyphening-media/" target="_blank" rel="noopener noreferrer" data-cursor>LinkedIn</a></li>
       <li><a href="tel:+917278178402" data-cursor>+91 72781 78402</a></li>
       <li>Nikoo, Bharatiya City, Bengaluru 560064</li>
+      <li><a class="foot-badge" href="https://businessfirms.co/company/hyphening-media" target="_blank" rel="nofollow noopener" data-cursor><img src="https://businessfirms.co/images/bfirms-certified.png" alt="Hyphening Media on BusinessFirms" width="100" height="110"></a></li>
     </ul></div>
   </div>
   <div class="foot-base">
@@ -2802,5 +2805,15 @@ html.in-iframe #nav{
 <script defer src="secret-pathways-assets/three.min.js"></script>
 <script defer src="secret-pathways-assets/kage.js"></script>
 <script src="secret-pathways-assets/dynamic-sections.js"></script>
+<script>
+/* BusinessFirms badge: show the link as text while their image does not load */
+(function(){
+  var img = document.querySelector('.foot-badge img');
+  if(!img) return;
+  function showText(){ img.replaceWith(img.alt); }
+  if(img.complete && !img.naturalWidth) showText();
+  else img.addEventListener('error', showText);
+})();
+</script>
 </body>
 </html>

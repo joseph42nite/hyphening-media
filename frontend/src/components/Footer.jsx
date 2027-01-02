@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import EnquiryForm from './EnquiryForm';
 import logoImg from '../assets/logo.png';
@@ -76,6 +76,30 @@ const PhoneIcon = ({ size = 18, className }) => (
   </svg>
 );
 
+// BusinessFirms approves our listing once this badge is on the site. Until their
+// image loads, the link shows as text instead of a broken picture.
+const BusinessFirmsBadge = () => {
+  const [imageFailed, setImageFailed] = useState(false);
+  return (
+    <a
+      className="footer-badge"
+      href="https://businessfirms.co/company/hyphening-media"
+      target="_blank"
+      rel="nofollow noopener"
+    >
+      {imageFailed ? 'Hyphening Media on BusinessFirms' : (
+        <img
+          src="https://businessfirms.co/images/bfirms-certified.png"
+          alt="Hyphening Media on BusinessFirms"
+          width="100"
+          height="110"
+          onError={() => setImageFailed(true)}
+        />
+      )}
+    </a>
+  );
+};
+
 export default function Footer({ showCta = true }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -136,6 +160,7 @@ export default function Footer({ showCta = true }) {
             <address className="footer-desc" style={{ fontStyle: 'normal', marginTop: '12px' }}>
               Nikoo, Bharatiya City, Bengaluru 560064
             </address>
+            <BusinessFirmsBadge />
           </div>
           
           {/* Navigation Links Column */}

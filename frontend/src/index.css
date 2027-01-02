@@ -2774,6 +2774,16 @@ tr:hover td {
   line-height: 1.6;
 }
 
+.landing-footer-detailed .footer-badge {
+  align-self: flex-start;
+  font-size: 0.9rem;
+  color: #b5c2ba;
+}
+
+.landing-footer-detailed .footer-badge img {
+  display: block;
+}
+
 .landing-footer-detailed h4 {
   font-family: var(--font-heading);
   font-size: 0.9rem;
