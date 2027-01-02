@@ -282,7 +282,9 @@ function InvoiceDetail({ invoiceId, onChanged, onClose, showToast, mail, overvie
           <label style={{ display: 'flex', gap: '8px', alignItems: 'center', fontSize: '0.85rem' }}>Due date (empty: the usual days to pay)
             <input type="date" style={{ ...input, width: 'auto' }} value={f.due_on} onChange={e => setF({ ...f, due_on: e.target.value })} />
           </label>
-          <span style={muted}>Sends from {mail.from}{mailNote}. {mail.mode === 'off' ? 'Mail is not set up on this server: the invoice will be approved but not emailed.' : ''}</span>
+          {mail.problem
+            ? <span style={{ ...muted, color: '#fbbf24' }}>{mail.problem} Until then, the invoice will be approved but {mail.mode === 'off' ? 'not' : 'probably not'} emailed.</span>
+            : <span style={muted}>Sends from {mail.from}{mailNote}.</span>}
           <div style={{ display: 'flex', gap: '8px' }}>
             <button className="btn btn-primary" disabled={busy} onClick={() => act(() => post(`/invoices/${inv.id}/approve`, f), (o) => `${o.invoice.invoice_no} approved and sent to ${o.sent_to.join(', ')}${mailNote}`)}><Send size={13} /> Approve and send</button>
             <button className="btn btn-secondary" onClick={() => setMode(null)}>Cancel</button>

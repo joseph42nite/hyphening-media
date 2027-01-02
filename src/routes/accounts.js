@@ -62,7 +62,7 @@ import multer from 'multer';
 import db from '../../database.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { logAction } from '../services/auditLogger.js';
-import { mailMode, mailFrom } from '../services/mailer.js';
+import { invoiceMailStatus } from '../services/accounts/invoiceMail.js';
 import { mailInvoice } from '../services/accounts/send.js';
 import * as billing from '../services/accounts/billing.js';
 import { invoiceModel, renderInvoicePdf, invoiceFilename } from '../services/accounts/invoicePdf.js';
@@ -116,7 +116,7 @@ router.get('/overview', handle(() => ({
   bank_accounts: billing.listBankAccounts(db),
   clients: billing.listClientBilling(db),
   services: billing.listServices(db),
-  mail: { mode: mailMode(), from: mailFrom() },
+  mail: invoiceMailStatus(),
   can_store_keys: Boolean(process.env.CLIENT_CREDENTIALS_KEY),
 })));
 

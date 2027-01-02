@@ -1,5 +1,7 @@
 /**
- * Outbound mail (invoices and reminders), over SMTP from our own address.
+ * Outbound mail, over SMTP from our own address. On the live server, invoices
+ * and reminders go from the customer service mailbox instead when it is set up
+ * (accounts/invoiceMail.js).
  * Configured entirely from .env: SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS,
  * MAIL_FROM (e.g. "Hyphening Media Accounts <accounts@hypheningmedia.com>").
  *
