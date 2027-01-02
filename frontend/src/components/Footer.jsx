@@ -85,7 +85,7 @@ const BusinessFirmsBadge = () => {
       className="footer-badge"
       href="https://businessfirms.co/company/hyphening-media"
       target="_blank"
-      rel="nofollow noopener"
+      rel="noopener"
     >
       {imageFailed ? 'Hyphening Media on BusinessFirms' : (
         <img
