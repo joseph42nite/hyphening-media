@@ -1,4 +1,4 @@
-/* exported hyphenFill, hyphenLogin, hyphenNote, hyphenFields, hyphenPage, hyphenAnswer, hyphenLogoBox, hyphenPutLogo */
+/* exported hyphenFill, hyphenLogin, hyphenNote, hyphenSignInNote, hyphenSignedIn, hyphenFields, hyphenPage, hyphenAnswer, hyphenLogoBox, hyphenPutLogo */
 // Shared by the extension and scripts/signup_prep_worker.mjs, so the form a
 // person fills is read and filled exactly as it was when it was prepared.
 // Never touches a CAPTCHA, a lone tick box (terms, newsletters) or a payment
@@ -126,11 +126,11 @@ var HYPHEN_GUESSES = [
   [/^instagram( url| link)?$/i, 'instagram'], [/^youtube( url| link)?$/i, 'youtube'], [/^linkedin( url| link)?$/i, 'linkedin'], [/^facebook( url| link)?$/i, 'facebook'],
 ];
 
-/** Fill what was prepared, then (guess) plain fields from the client's details. */
-function hyphenFill({ answers = [], details = [], guess = false }) {
+/** Fill what was prepared, then (guess) plain fields from the client's details. `only`: no other elements than these. */
+function hyphenFill({ answers = [], details = [], guess = false, only = null }) {
   const filled = [];
   const put = (el, value, label) => {
-    if (!el || !hyphenType(el) || !hyphenVisible(el)) return;
+    if (!el || (only && !only.includes(el)) || !hyphenType(el) || !hyphenVisible(el)) return;
     // A dropdown always has a value; only leave one somebody already changed.
     const typed = el.tagName === 'SELECT' ? el.selectedIndex > 0 && !el.options[el.selectedIndex].defaultSelected : el.value.trim();
     if (!typed && hyphenSet(el, value)) filled.push(label);
@@ -201,6 +201,25 @@ function hyphenLogin({ mode, username, password }) {
 var HYPHEN_CONSENT = /\b(terms|conditions|privacy|consent|agree|accept|newsletter|subscribe|marketing emails|gdpr)\b/i;
 var hyphenTidy = (s) => String(s || '').replace(/\s+/g, ' ').replace(/[*:]+\s*$/, '').trim().slice(0, 120);
 
+/**
+ * A page behind the sign-in that also has password boxes, such as a profile with
+ * "Change password" on it. Those boxes are never filled. When unsure: false, and
+ * the page is treated as a sign-up or sign-in page.
+ */
+function hyphenSignedIn() {
+  const boxes = [...document.querySelectorAll('input[type=password]')].filter(hyphenVisible);
+  if (!boxes.length || hyphenFields()?.login) return false;
+  const labels = boxes.map((el) => `${hyphenLabel(el)} ${(el.name || '').replace(/[_[\]-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2')}`).join(' | ');
+  if (/\b(current|old|existing|change)\b/i.test(labels)) return true;
+  const words = boxes.flatMap((el) => [...(el.form || document).querySelectorAll('button, input[type=submit]')]).map((b) => b.textContent || b.value).join(' ');
+  if (/register|sign-?up|\bjoin\b/i.test(location.pathname) || /sign ?up|register|\bjoin\b|create (an? |my |your |free )*account/i.test(words)) return false;
+  return /\bnew password\b/i.test(labels)
+    || [...document.querySelectorAll('a, button')].some((el) => /^\s*(log|sign) ?-?out\s*$/i.test(el.textContent) || /log-?out|sign-?out/i.test(el.getAttribute('href') || ''))
+    || /profile|dashboard|settings|my-?account/i.test(location.pathname);
+}
+
+var HYPHEN_SECRET = /password|passcode|security (question|answer)|verification code|one.time code|\botp\b|\b2fa\b/i;
+
 /** Seen by a person, even when the site draws its own box or dropdown over it. */
 function hyphenReachable(el) {
   if (el.disabled) return false;
@@ -230,14 +249,18 @@ function hyphenHeading(els) {
 /**
  * Every question on this page: { fields, payment }. Each field keeps its
  * elements, for hyphenAnswer; only i, type, label, required, max and options
- * may leave the page, never what is typed in it.
+ * may leave the page, never what is typed in it. A form with a password box is
+ * left out, except (signedIn) a profile form: then only its password questions are.
  */
-function hyphenPage() {
+function hyphenPage(signedIn = false) {
   const seen = [...document.querySelectorAll('input, textarea, select, [contenteditable="true"]')].filter((el) => hyphenReachable(el) && !el.closest('#hyphening-fill-note'));
   if (seen.some((el) => /^cc-/.test(el.autocomplete || '') || /\b(card number|cvv|cvc|security code)\b/i.test(`${hyphenLabel(el)} ${el.name || ''}`))) return { fields: [], payment: true };
-  const skip = new Set([...document.forms].filter((f) => f.querySelector('input[type=password]')
+  const secret = (el) => HYPHEN_SECRET.test(`${hyphenLabel(el)} ${el.name || ''}`);
+  // A form for changing the password or email has at most one other question.
+  const profile = (f) => signedIn && seen.filter((el) => el.form === f && el.type !== 'password' && !secret(el)).length >= 2;
+  const skip = new Set([...document.forms].filter((f) => (f.querySelector('input[type=password]') && !profile(f))
     || (/subscribe|newsletter/i.test(f.textContent) && f.querySelectorAll('input:not([type=hidden])').length <= 2)));
-  const els = seen.filter((el) => !skip.has(el.form) && !el.closest('header, footer, nav') && !hyphenSearchBox(el));
+  const els = seen.filter((el) => !skip.has(el.form) && !el.closest('header, footer, nav') && !hyphenSearchBox(el) && !(signedIn && secret(el)));
   const fields = [];
   const groups = new Map();
   for (const el of els) {
@@ -335,14 +358,35 @@ function hyphenSay(lines, ms) {
 
 var hyphenList = (names, n = 6) => `${names.slice(0, n).join(', ')}${names.length > n ? ` and ${names.length - n} more` : ''}`;
 
+// What happened to the password, from hyphenLogin.
+var HYPHEN_PASSWORD = {
+  filled: 'The password saved in the portal is filled in.',
+  typed: 'There was already something in the password box, so it was left alone.',
+  too_long: 'This site wants a shorter password. Make one that fits, and save it with Change login in the portal.',
+};
+
+/** On a sign-in page: whether the login went in. There are no form fields to count there. */
+function hyphenSignInNote({ password, login, client, more }) {
+  if (!login) return hyphenSay([['No login to fill in', true], ['Press Sign in on this site in Manual tasks again. A login is kept for 30 minutes.']], 12000);
+  const box = [...document.querySelectorAll('input[type=password]')].find(hyphenVisible);
+  const names = [...(box?.form || document).querySelectorAll('input')]
+    .filter((el) => hyphenVisible(el) && ['text', 'email', 'tel'].includes(el.type) && !hyphenSearchBox(el) && !/captcha/i.test(`${el.name} ${el.id}`));
+  const named = names.some((el) => el.value.trim().toLowerCase() === login.username.trim().toLowerCase());
+  const nameWrong = names.length > 0 && !named;
+  const passwordIn = password === 'filled';
+  const title = passwordIn ? (nameWrong ? 'Password filled in' : 'Login filled in') : named ? 'Username filled in' : 'Login not filled in';
+  return hyphenSay([
+    [`${title} for ${client}`, true],
+    ...(nameWrong ? [['The username box does not hold the username saved in the portal. Check it.', true]] : []),
+    ...(!passwordIn && password ? [[HYPHEN_PASSWORD[password], password === 'too_long']] : []),
+    [`Do any CAPTCHA and ${box ? 'sign in' : 'continue'}.${more ? ' The profile pages fill after you sign in.' : ''}`],
+  ], 12000);
+}
+
 /** What was filled on a page that wasn't asked about in the portal. */
 function hyphenNote(result, client) {
   if (!result) return hyphenSay([['No prepared form for this site', true], ['Press Fill form or Sign in on it in Manual tasks first.']], 12000);
-  const password = {
-    filled: 'The password saved in the portal is filled in.',
-    typed: 'There was already something in the password box, so it was left alone.',
-    too_long: 'This site wants a shorter password. Make one that fits, and save it with Change login in the portal.',
-  }[result.password];
+  const password = HYPHEN_PASSWORD[result.password];
   return hyphenSay([
     [`${result.filled.length} field${result.filled.length === 1 ? '' : 's'} filled for ${client}`, true],
     ...(result.left.length ? [[`Still empty: ${hyphenList(result.left)}.`]] : []),

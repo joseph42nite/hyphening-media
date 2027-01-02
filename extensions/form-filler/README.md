@@ -46,8 +46,9 @@ another site or closes. It works on by itself in that tab for two hours at most.
 
 It sends the portal the questions on a page behind the sign-in: their labels and
 the choices they offer, never what is typed or picked. Nothing goes anywhere
-else, and nothing is sent from a page with a password box or card details. What
-it got from the portal is forgotten after 12 hours or when Chrome closes.
+else, and nothing is sent from a sign-up or sign-in page, or one with card
+details. On a profile page that also has boxes for changing the password, those
+boxes are neither filled nor sent. What it got from the portal is forgotten after 12 hours or when Chrome closes.
 
 A password is kept for 30 minutes, only in Chrome's memory, and is typed only on
 the site it was saved for, over https. If that site allows only a shorter
