@@ -58,6 +58,13 @@ export function listingDetails(clientId) {
   };
 }
 
+export function detailProblem(f, value) {
+  if (['website', 'logo_url'].includes(f.key) && !/^https?:\/\/\S+$/i.test(value)) return `${f.label} must start with https://`;
+  if (f.key === 'founded_year' && !/^(19|20)\d\d$/.test(value)) return 'The year founded must be a year, such as 2019';
+  if (f.key === 'email' && !/^\S+@\S+\.\S+$/.test(value)) return 'That email does not look right';
+  return null;
+}
+
 /** Save the details a person typed. One left empty, or the same as the client record, keeps following the record. */
 export function saveListingDetails(clientId, details, by) {
   const client = db.prepare('SELECT * FROM crm_clients WHERE id = ?').get(clientId);
@@ -66,9 +73,8 @@ export function saveListingDetails(clientId, details, by) {
   for (const f of LISTING_FIELDS) {
     const value = clean(details?.[f.key], f.max);
     if (!value || (f.from && value === clean(client[f.from], f.max))) continue;
-    if (['website', 'logo_url'].includes(f.key) && !/^https?:\/\/\S+$/i.test(value)) return { status: 400, error: `${f.label} must start with https://` };
-    if (f.key === 'founded_year' && !/^(19|20)\d\d$/.test(value)) return { status: 400, error: 'The year founded must be a year, such as 2019' };
-    if (f.key === 'email' && !/^\S+@\S+\.\S+$/.test(value)) return { status: 400, error: 'That email does not look right' };
+    const problem = detailProblem(f, value);
+    if (problem) return { status: 400, error: problem };
     keep[f.key] = value;
   }
   db.prepare(`

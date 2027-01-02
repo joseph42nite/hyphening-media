@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS listing_drafts (
   attempts INTEGER NOT NULL DEFAULT 0,
   error TEXT,
   draft TEXT,
+  logo BLOB,
   requested_by TEXT,
   started_at TEXT,
   drafted_at TEXT

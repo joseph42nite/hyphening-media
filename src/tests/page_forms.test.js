@@ -176,6 +176,39 @@ describe('details from the client\'s website', () => {
   });
 });
 
+describe('filling from the website', () => {
+  const text = `Smile Dental Clinic. 12 Example Road, Indiranagar Bengaluru 560038. Call +91 80 5550 1234 or hello@smile.example. Open Mon to Sat 10 am to 7 pm.`;
+  const pages = [{ url: 'https://smile.example/', text, links: [], social: ['https://www.facebook.com/sharer/sharer.php', 'https://www.instagram.com/p/abc/', 'https://www.instagram.com/smile/?hl=en', 'https://www.linkedin.com/in/someone'] }];
+  const v = (value, o) => ({ value, ...o });
+  const keep = (reply) => Object.fromEntries(foundOnPages(reply, pages).map((f) => [f.key, f.value]));
+  it('keeps contact details the pages give, and the client\'s own social pages', () => {
+    expect(keep({
+      description: v('A dental clinic in Indiranagar.'), category: v('Dental clinic'), address: v('12 Example Road, Indiranagar, Bengaluru, 560038'), city: v('Bengaluru'), postcode: v('560038'),
+      state: v('Karnataka'), country: v('India'), phone: v('080 5550 1234'), email: v('hello@smile.example'), hours: v('Mon-Sat 10:00-7:00', { quote: 'Open Mon to Sat 10 am to 7 pm' }),
+    })).toEqual({
+      description: 'A dental clinic in Indiranagar.', category: 'Dental clinic', address: '12 Example Road, Indiranagar, Bengaluru, 560038', city: 'Bengaluru', postcode: '560038',
+      state: 'Karnataka', country: 'India', phone: '080 5550 1234', email: 'hello@smile.example', hours: 'Mon-Sat 10:00-7:00', instagram: 'https://www.instagram.com/smile/',
+    });
+  });
+  it('drops anything else', () => {
+    expect(Object.keys(keep({
+      description: v('Trusted by 5000 patients.'), address: v('99 Other Road'), state: v('Karnataka'), phone: v('+91 99999 99999'), email: v('lo@smile.example'), hours: v('Mon-Sun 9:00-7:00', { quote: 'Open Mon to Sat 10 am to 7 pm' }),
+    }))).toEqual(['instagram']);
+  });
+  it('saves the logo with the details, and then stops offering', () => {
+    const png = Buffer.from('89504e470d0a1a0a00', 'hex');
+    const draft = (logo) => { ld.queueDraft(clientId, 't'); ld.claimDrafts(); ld.submitDraft({ client_id: clientId, found: [{ key: 'city', value: 'Bengaluru' }, { key: 'email', value: 'not an email' }], logo: logo.toString('base64') }); return ld.draftFor(clientId); };
+    expect(draft(Buffer.from('<svg/>')).has_logo).toBe(false);
+    const d = draft(png);
+    expect(d).toMatchObject({ status: 'ready', has_logo: true, found: [{ key: 'city' }] });
+    ld.acceptDraft(clientId, { at: 'another time', logo: true }, 't');
+    expect(ld.draftFor(clientId)).not.toBe(null);
+    ld.acceptDraft(clientId, { at: d.at, logo: true }, 't');
+    expect(ld.draftFor(clientId)).toBe(null);
+    expect(listingDetails(clientId).logo).toBeTruthy();
+  });
+});
+
 describe('worker', () => {
   it('answers the waiting forms and reports one it could not', async () => {
     const calls = [];
@@ -264,8 +297,8 @@ describe.skipIf(!browser)('reading and filling a profile page', { timeout: 20000
   });
 
   it('reads a client\'s website, with text in a frame or shown only on scrolling', async () => {
-    const pages = { '/': '<nav>Services</nav><iframe src="/inner"></iframe><script>var hidden = 1</script>', '/inner': '<p style="display:none">We do SEO</p><a href="/work/a">Work</a>' };
-    const server = http.createServer((req, res) => { res.setHeader('content-type', 'text/html'); res.end(pages[req.url] || ''); });
+    const pages = { '/': '<nav>Services <img alt=logo src=/logo.svg></nav><iframe src="/inner"></iframe><script>var hidden = 1</script>', '/inner': '<p style="display:none">We do SEO</p><a href="/work/a">Work</a>', '/logo.svg': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10"><rect width="20" height="10"/></svg>' };
+    const server = http.createServer((req, res) => { res.setHeader('content-type', req.url.endsWith('.svg') ? 'image/svg+xml' : 'text/html'); res.end(pages[req.url] || ''); });
     await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
     const website = `http://localhost:${server.address().port}/`;
     const jobs = [[{ client_id: 1, client: 'C', website }]];
@@ -274,6 +307,8 @@ describe.skipIf(!browser)('reading and filling a profile page', { timeout: 20000
     try {
       await runDrafts({ hookFn, allowPrivate: true, claudeFn: async (prompt) => { expect(prompt).not.toContain('hidden'); return `<json>{"services":{"value":["SEO"]},"portfolio":{"value":["${website}work/a"]}}</json>`; } });
     } finally { server.close(); }
-    expect(sent).toEqual([['submit_listing_draft', { client_id: 1, found: [{ key: 'services', value: 'SEO', page: website }, { key: 'portfolio', value: `${website}work/a`, page: website }] }]]);
+    const { logo } = sent[0][1];
+    expect(Buffer.from(logo, 'base64').subarray(1, 4).toString()).toBe('PNG'); // the drawing, as a picture forms take
+    expect(sent).toEqual([['submit_listing_draft', { client_id: 1, logo, found: [{ key: 'services', value: 'SEO', page: website }, { key: 'portfolio', value: `${website}work/a`, page: website }] }]]);
   });
 });

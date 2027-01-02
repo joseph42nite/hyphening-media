@@ -1,16 +1,18 @@
 /**
  * Business details found on the client's own website, for a person to accept.
  *
- * The Mac reads the site (scripts/signup_prep_worker.mjs) and sends back only
- * what is written there word for word. Nothing here is used on a form until
- * someone saves it into the listing details (listingDetails.js).
+ * The Mac reads the site (scripts/signup_prep_worker.mjs) and sends back what
+ * is written there, a description in its words, and its logo. Business details
+ * puts them in the empty boxes; nothing is used on a form until someone saves
+ * them (listingDetails.js), which also clears the draft.
  */
 
 import db from '../../database.js';
-import { LISTING_FIELDS, listingDetails } from './listingDetails.js';
+import { LISTING_FIELDS, listingDetails, detailProblem, imageType, saveLogo, MAX_LOGO_BYTES } from './listingDetails.js';
 
-/** Never the price fields: whether those are public is not for a website reader to decide. */
-export const DRAFTED = ['services', 'founded_year', 'team_size', 'languages', 'portfolio'];
+/** Never a price or a contact person: whether those are public is not for a website reader to decide. */
+export const DRAFTED = ['description', 'short_description', 'category', 'address', 'city', 'state', 'postcode', 'country', 'phone', 'email', 'hours',
+  'instagram', 'youtube', 'linkedin', 'facebook', 'services', 'founded_year', 'team_size', 'languages', 'portfolio'];
 const MAX_ATTEMPTS = 2;
 const STALE_MINUTES = 60;
 const cut = (v, n) => String(v ?? '').trim().slice(0, n);
@@ -47,7 +49,7 @@ export function claimDrafts() {
 const running = (id) => db.prepare("SELECT * FROM listing_drafts WHERE client_id = ? AND status = 'running'").get(Number(id) || 0);
 const refuse = { success: false, status: 409, message: 'that draft is not being made' };
 
-/** { client_id, found: [{ key, value, page }] } */
+/** { client_id, found: [{ key, value, page }], logo: base64 } */
 export function submitDraft(payload) {
   const row = running(payload?.client_id);
   if (!row) return refuse;
@@ -55,9 +57,11 @@ export function submitDraft(payload) {
   for (const f of Array.isArray(payload.found) ? payload.found : []) {
     const field = DRAFTED.includes(f?.key) && !found.some((x) => x.key === f.key) && LISTING_FIELDS.find((x) => x.key === f.key);
     const value = field && cut(f.value, field.max);
-    if (value) found.push({ key: field.key, label: field.label, value, page: /^https?:\/\//.test(f.page) ? cut(f.page, 300) : null });
+    if (value && !detailProblem(field, value)) found.push({ key: field.key, label: field.label, value, page: /^https?:\/\//.test(f.page) ? cut(f.page, 300) : null });
   }
-  db.prepare("UPDATE listing_drafts SET status = 'ready', error = NULL, draft = ?, drafted_at = datetime('now') WHERE client_id = ?").run(JSON.stringify(found), row.client_id);
+  const picture = typeof payload.logo === 'string' ? Buffer.from(payload.logo, 'base64') : null;
+  const logo = picture && picture.length <= MAX_LOGO_BYTES && imageType(picture) ? picture : null;
+  db.prepare("UPDATE listing_drafts SET status = 'ready', error = NULL, draft = ?, logo = ?, drafted_at = datetime('now') WHERE client_id = ?").run(JSON.stringify(found), logo, row.client_id);
   return { success: true, summary: `${found.length} detail(s) found on the website`, data: { found: found.length } };
 }
 
@@ -69,10 +73,24 @@ export function failDraft({ client_id: id, error } = {}) {
   return { success: true, summary: `details draft: ${status}` };
 }
 
-/** For Business details: { status, error, found }, without what is already saved as it is. */
+/** For Business details: { status, error, at, found, has_logo }, without what is already saved as it is. Null when there is nothing to look at. */
 export function draftFor(clientId) {
-  const row = db.prepare('SELECT status, error, draft FROM listing_drafts WHERE client_id = ?').get(clientId);
-  if (!row) return null;
-  const saved = new Map(listingDetails(clientId).fields.map((f) => [f.key, f.value]));
-  return { status: row.status, error: row.error, found: parse(row.draft).filter((f) => saved.get(f.key) !== f.value) };
+  const row = db.prepare('SELECT status, error, draft, drafted_at, logo IS NOT NULL AS has_logo FROM listing_drafts WHERE client_id = ?').get(clientId);
+  if (!row || (row.status === 'ready' && row.draft === null)) return null;
+  const { fields, logo } = listingDetails(clientId);
+  const saved = new Map(fields.map((f) => [f.key, f.value]));
+  return { status: row.status, error: row.error, at: row.drafted_at, found: parse(row.draft).filter((f) => saved.get(f.key) !== f.value), has_logo: !!row.has_logo && !logo };
+}
+
+export function draftLogo(clientId) {
+  const data = db.prepare('SELECT logo FROM listing_drafts WHERE client_id = ?').get(clientId)?.logo;
+  return data ? { type: imageType(data), data } : null;
+}
+
+/** Someone saved the details with this draft in front of them: take its logo if they kept it, and don't offer the rest again. */
+export function acceptDraft(clientId, { at, logo }, by) {
+  const row = db.prepare("SELECT logo FROM listing_drafts WHERE client_id = ? AND status = 'ready' AND drafted_at = ?").get(clientId, String(at || ''));
+  if (!row) return;
+  if (logo === true && row.logo) saveLogo(clientId, row.logo, by);
+  db.prepare('UPDATE listing_drafts SET draft = NULL, logo = NULL WHERE client_id = ?').run(clientId);
 }

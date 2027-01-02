@@ -18,7 +18,7 @@
  *   POST /api/manual-tasks/site-checks/account     { id, vault }  the vault's name, never a password
  *   GET  /api/manual-tasks/morning                 the sections for all clients
  *   POST /api/manual-tasks/site-checks/prepare     prepare this client's sign-up forms now
- *   POST /api/manual-tasks/site-checks/details     { details }  what the forms ask about the client
+ *   POST /api/manual-tasks/site-checks/details     { details, draft?: { at, logo } }  what the forms ask about the client
  *   GET  /api/manual-tasks/preps/:id/shot          the prepared form's screenshot
  *   POST /api/manual-tasks/site-checks/draft-details  find details on the client's own website
  *
@@ -26,7 +26,7 @@
  * (src/services/listingDetails.js):
  *   GET    /api/manual-tasks/details           what each client still lacks
  *   GET    /api/manual-tasks/details/:id       one client's details and website suggestions
- *   GET    /api/manual-tasks/details/:id/logo  the uploaded logo
+ *   GET    /api/manual-tasks/details/:id/logo  the uploaded logo, or with ?found=1 the one on the website
  *   POST   /api/manual-tasks/details/:id/logo  multipart, file
  *   DELETE /api/manual-tasks/details/:id/logo
  *
@@ -55,7 +55,7 @@ import {
 } from '../services/siteChecks.js';
 import { queuePreps, withPreps, prepShot } from '../services/signupPrep.js';
 import { saveListingDetails, listingDetails, missingDetails, uploadedLogo, saveLogo, removeLogo, MAX_LOGO_BYTES } from '../services/listingDetails.js';
-import { queueDraft, draftFor } from '../services/listingDrafts.js';
+import { queueDraft, draftFor, draftLogo, acceptDraft } from '../services/listingDrafts.js';
 import { askPage, pageForm, logoFile } from '../services/pageForms.js';
 import { pushRunSignal, connectorStatus } from '../services/macConnector.js';
 import db from '../../database.js';
@@ -105,11 +105,11 @@ router.get('/details', LEADS, (req, res) => res.json({ missing: missingDetails()
 router.get('/details/:id', LEADS, (req, res) => {
   const clientId = clientOf(req.params.id);
   if (!clientId || !db.prepare('SELECT 1 FROM crm_clients WHERE id = ?').get(clientId)) return res.status(404).json({ error: 'No such client' });
-  res.json({ ...listingDetails(clientId), draft: draftFor(clientId) });
+  res.json({ ...listingDetails(clientId), draft: draftFor(clientId), mac_online: connectorStatus().online });
 });
 
 router.get('/details/:id/logo', LEADS, (req, res) => {
-  const logo = uploadedLogo(clientOf(req.params.id));
+  const logo = (req.query.found ? draftLogo : uploadedLogo)(clientOf(req.params.id));
   if (!logo) return res.status(404).json({ error: 'No logo uploaded' });
   res.set('Cache-Control', 'private, no-store').type(logo.type).send(logo.data);
 });
@@ -218,7 +218,11 @@ siteAction('prepare', LEAD_ROLES, (clientId, _body, by) => {
   if (result.queued) pushRunSignal('signup_prep');
   return { status: 200, ...result };
 });
-siteAction('details', LEAD_ROLES, (clientId, body, by) => saveListingDetails(clientId, body.details, by));
+siteAction('details', LEAD_ROLES, (clientId, body, by) => {
+  const result = saveListingDetails(clientId, body.details, by);
+  if (result.status === 200 && body.draft) acceptDraft(clientId, body.draft, by);
+  return result;
+});
 siteAction('draft-details', LEAD_ROLES, (clientId, _body, by) => {
   const result = queueDraft(clientId, by);
   if (result.queued) pushRunSignal('signup_prep');

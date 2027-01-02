@@ -36,8 +36,8 @@ Later, **Sign in** on the task, or under **Saved logins**, opens the site; press
 the button there and it fills the username and password, then the pages after.
 
 The answers come from **Business details**, on the client's row in Clients or on
-the task. Add the services, team size and logo there once per client; **Find details on the website** looks
-for them. Prices stay empty unless they are filled in there.
+the task. **Fill from the website** there fills the empty boxes and the logo:
+check them and save. Prices stay empty unless they are typed in there.
 
 ## What it can reach
 
