@@ -311,4 +311,54 @@ describe.skipIf(!browser)('reading and filling a profile page', { timeout: 20000
     expect(Buffer.from(logo, 'base64').subarray(1, 4).toString()).toBe('PNG'); // the drawing, as a picture forms take
     expect(sent).toEqual([['submit_listing_draft', { client_id: 1, logo, found: [{ key: 'services', value: 'SEO', page: website }, { key: 'portfolio', value: `${website}work/a`, page: website }] }]]);
   });
+
+  describe('a page with password boxes', () => {
+    const PROFILE = `<label>Tagline <input name=tag></label><label>City <input name=city></label><h3>Services</h3><div>${boxes(['SEO', 'Print'])}</div>`;
+    const CHANGE = '<label>New password <input type=password name=p1></label><label>Confirm password <input type=password name=p2></label>';
+    const run = async (html, { path = '/company/edit', auto = false, mode = 'signup' } = {}) => {
+      const page = await browser.newPage();
+      try {
+        await page.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: html }));
+        await page.goto(`https://good.example${path}`);
+        await page.addScriptTag({ content: fill + readFileSync('extensions/form-filler/run.js', 'utf8') });
+        return await page.evaluate(async ([a, m]) => {
+          const asked = [];
+          window.chrome = { runtime: { sendMessage: async (msg) => {
+            asked.push(msg.fields.map((f) => f.label));
+            const services = msg.fields.find((f) => f.label === 'Services');
+            return { details: [{ key: 'city', value: 'Bengaluru' }, { key: 'email', value: 'c@x.example' }], mac_online: true, form: { id: 1, status: 'ready', answers: services ? [{ i: services.i, values: ['SEO'] }] : [] } };
+          } } };
+          await hyphenRun({ client: 'C', clientId: 1, answers: [], details: [], guess: true, login: { mode: m, username: 'u@x.example', password: 'Test-only-123' } }, a); // eslint-disable-line no-undef
+          const val = (n) => document.querySelector(`[name="${n}"]`)?.value;
+          return { asked: asked[0] || null, city: val('city'), email: val('email'), seo: document.querySelector('[name="s[0]"]')?.checked, passwords: [...document.querySelectorAll('[type=password]')].map((e) => e.value).join(''), note: document.getElementById('hyphening-fill-note')?.innerText || '' };
+        }, [auto, mode]);
+      } finally { await page.close(); }
+    };
+
+    it('fills the profile, and never the boxes for changing the password', async () => {
+      const pages = [`<form>${PROFILE}<button>Save</button></form><form><label>Email <input name=email></label>${CHANGE}<button>Update</button></form>`, `<form>${PROFILE}${CHANGE}<label>Security question <input name=q></label><button>Save</button></form>`];
+      const results = await Promise.all(pages.flatMap((html) => [run(html), run(html, { auto: true }), run(html, { mode: 'signin' })]));
+      for (const r of results) {
+        expect(r).toMatchObject({ asked: ['Tagline', 'City', 'Services'], city: 'Bengaluru', seo: true, passwords: '' });
+        expect(r.email || '').toBe('');
+      }
+      const only = await run(`<form>${CHANGE}<button>Update</button></form>`);
+      expect(only).toMatchObject({ asked: null, passwords: '' });
+      expect(only.note).toContain('Nothing to fill');
+    });
+
+    it('knows a signed-in page by its log out link', async () => {
+      const html = `<a href="/logout">Log out</a><form>${PROFILE}<label>Password <input type=password></label><button>Save</button></form>`;
+      expect(await run(html)).toMatchObject({ city: 'Bengaluru', passwords: '' });
+    });
+
+    it('still signs up, and sends nothing from that page', async () => {
+      const html = (button) => `<form>${PROFILE}<label>Password <input type=password></label><button>${button}</button></form>`;
+      for (const r of await Promise.all([run(html('Create account')), run(html('Continue'), { path: '/register' }), run(html('Next'), { path: '/start' }),
+        run(`<form>${PROFILE}${CHANGE}<button>Sign up</button></form>`)])) {
+        expect(r.asked).toBe(null);
+        expect(r.passwords).toContain('Test-only-123');
+      }
+    });
+  });
 });

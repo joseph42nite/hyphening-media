@@ -302,4 +302,31 @@ describe.skipIf(!browser)('typing a login on a page', { timeout: 20000 }, () => 
     expect(await fill(SIGNUP.replaceAll('type=password', 'type=password maxlength=12'), 'signup')).toMatchObject({ result: 'too_long', values: ['', '', '', ''] });
     expect((await fill(`<div style="display:none">${SIGNIN}</div>`, 'signin')).values.join('')).toBe('');
   });
+
+  const note = async (html, o = {}) => {
+    await fill(html, 'none', o); // loads the page and fill.js; types nothing
+    await page.addScriptTag({ content: readFileSync('extensions/form-filler/run.js', 'utf8') });
+    return page.evaluate(async (login) => {
+      await hyphenRun({ client: 'C', clientId: 1, answers: [], details: [], guess: false, login }, false); // eslint-disable-line no-undef
+      return document.getElementById('hyphening-fill-note').innerText;
+    }, o.login === null ? null : { mode: o.mode || 'signin', username: 'u@x.example', password: PASSWORD });
+  };
+
+  it('says on a sign-in page whether the login went in, not a count of fields', async () => {
+    const full = await note(SIGNIN);
+    expect(full).toContain('Login filled in for C');
+    expect(full).toContain('The profile pages fill after you sign in.');
+    expect(full).not.toContain('0 fields');
+    const other = await note(SIGNIN.replace('name=email>', 'name=email value=old@x.example>'));
+    expect(other).toContain('Password filled in for C');
+    expect(other).toContain('Check it.');
+  });
+
+  it('says so when a login is half filled, expired, or not for this page', async () => {
+    expect(await note(SIGNIN.replace('name=p>', 'name=p value=mine>'))).toContain('left alone');
+    expect(await note('<form><input type=email name=email><button>Next</button></form>')).toContain('Username filled in for C');
+    expect(await note(SIGNIN, { login: null })).toContain('No login to fill in');
+    expect(await note(SIGNUP, { mode: 'signup' })).toContain('0 fields filled for C');
+    expect(await note('<form><input name=tagline><input type=password><input type=password><button>Save</button></form>')).not.toContain('sign in');
+  });
 });

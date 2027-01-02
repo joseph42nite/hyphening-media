@@ -1,5 +1,5 @@
 /* exported hyphenRun */
-/* global hyphenFields, hyphenLogin, hyphenFill, hyphenNote, hyphenSay, hyphenList, hyphenPage, hyphenIsEmpty, hyphenAnswer, hyphenLogoBox, hyphenPutLogo, hyphenVisible */
+/* global hyphenFields, hyphenLogin, hyphenFill, hyphenNote, hyphenSignInNote, hyphenSignedIn, hyphenSay, hyphenList, hyphenPage, hyphenIsEmpty, hyphenAnswer, hyphenLogoBox, hyphenPutLogo, hyphenVisible */
 // One page, from the button press or (auto) the next page of the same site.
 // A sign-up or sign-in page is filled from what the portal already handed over.
 // Any other form's questions go to the portal through background.js, and its
@@ -25,22 +25,32 @@ async function hyphenRun(pack, auto) {
   if (old()) return;
 
   const signInPage = hyphenFields()?.login === true;
+  // A profile with "Change password" on it is filled like any other, without those boxes.
+  const signedIn = hyphenSignedIn();
   // By itself it only signs in: a later page's password boxes may be for changing the password.
-  const login = pack.login && (!auto || signInPage) && { ...pack.login, mode: signInPage ? 'signin' : pack.login.mode };
+  const login = pack.login && !signedIn && (!auto || signInPage) && { ...pack.login, mode: signInPage ? 'signin' : pack.login.mode };
   const password = login ? hyphenLogin(login) : null;
   const signingIn = login?.mode === 'signin' && hyphenPage().fields.length < 2; // or only its email step
-  if (passwordBox() || signingIn || !pack.clientId) {
+  if ((passwordBox() && !signedIn) || signingIn || !pack.clientId) {
     const result = { ...hyphenFill(pack), password };
-    if (!auto || result.filled.length || password) hyphenNote(result, pack.client);
+    if (auto && !result.filled.length && !password) return;
+    if (signInPage || (signingIn && !passwordBox()) || (password && login.mode === 'signin')) hyphenSignInNote({ password, login, client: pack.client, more: !!pack.clientId });
+    else hyphenNote(result, pack.client);
     return;
   }
 
-  const filled = new Set(pack.guess ? hyphenFill({ ...pack, guess: false }).filled : []);
+  // Beside password boxes, only the page's own questions are touched.
+  const only = (fields) => (signedIn ? fields.flatMap((f) => f.group || [f.el]) : null);
+  if (signedIn && !hyphenPage(true).fields.length && !hyphenLogoBox()) {
+    if (!auto) hyphenSay([['Nothing to fill on this page', true], ['Boxes for changing the password are left alone. Open the company profile page.']], 12000);
+    return;
+  }
+  const filled = new Set(pack.guess ? hyphenFill({ ...pack, guess: false, only: only(hyphenPage(signedIn).fields) }).filled : []);
   const notes = [];
   let logoDone = false;
   let asked = '';
   for (let round = 0; round < HYPHEN_ROUNDS; round++) {
-    const { fields, payment } = hyphenPage();
+    const { fields, payment } = hyphenPage(signedIn);
     if (payment) return hyphenSay([['This page asks for a card', true], ['Payment is left to you. An admin decides anything that costs money.']], 12000);
     const logoBox = logoDone ? null : hyphenLogoBox();
     // Only the questions. Nothing typed on the page goes with them.
@@ -54,7 +64,7 @@ async function hyphenRun(pack, auto) {
     if (old()) return;
     if (!reply || reply.error) return hyphenSay([['This page could not be filled', true], [reply?.error || 'Press the Hyphening button again.']], 20000);
 
-    hyphenFill({ details: reply.details, guess: true }).filled.forEach((l) => filled.add(l));
+    hyphenFill({ details: reply.details, guess: true, only: only(fields) }).filled.forEach((l) => filled.add(l));
     if (logoBox) {
       logoDone = true;
       const logo = reply.has_logo ? await send({ type: 'logo' }) : { error: 'Add the logo under Business details' };
@@ -90,7 +100,7 @@ async function hyphenRun(pack, auto) {
     if (old()) return;
   }
 
-  const left = hyphenPage().fields.filter(hyphenIsEmpty).map((f) => f.label);
+  const left = hyphenPage(signedIn).fields.filter(hyphenIsEmpty).map((f) => f.label);
   if (auto && !filled.size && !notes.length) { document.getElementById('hyphening-fill-note')?.remove(); return; }
   hyphenSay([
     [`${filled.size} filled for ${pack.client}`, true],
